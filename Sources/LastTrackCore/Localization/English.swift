@@ -41,7 +41,7 @@ public struct English: Localization {
     public let menuAccessibility = "\(app) menu"
     public let nobodyAtWork = "Nobody at work"
     public let standbyCanSleep = "The Mac can sleep."
-    public let standbyInvite = "Start a Claude Code session and it plays here."
+    public let standbyInvite = "Start a coding agent and it plays here."
 
     public func agentsAtWork(_ count: Int) -> String {
         "\(count) \(plural(count, "agent", "agents")) at work"
@@ -209,7 +209,7 @@ public struct English: Localization {
 
     // MARK: CLI help
 
-    public let helpSummary = "see the Claude Code agents at work and drive \(app)."
+    public let helpSummary = "see the coding agents at work (Claude Code, Codex and others) and drive \(app)."
     public let helpUsageTitle = "USAGE"
     public let helpCommands = [
         HelpEntry("status [--json]", ["app state, switches, power, agents at work"]),
@@ -254,7 +254,7 @@ public struct English: Localization {
     ]
     public let helpSections = [
         HelpSection("WITHOUT THE APP", [
-            "status, agents and wait work on their own: they read Claude Code’s state themselves and",
+            "status, agents and wait work on their own: they read the agents’ state themselves and",
             "show “app not running”. Switches need the app, which is started if it is installed in",
             "~/Applications. doctor without the app shows only what the CLI knows. config list and",
             "config get read the settings file; config set needs the app.",
@@ -302,7 +302,7 @@ public struct English: Localization {
     public let scanFailed = "sessions unreadable"
 
     public func uncertainSessions(_ count: Int) -> String {
-        "\(count) \(plural(count, "session", "sessions")) in an unknown state (unrecognized session format?)"
+        "\(count) \(plural(count, "session", "sessions")) in an unknown state (stuck, or a file format not recognized)"
     }
 
     public func shutdownHeldOff(_ reasons: String) -> String { "\(reasons): the shutdown waits" }
@@ -433,8 +433,8 @@ public struct English: Localization {
 
     public func uncertainNote(_ count: Int) -> String {
         count == 1
-            ? "Unrecognized session format or unknown state for 1 Claude Code session: the shutdown waits, and this session does not count as an agent."
-            : "Unrecognized session format or unknown state for \(count) Claude Code sessions: the shutdown waits, and these sessions do not count as agents."
+            ? "1 session in an unknown state (stuck on busy with nothing moving, or a file format not recognized): the shutdown waits, and this session does not count as an agent."
+            : "\(count) sessions in an unknown state (stuck on busy with nothing moving, or a file format not recognized): the shutdown waits, and these sessions do not count as agents."
     }
 
     public let idlePreventedNote = "Idle sleep prevented: agents at work."

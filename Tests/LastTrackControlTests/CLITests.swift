@@ -450,16 +450,16 @@ import Testing
         let socket = TempSocket()
         let armed = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
         let server = try startServer(on: socket) { request in
-            if case .armShutdown = request { try? await Task.sleep(for: .seconds(6)) }
+            if case .armShutdown = request { try? await Task.sleep(for: .seconds(30)) }
             return .success(sampleReport(policy: armed))
         }
         defer { server.stop() }
         let capture = Capture()
         var env = makeEnvironment(socket: socket.path, capture: capture)
         // The same timeout covers the status read that follows the timed-out arm. Under a fully
-        // parallel test run a plain status round trip has taken more than 0.3 s, so the timeout is
-        // a full second and the arm sleeps far beyond it.
-        env.requestTimeout = 1
+        // parallel test run a plain status round trip has taken more than a second, so the timeout
+        // is three seconds and the arm sleeps far beyond it.
+        env.requestTimeout = 3
 
         let arguments = ["shutdown", "arm"] + (json ? ["--json"] : [])
         let code = await offThePool { [env] in CLI.run(arguments: arguments, environment: env) }
@@ -797,9 +797,9 @@ import Testing
 
     let uncertainReport = sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], unrecognizedSessionCount: 1))
     #expect(CLIRender.status(uncertainReport)
-        .contains("1 session in an unknown state (unrecognized session format?): the shutdown waits"))
+        .contains("1 session in an unknown state (stuck, or a file format not recognized): the shutdown waits"))
     #expect(french { CLIRender.status(uncertainReport) }
-        .contains(fr("1 session à l’état inconnu (format de session non reconnu ?) : l’extinction attend")))
+        .contains(fr("1 session à l’état inconnu (figée, ou format de fichier non reconnu) : l’extinction attend")))
 
     let blindReport = sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], scanFailed: true))
     #expect(CLIRender.status(blindReport).contains("sessions unreadable: the shutdown waits"))

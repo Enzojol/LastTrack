@@ -409,10 +409,10 @@ private struct Harness {
     await h.store.tickNow()
 
     let doctor = try #require(await h.store.respond(to: .doctor).doctor)
-    #expect(doctor.notes.contains { $0.contains("Unrecognized session format") && $0.contains("2 Claude Code sessions") })
+    #expect(doctor.notes.contains { $0.contains("2 sessions in an unknown state") && $0.contains("file format not recognized") })
     #expect(doctor.notes.contains { $0.contains("Cannot read the sessions") })
     let frenchDoctor = try #require(await h.store.respond(to: .doctor, language: .french).doctor)
-    #expect(frenchDoctor.notes.contains { $0.contains("Format de session non reconnu") && $0.contains("2 sessions") })
+    #expect(frenchDoctor.notes.contains { $0.contains("format de fichier non reconnu") && $0.contains("2 sessions") })
     #expect(frenchDoctor.notes.contains { $0.contains("Lecture des sessions impossible") })
     #expect(h.log.lines.contains { $0.contains("scan: sessions unreadable; 2 sessions in an unknown state or format; shutdown held off") })
 

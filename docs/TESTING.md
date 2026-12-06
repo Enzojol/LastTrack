@@ -6,7 +6,7 @@
 swift test        # or: make test
 ```
 
-The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is 443 tests in 28 suites and finishes in a few seconds once built.
+The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is about 730 tests in 65 suites and finishes in under ten seconds once built.
 
 A few tests are opt-in. One scans your real `~/.claude` with the production process inspector, prints what it found (names, states, counts and timings, never message contents) and measures the cost of a scan. Two more read your Codex rollout files with the Codex line reader and time the whole scan with every provider; they print counts and timings only:
 
@@ -15,7 +15,16 @@ LASTTRACK_LIVE_SCAN=1 swift test --filter LiveScan       # the Claude Code scan
 LASTTRACK_LIVE_SCAN=1 swift test --filter "liveCodex|liveComposed"
 ```
 
-To see what the app would do without doing it, run a dry-run instance; see [CONTRIBUTING.md](../CONTRIBUTING.md#dry-run-rules).
+To see what the app would do without doing it, run a dry-run instance; see [CONTRIBUTING.md](../CONTRIBUTING.md#dry-run-rules). A dry-run instance can be pointed at a fake Claude Code folder (`LASTTRACK_CLAUDE_ROOT`), a fake Codex folder (`LASTTRACK_CODEX_ROOT`) and fake power readings (a `simulated-power.json` file in its support folder), so every rule can be walked through by hand:
+
+```sh
+# a session that works, then waits, then is done (any live process named claude will do)
+echo '{"pid":<pid>,"sessionId":"<uuid>","cwd":"/work/demo","status":"busy","statusUpdatedAt":<epoch ms>}' > "$LASTTRACK_CLAUDE_ROOT/sessions/<pid>.json"
+# the lid closes, on battery at 10 %, no external display
+echo '{"lidClosed": true, "onBattery": true, "batteryPercent": 10, "externalDisplayConnected": false}' > "$LASTTRACK_SUPPORT_DIR/simulated-power.json"
+```
+
+The file's keys (`lidClosed`, `onBattery`, `batteryPercent`, `thermal`, `externalDisplayConnected`, `batteryUnreadable`) replace the live readings while it exists; delete it to go back to the hardware. A real instance never reads it. The lock on lid close, the guards and the notifications then show up as `dry-run:` lines in the log.
 
 ## Manual checks only a person can run
 
@@ -36,7 +45,7 @@ The controls are named here by what they do; their on-screen labels come from th
 
 2. **Lid closed, on AC.** With an agent working and the switch on, check that `pmset -g | grep -i sleepdisabled` prints `SleepDisabled 1` (it prints nothing when the setting is off) and the menu-bar icon shows the held-awake symbol. Close the lid for a few minutes; the agent should keep going (Wi-Fi up, transcript still growing). Open the lid, turn the switch off, and the line disappears.
 
-3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`defaults write dev.lasttrack.app batteryFloor -int 90` while the app is not running, then relaunch), the lid row should say the hold was cut because of the battery, and the `SleepDisabled 1` line should disappear. Set the floor back to 15 afterwards.
+3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`lasttrack config set batteryFloor 90`), the lid row should say the hold was cut because of the battery, and the `SleepDisabled 1` line should disappear. Set the floor back to 15 afterwards.
 
 4. **Watchdog.** With `SleepDisabled` at 1 from the app, run `kill -9 $(pgrep -x LastTrackApp)`. Within about 5 seconds, `pmset -g` should no longer show `SleepDisabled 1`, and no `~/Library/Application Support/LastTrack/sleep-disabled-owned.*` file should be left. launchd then restarts the app, disarmed.
 
@@ -61,3 +70,9 @@ The controls are named here by what they do; their on-screen labels come from th
 12. **Display kept on.** Turn on "Keep the display on" in Settings, set the display to turn off after one minute in System Settings, and leave an agent working without touching the Mac: the display should stay on, and turn off about a minute after the work ends (60 s tail plus the system delay).
 
 13. **Lid time limit.** Set `lasttrack config set lidHoldCapHours 1`, keep an agent working for over an hour with the lid-closed switch on: the hold is released ("time limit"), `pmset -g` no longer shows `SleepDisabled 1`, and the switch stays on. Turning the switch on again starts a new hour.
+
+14. **Notifications.** In Settings, turn notifications on: macOS asks once. Let an agent finish ("every agent is done"), leave a session waiting for 30 seconds, and arm the end action then let an unknown session appear, or unplug at low battery with the lid hold on. Each should post one banner, and a click on it opens the panel. With "Hide session names" on, the waiting banner names no session. If macOS refuses (some builds without a Developer ID are refused), the Settings window says so and nothing else changes; `lasttrack doctor` reports the state.
+
+15. **Row click.** With a Claude Code session running in a terminal and another in an editor, click each row in the panel: the terminal, then the editor, comes to the front. A session started under tmux or by launchd brings nothing forward.
+
+16. **Codex and other tools.** Start a Codex task in the CLI or the desktop app: a Codex row appears while the turn runs and leaves when it completes. Start `gemini`, `opencode` or another tool from the built-in list: a row with the tool's name appears, works while it uses CPU, and goes idle after 10 quiet minutes. These links between a process and its files were checked with stand-ins only, not with every real tool.

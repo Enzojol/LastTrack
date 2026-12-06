@@ -1,12 +1,13 @@
-# Compatibility with Claude Code
+# Compatibility with Claude Code and Codex
 
-Last Track finds working agents by reading files that Claude Code already writes. It installs no hook. The price of that choice is that it depends on file formats which Claude Code's maker does not promise to keep. This page lists exactly what is read, what is known about its stability, and how the app behaves when a format changes.
+Last Track finds working agents by reading files that Claude Code and Codex already write, and other agent tools by their process. It installs no hook. The price of that choice is that it depends on file formats which their makers do not promise to keep. This page lists exactly what is read, what is known about its stability, and how the app behaves when a format changes.
 
 ## Version tested
 
 | Component | Version |
 |---|---|
 | Claude Code | 2.1.337 |
+| Codex | 0.169 and 0.173 alpha builds (rollout files written by the Codex desktop app) |
 | macOS | 26.6.1 |
 | Swift | 6.3 |
 
@@ -63,9 +64,29 @@ A child is dropped when its transcript was last written before the session's pro
 
 From the process table of your own user: pids, parent pids and short names; CPU time (`proc_pid_rusage`, no root); whether a process is stopped (SIGSTOP or ^Z). The command line is read only for processes that are a live Claude Code session or one of its descendants, and is used only to look for the marker `/.claude/shell-snapshots/`, which identifies the shells Claude Code starts for background commands. A background command is "active" while its process tree used more than 2 seconds of CPU within a 5 minute window at some point in the last 30 minutes; a command under a session that is not busy and that has been quiet longer than that is "idle": it is still listed and still holds the shutdown off, but keeps nothing awake.
 
+### Other Claude Code folders
+
+A Claude Code process started with `CLAUDE_CONFIG_DIR` keeps its sessions in that folder. For each live process named `claude` that no folder already accounts for, that one variable is read from its environment (same-user process information, read once per process; no other variable is kept). Those folders, and the ones listed in the `extraClaudeRoots` setting, are scanned with exactly the rules above, up to 8 folders with the default one. Their rows carry the folder's name once more than one folder is in use. A Claude process with no session file in any folder is watched by its process, as below.
+
+### Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`
+
+Under `$CODEX_HOME` when it is set. Only while a process named `codex` is running, and only the plain `.jsonl` files written since that process started (the compressed `.jsonl.zst` archives are skipped). Each file is read incrementally (bytes appended since the last scan, cached by inode and offset; a file that shrinks or is replaced is read again, and a partial last line waits for its end). From each line only the routing fields are kept:
+
+| Line | Fields | Used for |
+|---|---|---|
+| `{"type":"session_meta","payload":{...}}` (first line) | `id`, `cwd`, `source` | The session id, the row's name (last component of `cwd`), and skipping subagent threads |
+| `{"type":"event_msg","payload":{"type":"task_started",...}}` | `turn_id`, `timestamp` or `started_at` | A turn opens |
+| `{"type":"event_msg","payload":{"type":"task_complete" or "turn_aborted",...}}` | `turn_id`, `timestamp` or `completed_at` | That turn closes |
+
+A session with an open turn is working while its file was written in the last 5 minutes or the codex process tree uses CPU; with neither sign it is uncertain (it keeps nothing awake and holds the end action off). No open turn means idle. Message text, tool output and every other line kind are passed over. A file that does not parse as this format, or a codex process with no readable file, is not claimed: that process is then watched as below. With several codex processes, the one whose working folder matches the session's wins, else the most recently started.
+
+### Other agent tools, by their process
+
+A built-in list (`gemini`, `opencode`, `aider`, `copilot`, `cursor-agent`, `goose`, `amp`, `crush`, `qwen`) plus the `customAgentNames` setting, matched against the process name, or, for `node`, `bun`, `deno` and `python`, against the script they run (its file name, its npm package, or `-m <name>`). For those script hosts the command line is read once per process and only the matched name is kept. One row per tool and process tree; a helper under a process of the same tool folds into it, and anything under a Claude Code or Codex session already listed is skipped. A row works while its process tree uses CPU by the background-command rule above, is idle after 10 quiet minutes, and is uncertain when its CPU cannot be read.
+
 ### Not read
 
-`*.key` files, `.credentials.json`, settings, history, the contents of conversations beyond the title lines and timestamps described above, and everything else under `~/.claude`.
+`*.key` files, `.credentials.json`, settings, history, the contents of conversations beyond the title lines and timestamps described above, and everything else under `~/.claude`. Under `~/.codex`: everything but the rollout lines above (no `auth.json`, no history, no configuration).
 
 ## What the maker documents, and what it does not
 
@@ -86,6 +107,7 @@ In short: the supported route exists and is `claude agents --json`; the files La
 The app is built to fail toward doing less damage, in a visible way:
 
 - A file that no longer parses is skipped. A `<pid>.json` that does not parse but belongs to a live Claude Code process is counted as an unrecognized session.
+- A Claude Code session that has said `busy` for 30 minutes while its process tree used no CPU and its transcript did not grow is "uncertain" too, so a session stuck on busy cannot keep the Mac awake forever.
 - A session whose `status` is a value the app does not know is "uncertain". So is an unrecognized file. An uncertain session is never counted as an agent, never keeps the Mac awake, **and holds the shutdown off**: the grace period does not run and a running countdown is cancelled. `lasttrack status` and `doctor` say how many there are (`uncertainCount`).
 - A sessions folder that exists but cannot be read, or an empty process table while a session claims to be idle or unknown, marks the scan as failed (`scanFailed`). That also holds the shutdown off.
 - Renamed or moved subagent and workflow files make those children disappear from the list. The parent session still shows, and while it is busy it still counts as work. A parent that is idle and only waits on its children would look finished; see the remaining risk below.

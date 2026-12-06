@@ -53,7 +53,7 @@ kill -TERM <pid>                                                           # sto
 What to know:
 
 - `--dry-run` on the app, or `LASTTRACK_DRY_RUN=1`, turns every system action (pmset writes, the idle assertion, the shutdown tiers, the login-item file, the sudoers install) into a log line.
-- A dry-run instance has its own socket, lock, flag names, settings and log, so it runs next to the installed app without answering for it. `LASTTRACK_CLAUDE_ROOT` and `LASTTRACK_SUPPORT_DIR` are honoured in dry run only.
+- A dry-run instance has its own socket, lock, flag names, settings and log, so it runs next to the installed app without answering for it. `LASTTRACK_CLAUDE_ROOT`, `LASTTRACK_CODEX_ROOT` and `LASTTRACK_SUPPORT_DIR` are honoured in dry run only, and so is a `simulated-power.json` file in the support folder that stands in for the lid, battery and heat readings ([docs/TESTING.md](docs/TESTING.md) shows both).
 - `lasttrack --dry-run ...` talks only to the dry-run socket. It never starts the installed app, and it exits 1 when no dry-run instance answers. Its switching requests are marked, and a real instance refuses them.
 - To stop a dry-run instance, signal its pid. Do not run `pkill -x LastTrackApp`: it would also stop the installed app.
 - Read-only commands (`status`, `agents`, `doctor`, `wait`) are safe against the installed app.
@@ -66,7 +66,7 @@ Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Module | Holds |
 |---|---|
 | `LastTrackCore` | Models, settings, paths, the control protocol, the seam protocols |
-| `LastTrackScan` | Reads `~/.claude` into a snapshot |
+| `LastTrackScan` | Reads Claude Code's and Codex's files and the process table into a snapshot |
 | `LastTrackPolicy` | The pure decision state machine |
 | `LastTrackPower` | pmset, the idle assertion, battery and thermal readings, the shutdown tiers, the sudoers rule |
 | `LastTrackControl` | Unix socket server and client, the CLI's parser and output |
@@ -114,7 +114,7 @@ Open an issue and agree on the approach before writing code for any of these:
 - Support for another agent. It is on the roadmap, but each agent needs its own look at what signal is available without installing hooks, and how it fails.
 - A new dependency. The package has none.
 - Changes to the CLI's JSON shape or exit codes (`"schema": 1`), which agents parse.
-- Changes to what is read under `~/.claude`.
+- Changes to what is read under `~/.claude` or `~/.codex`, or from other processes.
 
 Typo fixes, documentation, tests, translations and bug fixes with a test do not need a prior discussion.
 

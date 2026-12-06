@@ -6,7 +6,7 @@
 
 [README in French](README.fr.md)
 
-**A macOS menu-bar app that shows which Claude Code agents are working right now, keeps the Mac awake while they do, and can shut it down once the last one is done.**
+**A macOS menu-bar app that shows which coding agents are working right now (Claude Code, Codex and other agent tools), keeps the Mac awake while they do, and can shut it down or put it to sleep once the last one is done.**
 
 <p align="center">
   <img src="docs/images/popover-dark.png" alt="The popover in Dark mode: a dot-matrix display listing two working sessions as tracks, with their subagents and seven-segment times, a waiting session in amber, and two slide switches below" width="320">
@@ -15,11 +15,13 @@
 
 ## What it does
 
-**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are listed after them as paused tracks, in amber.
+**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are listed after them as paused tracks, in amber. Codex sessions are read from Codex's own files, and other agent tools (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp and the names you add) are watched by their process. Clicking a row brings the terminal or editor that runs it to the front.
 
-**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 % or the Mac runs hot.
+**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 %, when the Mac runs hot, or after 12 hours in a row. With no agent at all, "Keep Awake" in the panel menu holds the Mac awake for 1 to 8 hours, until a time, or until you stop it.
 
-**Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save.
+**Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save. A selector next to the switch makes it put the Mac to sleep instead.
+
+**Tell you when it matters.** Once you turn notifications on in Settings, the app can tell you when every agent is done, when a session has been waiting for you for 30 seconds, when the lid-closed hold lets go, and when a guard stops the countdown. Each one has its own switch, and session names can be hidden. Every setting is in a Settings window drawn in the same front-panel style, and in `lasttrack config`.
 
 A command-line client, `lasttrack`, and a Claude Code skill let an agent read the same state and flip the same switches.
 
@@ -34,13 +36,13 @@ The popover is drawn as the front panel of a mid-2000s mini hi-fi: the agents at
 
 The icon, the wordmark, the colours and how to redraw them are in [docs/brand](docs/brand/README.md). The images on this page are rendered by the app itself from sample data (`scripts/make-screenshots.sh`).
 
-No hook is needed. The app reads the files Claude Code already writes under `~/.claude`.
+No hook is needed. The app reads the files Claude Code already writes under `~/.claude`, the files Codex writes under `~/.codex`, and the process table.
 
 ## Requirements
 
 - macOS 14 (Sonoma) or later to run it. It is developed and tested on macOS 26; it has not yet been run on macOS 14 or 15, so reports from those systems are welcome.
 - To build it: Xcode 26 or the Command Line Tools for Xcode 26, for the macOS 26 SDK (developed with Swift 6.3). Xcode 26 does not install on macOS 14, so a Mac on macOS 14 can run a build made elsewhere but cannot make one.
-- Claude Code. The format of its files is not documented by its maker, so the tested version is pinned in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+- Claude Code, Codex or another agent tool. The formats of Claude Code's and Codex's files are not documented by their makers, so the tested versions are pinned in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Install from source
 
@@ -91,7 +93,11 @@ Two things can ask for your attention, each at most once:
 
 2. **The Automation dialog.** The first time you arm the shutdown switch, macOS asks whether Last Track may control the login window. That is how the app sends the normal, save-friendly shutdown request. It is asked when you arm, while you are at the Mac, never at shutdown time. If you refuse, the Mac goes to sleep instead of shutting down (or is powered off by force if the sudoers rule is installed; see the FAQ).
 
-`lasttrack doctor` reports the state of both.
+   With the end action set to sleep, there is no Automation dialog: sleep needs no permission.
+
+3. **The notifications permission.** Notifications are off until you turn them on in Settings; that click is the only time macOS asks. A quiet line in the panel offers it until you do or dismiss it.
+
+`lasttrack doctor` reports the state of all three.
 
 ## Language
 
@@ -102,7 +108,7 @@ The app and the client speak English and French. The first of these that names o
 3. your preferred languages: the app's own language if you set one for it in System Settings, otherwise the order of your system languages;
 4. English.
 
-Restart the app after changing it. Output for scripts never changes with the language: `--json` is always the same, and JSON keys, state codes, exit codes and the log stay in English.
+The language chosen in the Settings window applies at once; a `defaults write` applies at the next launch. Output for scripts never changes with the language: `--json` is always the same, and JSON keys, state codes, exit codes and the log stay in English.
 
 ## How it finds agents
 
@@ -112,6 +118,9 @@ Every 2 seconds the app scans, read-only:
 - `~/.claude/projects/*/<sessionId>.jsonl`: the session transcript, read incrementally for its title lines only, to show a readable name.
 - `<sessionId>/subagents/` next to the transcript: the metadata of Agent-tool subagents, and the folders of workflow runs with their journals, to tell which are still running.
 - The process table of your own user: pids, parents and CPU time, plus the command line of processes that sit under a live Claude Code session, only to recognise the shell snapshots of its background commands.
+- `CLAUDE_CONFIG_DIR` in the environment of each Claude Code process (that variable only), to find sessions kept in another folder, plus the folders you add in Settings; up to 8 folders in all.
+- `~/.codex/sessions/**/rollout-*.jsonl` (or under `$CODEX_HOME`), only while a Codex process is running: read incrementally for the start and end of each turn, the session id and its folder. A session with an open turn is working while its file grows or its process uses CPU.
+- For other agent tools, the process name (or the script a `node`, `bun` or `python` process runs): such a row works while its process tree uses CPU, and goes idle after 10 quiet minutes.
 
 It never reads `*.key` or `.credentials.json`, and it never stores or logs message contents. Some of the files it opens are JSON lines that contain message text; the text is parsed past and discarded at once, and only titles, ids, states and timestamps are kept, in memory. It does not install hooks or change Claude Code's settings. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) lists every file and field, and what happens when a format changes: a live session whose state cannot be told is never counted as an agent, and it also holds the shutdown off.
 
@@ -124,7 +133,9 @@ The short version. [SECURITY.md](SECURITY.md) has the full threat model.
 - **Anything unclear holds the shutdown.** A live session in an unknown state or an unknown file format, a suspended session, an idle background command, or a scan that failed all keep the shutdown from starting.
 - **The shutdown is a normal one.** Apps get the chance to ask to save. If one refuses because of unsaved work, a detached helper puts the Mac to sleep 90 seconds later, provided nobody touched the keyboard or mouse. It never forces a power-off in that path. The one exception: when the request cannot be sent at all (the Automation permission is missing or refused) and the sudoers rule is installed, the app runs `sudo shutdown -h now`, which does not wait for apps.
 - **The Mac is never left unable to sleep.** The app only resets a lid-closed hold that it set itself, and gives it back when you quit, on SIGTERM, SIGINT and SIGHUP, through a watchdog that notices a crash within about 5 seconds, at the next launch, before every shutdown and at the next boot through the boot-reset daemon.
-- **Guards.** The lid-closed hold is released on battery under 15 % (taken again at 20 % or on AC) and when the thermal state is serious or critical. If the battery cannot be read, it is released.
+- **Guards.** The lid-closed hold is released on battery under 15 % (taken again at 20 % or on AC), when the thermal state is serious or critical, and after 12 hours in a row (configurable, 1 to 72 hours or no limit). If the battery cannot be read, it is released.
+- **Stuck sessions stop counting.** A session that has said busy for 30 minutes while nothing moved (no CPU, no transcript growth) becomes uncertain: it no longer keeps the Mac awake, and it still holds the end action off.
+- **Locked when the lid closes.** When the lid closes while the lid-closed hold runs and no external display is connected, the screen is locked (on by default).
 - **One copy only.** An exclusive lock keeps a second launch from touching anything.
 - **Local only.** The control socket is a Unix socket in a folder only you can open. The app makes no network connection of any kind.
 
@@ -194,13 +205,13 @@ It allows three exact commands and nothing else: `pmset -a disablesleep 0`, `pms
 A small detached watchdog notices that the app's process is gone and resets the setting within about 5 seconds. If that fails too, for example after a power cut, the boot-reset daemon resets it at the next boot, but only when Last Track's own ownership flag is present, so a setting made by someone else is never touched. Last Track assumes the setting can outlive a reboot, which is why it also resets before every shutdown. If the sudoers rule is removed while the app holds the Mac awake, the app cannot reset the setting by itself; the lid-closed row says so and offers a button that runs one administrator dialog to reset it.
 
 **Does it work on battery?**
-Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold works on battery too, and lets go under 15 % (it takes hold again at 20 % or on AC) or when the Mac gets hot. A closed MacBook in a bag gets warm and drains its battery; use the lid-closed switch on purpose. The floor can be changed with `defaults write dev.lasttrack.app batteryFloor -int <percent>` while the app is not running.
+Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold works on battery too, and lets go under 15 % (it takes hold again at 20 % or on AC) or when the Mac gets hot. A closed MacBook in a bag gets warm and drains its battery; use the lid-closed switch on purpose. The floor can be changed in Settings or with `lasttrack config set batteryFloor <percent>`.
 
 **Why does macOS say the app cannot be opened?**
 Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. A prebuilt copy downloaded in a browser would be quarantined and is only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
 
 **Which agents are supported?**
-Claude Code only, for now, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Codex is next on the roadmap.
+Claude Code (sessions, subagents, workflow agents and background commands) and Codex sessions, read from their files, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Other agent tools are seen by their process only: the app knows they run and use CPU, not what they are doing. Codex's own subagents are not listed yet.
 
 **Does it send anything anywhere?**
 No. Nothing leaves the Mac: no telemetry, no update check, no network connection. The only socket is a local Unix socket for the command-line client. You can check: `grep -rnE 'URLSession|import Network|AF_INET' Sources` finds nothing. The app starts local processes only (`sudo`, `pmset`, `osascript`, `/bin/sh`, `ioreg` and `open`, each by absolute path).
@@ -220,13 +231,12 @@ Several projects keep a Mac awake for coding agents, and some show which agents 
 | Claude Code itself | `claude agents` lists background sessions in the terminal (a research preview), and Claude Code keeps the Mac from idle sleep while it works. In one case the author observed, that did not cover a session that was only waiting on background agents. As far as we know, neither covers a lid-closed hold or a shutdown. |
 | Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | General keep-awake with no knowledge of agents. |
 
-What Last Track brings together on macOS: one list of sessions, subagents, workflow agents and background commands, read from files with no hook to install; idle-sleep prevention and a guarded lid-closed switch; and an opt-in, cancellable shutdown when everything is done, with a `doctor`, a `wait` and a `--dry-run` mode in the client. Shutdown-when-done is not unique to it (the source of Sleep Switch has one, and night-owl-claude does it on Windows through hooks), and neither is a skill (Keepwatch ships one). What it lacks today: signed releases, Homebrew, more agents, timers and notifications.
+What Last Track brings together on macOS: one list of sessions, subagents, workflow agents and background commands, read from files with no hook to install; idle-sleep prevention and a guarded lid-closed switch; and an opt-in, cancellable shutdown when everything is done, with a `doctor`, a `wait` and a `--dry-run` mode in the client. Shutdown-when-done is not unique to it (the source of Sleep Switch has one, and night-owl-claude does it on Windows through hooks), and neither is a skill (Keepwatch ships one). What it lacks today: signed releases and Homebrew, and agents beyond Claude Code and Codex are only seen by their process.
 
 ## Roadmap
 
-- Other agents, starting with Codex.
+- Reading more agents from their own files rather than their process, starting with Codex's subagents.
 - Notarized releases.
-- Notifications.
 
 These are directions, not promises. Open a feature request to weigh in.
 
@@ -241,7 +251,7 @@ These are directions, not promises. Open a feature request to weigh in.
 
 ## Independence
 
-Last Track is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic or any other agent vendor. Claude and Claude Code are trademarks of their respective owners and are named here only to say which software the app works with.
+Last Track is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic or any other agent vendor. Claude, Claude Code, Codex and the other tools named here are trademarks of their respective owners and are named here only to say which software the app works with.
 
 ## Licence
 

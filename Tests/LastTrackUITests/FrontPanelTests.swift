@@ -431,6 +431,10 @@ private func pixels(of url: URL) throws -> Data {
     let state = PreviewRenderer.state(for: .busy, now: start)
     let a = folder.appending(path: "a.png"), b = folder.appending(path: "b.png"), c = folder.appending(path: "c.png")
     try Language.withLanguage(.english) {
+        // A first frame, thrown away: the first render in a process has once come out different
+        // from the next one at the same instant (fonts and caches still loading), which says
+        // nothing about the frames themselves.
+        try PreviewRenderer.renderPNG(state, to: c, now: start + 0.6)
         try PreviewRenderer.renderPNG(state, to: a, now: start + 0.6)
         try PreviewRenderer.renderPNG(state, to: b, now: start + 0.6)
         try PreviewRenderer.renderPNG(state, to: c, now: start + 1.1)
