@@ -1495,12 +1495,14 @@ private struct CodexProvider: AgentProviding {
 
     await h.store.execute(.saveSettings(Settings(notificationsEnabled: true)))
     await h.store.execute(.notify(waiting))
-    #expect(notifier.texts.last?.body.contains("session 0") == true, "the app fills the name the policy left out")
+    // The project folder (cwd /tmp/p0), never the session's title ("session 0").
+    #expect(notifier.texts.last?.body.contains("“p0”") == true, "the app fills the folder the policy left out")
+    #expect(notifier.texts.last?.body.contains("session 0") == false)
 
     await h.store.execute(.saveSettings(Settings(notificationsEnabled: true, notificationsHideNames: true)))
     await h.store.execute(.notify(waiting))
     #expect(notifier.texts.count == 2)
-    #expect(notifier.texts.last?.body.contains("session 0") == false)
+    #expect(notifier.texts.last?.body.contains("p0") == false)
 
     await h.store.execute(.saveSettings(Settings(notificationsEnabled: true, notifyWaiting: false)))
     await h.store.execute(.notify(waiting))

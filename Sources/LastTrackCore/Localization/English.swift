@@ -597,7 +597,7 @@ public struct English: Localization {
         return switch event {
         case .allAgentsFinished: "Nothing is at work any more."
         case .sessionWaiting:
-            name.map { "“\($0)” has been waiting for \(delay)." } ?? "A session has been waiting for \(delay)."
+            name.map { "A session in “\($0)” has been waiting for \(delay)." } ?? "A session has been waiting for \(delay)."
         case .lidHoldReleased(.battery(let percent?)): "Battery at \(percent)%: \(canSleep)"
         case .lidHoldReleased(.battery(nil)): "The battery cannot be read: \(canSleep)"
         case .lidHoldReleased(.thermal): "The Mac is too hot: \(canSleep)"
@@ -656,7 +656,7 @@ public struct English: Localization {
         case .notifyWaiting: "A session waits for you"
         case .notifyLidReleased: "The lid-closed hold is released"
         case .notifyEndActionCancelled: "A guard stops the countdown"
-        case .notificationsHideNames: "Hide session names"
+        case .notificationsHideNames: "Hide project names"
         case .customAgentNames: "Other agent commands"
         case .extraClaudeRoots: "Other Claude Code folders"
         case .language: "Language"

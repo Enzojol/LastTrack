@@ -203,10 +203,18 @@ import Testing
         #expect(!event.text(hideSessionNames: true).body.contains("Secret"))
     }
 
-    @Test func theAppFillsTheNameFromTheSnapshot() {
-        let snapshot = Snapshot(takenAt: t0, sessions: [session("s1", status: .waiting, since: t0 - 40)])
-        #expect(NotificationEvent.sessionWaiting(sessionID: "s1", name: nil).named(from: snapshot)
-            == .sessionWaiting(sessionID: "s1", name: "s1"))
+    @Test func theAppFillsTheProjectFolderNeverTheTitle() {
+        var waiting = session("s1", status: .waiting, since: t0 - 40)
+        waiting.name = "Fix the login bug the customer reported"
+        waiting.cwd = "/w/billing-service"
+        var rooted = session("s2", status: .waiting, since: t0 - 40)
+        rooted.cwd = "/"
+        let snapshot = Snapshot(takenAt: t0, sessions: [waiting, rooted])
+        let named = NotificationEvent.sessionWaiting(sessionID: "s1", name: nil).named(from: snapshot)
+        #expect(named == .sessionWaiting(sessionID: "s1", name: "billing-service"))
+        #expect(!named.text(hideSessionNames: false).body.contains("login"))
+        #expect(NotificationEvent.sessionWaiting(sessionID: "s2", name: nil).named(from: snapshot)
+            == .sessionWaiting(sessionID: "s2", name: nil))
         #expect(NotificationEvent.allAgentsFinished.named(from: snapshot) == .allAgentsFinished)
     }
 }

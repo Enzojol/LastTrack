@@ -77,7 +77,7 @@ The controls are named here by what they do; their on-screen labels come from th
    - *The lid-closed hold is released*: with the lid switch on and an agent working, set `lasttrack config set batteryFloor 90` while on battery, or `lasttrack config set lidHoldCapHours 1` and wait an hour; the banner names the reason (battery, heat, time limit). Put the settings back.
    - *A guard stopped the countdown*: arm the end action, let the agents finish so the grace period runs, then start a session in an unknown state or unplug at low battery with the lid hold on; the banner gives the reason.
 
-   A click on a banner opens the panel. With "Hide session names" on, the waiting banner names no session. Until notifications are on or the hint is dismissed, the panel shows one quiet line offering them. If macOS refuses (a build without a Developer ID may be refused), the Settings window says so plainly, nothing else changes, and `lasttrack doctor` reports it.
+   A click on a banner opens the panel. The waiting banner names the project folder, not the session's title; with "Hide project names" on, it names nothing. Until notifications are on or the hint is dismissed, the panel shows one quiet line offering them. If macOS refuses (a build without a Developer ID may be refused), the Settings window says so plainly, nothing else changes, and `lasttrack doctor` reports it.
 
 15. **Row click.** With a Claude Code session running in a terminal and another in an editor, click each row in the panel: the terminal, then the editor, comes to the front. A session started under tmux or by launchd brings nothing forward.
 

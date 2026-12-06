@@ -95,7 +95,7 @@ The policy never touches the system. It returns effects, and the app executes th
 | `sleep` | `SystemSleeping`: `pmset sleepnow`, after the releases (end action `sleep`) |
 | `holdDisplayAssertion(Bool)`, only on change | `DisplayHolding`: one `PreventUserIdleDisplaySleep` assertion |
 | `lockScreen` | `ScreenLocking`: lock at once, else sleep the display |
-| `notify(NotificationEvent)` | `Notifying`, if `NotificationEvent.isEnabled(in:)` and the system allows it; the app fills the session name |
+| `notify(NotificationEvent)` | `Notifying`, if `NotificationEvent.isEnabled(in:)` and the system allows it; the app fills the project folder name (never the session title) |
 | `countdownStarted(endsAt)`, `countdownStopped` | `CountdownPanel` |
 | `log(String)` | `EventLogging`: one English line, never transcript contents |
 

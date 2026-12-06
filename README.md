@@ -21,7 +21,7 @@
 
 **Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save. A selector next to the switch makes it put the Mac to sleep instead: same grace, same countdown, no Automation dialog. Either way it fires once and the switch is off afterwards.
 
-**Tell you when it matters.** Once you turn notifications on in Settings, the app can tell you when every agent is done, when a session has been waiting for you for 30 seconds, when the lid-closed hold lets go, and when a guard stops the countdown. Each one has its own switch, and session names can be hidden. Every setting is in a Settings window drawn in the same front-panel style, and in `lasttrack config`.
+**Tell you when it matters.** Once you turn notifications on in Settings, the app can tell you when every agent is done, when a session has been waiting for you for 30 seconds, when the lid-closed hold lets go, and when a guard stops the countdown. Each one has its own switch; a notification names the project folder, never the conversation, and even that can be hidden. Every setting is in a Settings window drawn in the same front-panel style, and in `lasttrack config`.
 
 <p align="center">
   <img src="docs/images/manual-hold.png" alt="The popover with nobody at work and a lit legend, Keep awake 1 h 59, under the other three legends; the line at the bottom says idle sleep is prevented, kept awake by hand" width="280">

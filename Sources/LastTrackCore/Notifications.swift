@@ -65,7 +65,7 @@ public enum EndActionCancelReason: String, Equatable, Sendable, Codable, CaseIte
 /// by the settings and the system permission in the app, and worded here.
 public enum NotificationEvent: Equatable, Sendable {
     case allAgentsFinished
-    /// `name` is the session's display name, nil when unknown. The policy only knows the id and
+    /// `name` is the session's project folder name, nil when unknown. The policy only knows the id and
     /// emits nil (session names never enter the policy); the app fills the name from the current
     /// snapshot before wording the notification (`named(from:)`).
     case sessionWaiting(sessionID: String, name: String?)
@@ -108,10 +108,14 @@ public enum NotificationEvent: Equatable, Sendable {
         }
     }
 
-    /// The waiting event with the session's name from `snapshot` (unchanged for the other events).
+    /// The waiting event with the session's project folder name from `snapshot` (unchanged for the
+    /// other events). Never the session's title: Claude Code derives it from the conversation, and
+    /// macOS stores delivered notifications and may show them on the lock screen.
     public func named(from snapshot: Snapshot) -> NotificationEvent {
         guard case .sessionWaiting(let id, _) = self else { return self }
-        return .sessionWaiting(sessionID: id, name: snapshot.sessions.first { $0.id == id }?.name)
+        let cwd = snapshot.sessions.first { $0.id == id }?.cwd ?? ""
+        let folder = (cwd as NSString).lastPathComponent
+        return .sessionWaiting(sessionID: id, name: folder.isEmpty || folder == "/" ? nil : folder)
     }
 
     /// Title and body in the current language. `hideSessionNames` says "a session" instead of
