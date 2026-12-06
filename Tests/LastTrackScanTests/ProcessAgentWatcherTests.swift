@@ -19,6 +19,19 @@ import Testing
     #expect(ScriptForms.tool(arguments: ["node", "/x/node_modules/typescript/bin/tsc"], names: names) == nil)
     #expect(ScriptForms.tool(arguments: ["node"], names: names) == nil)
     #expect(ScriptForms.tool(arguments: ["node", "/x/gemini.js"], names: ["aider"]) == nil, "only the watched names")
+    #expect(ScriptForms.tool(arguments: ["python3", "-m", "aider"], names: names) == "aider")
+    #expect(ScriptForms.tool(arguments: ["node", "/x/node_modules/some-tool/bin/gemini.js"], names: names) == "gemini")
+    #expect(ScriptForms.tool(arguments: ["python3", "/venv/lib/python3.12/site-packages/aider/aider.py"], names: names) == "aider")
+    #expect(ScriptForms.tool(arguments: ["/usr/bin/python3", "/Users/x/.local/pipx/venvs/aider-chat/bin/aider"], names: names) == "aider")
+}
+
+@Test func ordinaryScriptsNamedLikeAToolAreNotAgents() {
+    let names = ProcessOnlyAgents.builtInNames + ["claude", "codex"]
+    #expect(ScriptForms.tool(arguments: ["python3", "/Users/x/scripts/claude.py"], names: names) == nil)
+    #expect(ScriptForms.tool(arguments: ["python3", "gemini.py", "--batch"], names: names) == nil)
+    #expect(ScriptForms.tool(arguments: ["node", "amp.js"], names: names) == nil)
+    #expect(ScriptForms.tool(arguments: ["python3", "-m", "copilot.server"], names: names) == nil)
+    #expect(ScriptForms.tool(arguments: ["node", "/Users/x/tools/gemini"], names: names) == nil, "an extensionless script outside bin")
 }
 
 @Test func scriptHostsAreRecognizedByName() {

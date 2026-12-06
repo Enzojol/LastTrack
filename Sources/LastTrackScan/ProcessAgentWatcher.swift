@@ -9,9 +9,13 @@ import Foundation
 /// Rules:
 /// - A process matches by its name (the kernel's short name, which is cut at 16 characters, so a
 ///   longer name matches on its first 16), or, for a script host (`node`, `bun`, `deno`, `python`),
-///   by the script it runs: the script's file name (`.../bin/gemini`, `aider`), the package it
-///   lives in (`node_modules/@google/gemini-cli/...`), or `python -m <name>`. Script hosts' argv
-///   is read once per process and only the matched name is kept, never the arguments.
+///   by the script it runs, in the forms the tools install: an entry point named after the tool in
+///   a `bin` folder (`.../bin/gemini`, `~/.local/bin/aider`), the package it lives in
+///   (`node_modules/@google/gemini-cli/...`), a script named after the tool inside a package
+///   folder (`node_modules` or `site-packages`), or `python -m` with the tool's own module
+///   (`aider`, `aider.main`). An ordinary script that happens to be called `claude.py` or
+///   `gemini.js` is not an agent. Script hosts' argv is read once per process and only the matched
+///   name is kept, never the arguments.
 /// - Processes claimed by the scan or an earlier provider, and everything below them, are skipped,
 ///   as are the Claude processes whose session file the default folder's scan could not read
 ///   (already uncertain).
@@ -182,15 +186,23 @@ enum ScriptForms {
 
     static let scriptExtensions: Set<String> = ["js", "mjs", "cjs", "ts", "py"]
 
-    /// The tool a script host runs, from its argv: `python -m <name>`, else the first argument that
-    /// is not an option: its file name without the extension, or the npm package it lies in.
+    /// `python -m` modules that are a tool's entry point under another name than the tool's.
+    static let modules: [String: String] = ["aider.main": "aider"]
+
+    /// Folders that hold installed packages: a script there named after a tool is that tool's.
+    static let packageFolders: Set<String> = ["node_modules", "site-packages", "dist-packages"]
+
+    /// The tool a script host runs, from its argv: `python -m <module>`, else the first argument
+    /// that is not an option, by the forms in the type's documentation.
     static func tool(arguments: [String], names: [String]) -> String? {
         var index = 1
         while index < arguments.count {
             let argument = arguments[index]
             if argument == "-m", index + 1 < arguments.count {
-                let module = arguments[index + 1].split(separator: ".").first.map(String.init) ?? ""
-                return names.contains(module) ? module : nil
+                let module = arguments[index + 1]
+                if names.contains(module) { return module }
+                if let tool = modules[module], names.contains(tool) { return tool }
+                return nil
             }
             if argument.hasPrefix("-") {
                 index += 1
@@ -204,9 +216,14 @@ enum ScriptForms {
     static func toolForScript(_ path: String, names: [String]) -> String? {
         let file = (path as NSString).lastPathComponent
         let ext = (file as NSString).pathExtension.lowercased()
-        let stem = scriptExtensions.contains(ext) ? (file as NSString).deletingPathExtension : file
-        if names.contains(stem) { return stem }
         let components = path.split(separator: "/").map(String.init)
+        let inPackage = components.contains(where: packageFolders.contains)
+        if scriptExtensions.contains(ext) {
+            let stem = (file as NSString).deletingPathExtension
+            if inPackage, names.contains(stem) { return stem }
+        } else if names.contains(file), inPackage || components.dropLast().last == "bin" {
+            return file
+        }
         for (index, component) in components.enumerated() where component == "node_modules" && index + 1 < components.count {
             var package = components[index + 1]
             if package.hasPrefix("@"), index + 2 < components.count { package += "/" + components[index + 2] }

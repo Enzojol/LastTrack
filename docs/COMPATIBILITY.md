@@ -84,11 +84,11 @@ The reader was checked, read-only, against 21 real rollout files on the author's
 
 ### Other agent tools, by their process
 
-A process is matched by its name (the kernel keeps 16 characters of it), or, when it is a script host (`node`, `bun`, `deno`, `python`, `python3`, `python3.N`), by the script it runs: the script's file name, the npm package it lies in, or `python -m <name>`. For script hosts the command line is read once per process and only the matched name is kept. The built-in table, plus the names in the `customAgentNames` setting:
+A process is matched by its name (the kernel keeps 16 characters of it), or, when it is a script host (`node`, `bun`, `deno`, `python`, `python3`, `python3.N`), by the script it runs, in the forms the tools install: an entry point named after the tool in a `bin` folder, the npm package it lies in, a script named after the tool inside `node_modules` or `site-packages`, or `python -m` with the tool's own module. An ordinary script that happens to be called `claude.py` or `gemini.js` elsewhere is not matched. For script hosts the command line is read once per process and only the matched name is kept. The built-in table, plus the names in the `customAgentNames` setting:
 
 | Tool | Process name | npm package (script form) |
 |---|---|---|
-| Aider | `aider` | none; also `python -m aider` |
+| Aider | `aider` | none; also `python -m aider` or `python -m aider.main` |
 | Amp | `amp` | `@sourcegraph/amp` |
 | Crush | `crush` | `@charmland/crush` |
 | Cursor Agent | `cursor-agent` | none |
