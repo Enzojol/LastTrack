@@ -7,8 +7,10 @@ import SwiftUI
 ///
 /// The font files live in `Resources/Fonts` of the checkout and in `Contents/Resources/Fonts` of
 /// the app bundle (copied by scripts/build-app.sh). They are registered for this process only,
-/// once, by `registerBundledFonts()`. When a face is not registered (a test run, `swift run` from
-/// outside a checkout), every call here returns a system face of the same size, so nothing breaks.
+/// once, by `registerBundledFonts()` (the bundle's folder, else the checkout's for `swift run`),
+/// or by `register(folder:)` (the tests pass the checkout's folder, since their runner lives in the
+/// toolchain). When a face is not registered, every call here returns a system face of the same
+/// size, so nothing breaks.
 public enum Typeface {
     /// Dot-matrix display text: Doto, round dots.
     case dot
