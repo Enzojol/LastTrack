@@ -45,13 +45,16 @@ final class AppStore {
     /// instance; the app keeps running and the popover says so.
     private(set) var controlSocketProblem: String?
     @ObservationIgnored private var timerTask: Task<Void, Never>?
-    /// Keeps App Nap from stretching the 2 s ticks: under the gap rule a napped tick would restart
-    /// the grace period for ever. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
+    /// Keeps App Nap from stretching the 2 s ticks, so the countdown and the switches answer on
+    /// time. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
     @ObservationIgnored private var watchActivity: (any NSObjectProtocol)?
     @ObservationIgnored private var started = false
     @ObservationIgnored private(set) var stopped = false
     @ObservationIgnored private var needsReconcile = true
     @ObservationIgnored private var hasTicked = false
+    /// `clock.asleepTotal()` at the previous tick: its growth is the time the Mac really slept,
+    /// which a slow tick never adds to.
+    @ObservationIgnored private var lastAsleepTotal: TimeInterval?
     @ObservationIgnored private(set) var pendingCommands: [UserCommand] = []
     @ObservationIgnored private var tickRunning = false
     @ObservationIgnored private var tickRequested = false
@@ -277,6 +280,9 @@ final class AppStore {
         guard !stopped else { return }
 
         let now = deps.clock.now()
+        let asleepTotal = deps.clock.asleepTotal()
+        let sleptFor = lastAsleepTotal.map { max(0, asleepTotal - $0) } ?? 0
+        lastAsleepTotal = asleepTotal
         if let fresh = gathered.privilege { updatePrivilege(fresh, at: now) }
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
         snapshot = gathered.snapshot
@@ -297,7 +303,7 @@ final class AppStore {
         defer { answered.forEach { $0.resume() } }
         let input = PolicyInput(
             now: now, work: snapshot.summary, power: readings, settings: settings, privilege: privilege,
-            commands: commands, ownsSleepDisabled: gathered.ownsSleepDisabled)
+            commands: commands, ownsSleepDisabled: gathered.ownsSleepDisabled, sleptFor: sleptFor)
         let step = Policy.step(policy, input, shutdownIssued: shutdownIssued)
         policy = step.state
         logWorkChange(now: now)

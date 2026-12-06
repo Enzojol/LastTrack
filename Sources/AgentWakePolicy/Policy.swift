@@ -40,13 +40,16 @@ import Foundation
 /// - Blocked = `WorkRule.blocksShutdown` (work, or an uncertain session, or a blind scan). While
 ///   armed with work seen, blocked holds the grace period off (`idleSince = nil`) and cancels a
 ///   countdown back to armed. It never sets `workSeen` and never holds anything awake.
-/// - Clock gaps (correction C). `lastTickAt` is `now` of the previous step, updated at the end of
-///   every step, disarmed ones included. A gap of more than `Tunables.clockGapThreshold` (the Mac
-///   slept, or the app was frozen) while a grace period runs sets `idleSince = now`, the full grace
-///   again; during a countdown it restarts the countdown in full (`endsAt = now + countdownDuration`,
-///   `.countdownStarted`). Work present wins over both. `now` before `lastTickAt`, or a deadline
-///   further away than it can be, means the clock went back: re-anchored the same way. The owner
-///   therefore never opens the lid onto a countdown with a few seconds left.
+/// - Sleep gaps (correction C). `input.sleptFor` is the time the Mac really slept since the previous
+///   step, measured by the app (`WallClock.asleepTotal()`), never the wall-clock gap between two
+///   ticks: a tick whose effects took long (a SleepDisabled write has a 15 s deadline) is not a
+///   sleep. More than `Tunables.clockGapThreshold` while a grace period runs sets `idleSince = now`,
+///   the full grace again; during a countdown it restarts the countdown in full
+///   (`endsAt = now + countdownDuration`, `.countdownStarted`). Work present wins over both.
+///   `lastTickAt` is `now` of the previous step, updated at the end of every step, disarmed ones
+///   included: `now` before it, or a deadline further away than it can be, means the clock went
+///   back, re-anchored the same way. The owner therefore never opens the lid onto a countdown with
+///   a few seconds left.
 /// - Lost hold: holding, requested, `power.sleepDisabled` false and `ownsSleepDisabled` -> emit
 ///   `.setSleepDisabled(true)` again, at most once per `reassertInterval`.
 /// - One `.log` line per state change (English, no transcript contents).
@@ -85,7 +88,8 @@ public enum Policy {
         // but its effects are appended after theirs.
         let blocked = WorkRule.blocksShutdown(input.work, now: now, waitingPatience: settings.waitingPatience)
         let shutdown = advanceShutdown(
-            state.shutdown, work: work, blocked: blocked, now: now, lastTickAt: previous.lastTickAt)
+            state.shutdown, work: work, blocked: blocked, now: now, lastTickAt: previous.lastTickAt,
+            sleptFor: input.sleptFor)
         let forbidHold = shutdown.fires || shutdownIssued
         advanceLid(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
         advanceIdle(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
@@ -305,11 +309,10 @@ public enum Policy {
     }
 
     private static func advanceShutdown(
-        _ current: ShutdownState, work: Bool, blocked: Bool, now: Date, lastTickAt: Date?
+        _ current: ShutdownState, work: Bool, blocked: Bool, now: Date, lastTickAt: Date?, sleptFor: TimeInterval
     ) -> ShutdownOutcome {
-        let gap = lastTickAt.map { now.timeIntervalSince($0) }
-        let clockWentBack = (gap ?? 0) < 0
-        let slept = (gap ?? 0) > Tunables.clockGapThreshold
+        let clockWentBack = lastTickAt.map { now < $0 } ?? false
+        let slept = sleptFor > Tunables.clockGapThreshold
 
         switch current {
         case .disarmed:
@@ -339,9 +342,9 @@ public enum Policy {
             if let idleSince, idleSince > now || clockWentBack {
                 idle = now
                 outcome.effects.append(.log("shutdown: clock went back, grace period restarted"))
-            } else if idleSince != nil, slept, let gap {
+            } else if idleSince != nil, slept {
                 idle = now
-                outcome.effects.append(.log("shutdown: time gap \(Int(gap)) s, grace period restarted"))
+                outcome.effects.append(.log("shutdown: the Mac slept \(Int(sleptFor)) s, grace period restarted"))
             } else if idleSince == nil {
                 outcome.effects.append(.log("shutdown: no work, grace period started"))
             }
@@ -367,8 +370,8 @@ public enum Policy {
             if clockWentBack || remaining > Tunables.countdownDuration {
                 return restartCountdown(grace: grace, now: now, why: "clock went back")
             }
-            if slept, let gap {
-                return restartCountdown(grace: grace, now: now, why: "time gap \(Int(gap)) s")
+            if slept {
+                return restartCountdown(grace: grace, now: now, why: "the Mac slept \(Int(sleptFor)) s")
             }
             if remaining <= 0 {
                 return ShutdownOutcome(

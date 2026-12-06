@@ -317,6 +317,34 @@ private struct Harness {
 }
 
 @MainActor
+@Test func slowTicksStillReachTheCountdownButARealSleepRestartsTheGrace() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 30))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    await h.store.tickNow()
+    guard case .armed(_, true, let idleSince?) = h.store.policy.shutdown else {
+        Issue.record("grace period not started: \(h.store.policy.shutdown)")
+        return
+    }
+
+    // Ticks 20 s apart with the Mac awake (slow effects): the grace keeps counting.
+    h.clock.advance(by: 20)
+    await h.store.tickNow()
+    #expect(h.store.policy.shutdown == .armed(grace: 30, workSeen: true, idleSince: idleSince))
+    h.clock.advance(by: 20)
+    await h.store.tickNow()
+    #expect(h.store.popover.countdownSecondsLeft != nil, "the countdown starts once the grace has run")
+
+    // The Mac sleeps 15 s: the countdown restarts in full.
+    h.clock.sleep(for: 15)
+    await h.store.tickNow()
+    #expect(h.store.policy.shutdown == .countdown(grace: 30, endsAt: h.clock.now() + Tunables.countdownDuration))
+    #expect(h.log.lines.contains("shutdown: the Mac slept 15 s, countdown restarted"))
+}
+
+@MainActor
 @Test func cancelFromThePanelDisarms() async throws {
     let h = try Harness()
     defer { h.cleanUp() }

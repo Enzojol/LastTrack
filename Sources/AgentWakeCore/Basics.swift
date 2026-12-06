@@ -35,7 +35,8 @@ public enum Tunables {
     public static let lidAwakeTail: TimeInterval = 60
     /// Length of the shutdown countdown.
     public static let countdownDuration: TimeInterval = 60
-    /// More time than this between two ticks restarts a running grace period or countdown in full.
+    /// The Mac sleeping longer than this between two ticks restarts a running grace period or
+    /// countdown in full. A tick that was only slow never does.
     public static let clockGapThreshold: TimeInterval = 10
     /// Battery guard re-acquires only above `batteryFloor + batteryHysteresis` (or on AC).
     public static let batteryHysteresis = 5

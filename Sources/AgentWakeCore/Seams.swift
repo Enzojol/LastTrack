@@ -100,21 +100,43 @@ public struct FakeProcessInspector: ProcessInspecting {
 /// (Named to avoid Swift's own `Clock` protocol.)
 public protocol WallClock: Sendable {
     func now() -> Date
+    /// Seconds the Mac has spent asleep since boot. Only its growth between two readings means
+    /// anything: it grows while the Mac sleeps and never while it is awake, however slow a tick.
+    func asleepTotal() -> TimeInterval
 }
 
 public struct SystemWallClock: WallClock {
     public init() {}
     public func now() -> Date { Date() }
+
+    /// `mach_continuous_time` keeps counting during sleep, `mach_absolute_time` does not.
+    public func asleepTotal() -> TimeInterval {
+        let continuous = mach_continuous_time()
+        let absolute = mach_absolute_time()
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let ticks = continuous > absolute ? continuous - absolute : 0
+        return Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
+    }
 }
 
 public final class ManualWallClock: WallClock {
-    private let current: Mutex<Date>
+    private let current: Mutex<(now: Date, asleep: TimeInterval)>
 
-    public init(_ start: Date) { current = Mutex(start) }
+    public init(_ start: Date) { current = Mutex((start, 0)) }
 
-    public func now() -> Date { current.withLock { $0 } }
-    public func set(_ date: Date) { current.withLock { $0 = date } }
-    public func advance(by seconds: TimeInterval) { current.withLock { $0 += seconds } }
+    public func now() -> Date { current.withLock { $0.now } }
+    public func asleepTotal() -> TimeInterval { current.withLock { $0.asleep } }
+    public func set(_ date: Date) { current.withLock { $0.now = date } }
+    /// Time passing with the Mac awake.
+    public func advance(by seconds: TimeInterval) { current.withLock { $0.now += seconds } }
+    /// The Mac sleeping for `seconds`: the wall clock and the asleep total both move.
+    public func sleep(for seconds: TimeInterval) {
+        current.withLock {
+            $0.now += seconds
+            $0.asleep += seconds
+        }
+    }
 }
 
 // MARK: Logging

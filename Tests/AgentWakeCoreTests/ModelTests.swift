@@ -259,3 +259,19 @@ let tickingCases: [(Double, String)] = [
         #expect(odd.claudeDirectory == AgentWakePaths.current.claudeDirectory)
     }
 }
+
+@Test func theAsleepTotalDoesNotGrowWhileTheMacIsAwake() async throws {
+    let clock = SystemWallClock()
+    let before = clock.asleepTotal()
+    try await Task.sleep(for: .milliseconds(200))
+    let after = clock.asleepTotal()
+    #expect(before >= 0)
+    #expect(after - before < 0.05, "awake time is not sleep")
+
+    let manual = ManualWallClock(t0)
+    manual.advance(by: 30)
+    #expect(manual.asleepTotal() == 0)
+    manual.sleep(for: 15)
+    #expect(manual.asleepTotal() == 15)
+    #expect(manual.now() == t0 + 45)
+}

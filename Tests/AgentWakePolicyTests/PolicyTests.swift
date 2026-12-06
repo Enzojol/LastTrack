@@ -39,7 +39,7 @@ private enum ShutdownExpect: Equatable {
 ///
 /// The app ticks every 2 s, so `run` fills the time since the previous row with ticks 2 s apart
 /// carrying that row's inputs (no commands). `slept: true` leaves the gap empty instead: the Mac
-/// was asleep. Expected effects cover the filler ticks and the row together.
+/// was asleep, and the row's tick reports the whole gap as `sleptFor`. Expected effects cover the filler ticks and the row together.
 private struct Row {
     var t: TimeInterval
     var slept = false
@@ -93,14 +93,15 @@ private func idleEffects(_ effects: [PolicyEffect]) -> [Bool] {
 
 private func input(
     _ t: TimeInterval, working: Int = 0, waiting: [TimeInterval] = [], power: PowerReadings = .unknown,
-    settings: Settings, privilege: PrivilegeStatus = .installed, commands: [UserCommand] = []
+    settings: Settings, privilege: PrivilegeStatus = .installed, commands: [UserCommand] = [],
+    sleptFor: TimeInterval = 0
 ) -> PolicyInput {
     PolicyInput(
         now: at(t),
         work: SnapshotSummary(
             workingCount: working,
             waiting: waiting.enumerated().map { WaitingSession(sessionID: "w\($0.offset)", since: at($0.element)) }),
-        power: power, settings: settings, privilege: privilege, commands: commands)
+        power: power, settings: settings, privilege: privilege, commands: commands, sleptFor: sleptFor)
 }
 
 /// Runs the rows in order, feeding the state back, and applies `.saveSettings` the way the app does.
@@ -114,6 +115,7 @@ private func run(
     var previous: Row?
     for (index, row) in rows.enumerated() {
         var fillerEffects: [PolicyEffect] = []
+        let sleptFor = row.slept ? row.t - (previous?.t ?? row.t) : 0
         if let previous, !row.slept {
             var t = previous.t + Tunables.tickInterval
             while t < row.t {
@@ -133,7 +135,7 @@ private func run(
             state,
             input(
                 row.t, working: row.working, waiting: row.waiting, power: row.power, settings: settings,
-                privilege: row.privilege, commands: row.commands))
+                privilege: row.privilege, commands: row.commands, sleptFor: sleptFor))
         step.effects = fillerEffects + step.effects
         for case .saveSettings(let saved) in step.effects { settings = saved }
         let label = "row \(index) (t=\(row.t))"
@@ -813,8 +815,8 @@ private func sleepDisabledEffects(_ effects: [PolicyEffect]) -> [Bool] {
 // MARK: - Odd clocks
 
 /// One step from `state` at `t` with the given work, default settings.
-private func stepAt(_ t: TimeInterval, from state: PolicyState, working: Int = 0) -> PolicyStep {
-    Policy.step(state, input(t, working: working, settings: .defaults))
+private func stepAt(_ t: TimeInterval, from state: PolicyState, working: Int = 0, slept: TimeInterval = 0) -> PolicyStep {
+    Policy.step(state, input(t, working: working, settings: .defaults, sleptFor: slept))
 }
 
 private func logs(_ step: PolicyStep) -> [String] {
@@ -824,34 +826,59 @@ private func logs(_ step: PolicyStep) -> [String] {
     }
 }
 
-@Test func aGapOfMoreThanTenSecondsRestartsTheGraceInFull() {
+@Test func aSleepOfMoreThanTenSecondsRestartsTheGraceInFull() {
     let state = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(0)), lastTickAt: at(100))
-    let step = stepAt(111, from: state)
+    let step = stepAt(111, from: state, slept: 11)
     #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(111)))
-    #expect(logs(step).contains("shutdown: time gap 11 s, grace period restarted"))
+    #expect(logs(step).contains("shutdown: the Mac slept 11 s, grace period restarted"))
 }
 
 @Test(arguments: [2.0, 10.0])
-func aGapOfTenSecondsOrLessKeepsTheGrace(_ gap: TimeInterval) {
+func aSleepOfTenSecondsOrLessKeepsTheGrace(_ slept: TimeInterval) {
     let state = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(0)), lastTickAt: at(100))
-    let step = stepAt(100 + gap, from: state)
+    let step = stepAt(100 + slept, from: state, slept: slept)
     #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(0)))
     #expect(logs(step).isEmpty)
 }
 
-@Test func aGapDuringTheCountdownRestartsItInsteadOfFiring() {
+@Test func aSleepDuringTheCountdownRestartsItInsteadOfFiring() {
     // 3 s were left at the last tick; the Mac slept 30 s.
     let state = PolicyState(shutdown: .countdown(grace: 120, endsAt: at(103)), lastTickAt: at(100))
-    let step = stepAt(130, from: state)
+    let step = stepAt(130, from: state, slept: 30)
     #expect(!step.effects.contains(.shutdown))
     #expect(step.state.shutdown == .countdown(grace: 120, endsAt: at(190)))
     #expect(step.effects.contains(.countdownStarted(endsAt: at(190))))
-    #expect(logs(step).contains("shutdown: time gap 30 s, countdown restarted"))
+    #expect(logs(step).contains("shutdown: the Mac slept 30 s, countdown restarted"))
 }
 
-@Test func workPresentAfterAGapStillWins() {
+@Test func aSlowTickWithoutSleepKeepsTheGraceRunning() {
+    // The previous tick's effects took 25 s (a SleepDisabled write and its read-back); the Mac
+    // stayed awake, so the idle time keeps counting.
+    let state = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(50)), lastTickAt: at(100))
+    let step = stepAt(125, from: state)
+    #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(50)))
+    #expect(logs(step).isEmpty)
+
+    let due = stepAt(175, from: step.state)
+    #expect(due.state.shutdown == .countdown(grace: 120, endsAt: at(235)), "the grace ends on time")
+}
+
+@Test func slowTicksDuringTheCountdownStillFire() {
+    var state = PolicyState(shutdown: .countdown(grace: 120, endsAt: at(160)), lastTickAt: at(100))
+    var fired = false
+    for t in stride(from: 125.0, through: 175, by: 25) {
+        let step = stepAt(t, from: state)
+        #expect(!step.effects.contains { if case .countdownStarted = $0 { return true }; return false })
+        fired = fired || step.effects.contains(.shutdown)
+        state = step.state
+    }
+    #expect(fired)
+    #expect(state.shutdown == .disarmed)
+}
+
+@Test func workPresentAfterASleepStillWins() {
     let state = PolicyState(shutdown: .countdown(grace: 120, endsAt: at(103)), lastTickAt: at(100))
-    let step = stepAt(130, from: state, working: 1)
+    let step = stepAt(130, from: state, working: 1, slept: 30)
     #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: nil))
     #expect(nonLog(step.effects) == [.countdownStopped])
 }
@@ -873,7 +900,7 @@ func aGapOfTenSecondsOrLessKeepsTheGrace(_ gap: TimeInterval) {
     var step = Policy.step(state, input(5002, working: 1, settings: .defaults, commands: [.armShutdown(grace: 120)]))
     step = stepAt(5004, from: step.state)
     #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(5004)))
-    #expect(!logs(step).contains { $0.contains("time gap") })
+    #expect(!logs(step).contains { $0.contains("slept") })
 }
 
 @Test func timeJumpingForwardDuringCountdownRestartsTheCountdownInsteadOfShuttingDown() {
@@ -993,11 +1020,17 @@ private struct SeededGenerator {
         var clock = 0.0
         var issued = false
         for _ in 0..<150 {
+            var slept = 0.0
+            var advance = 2.0
             switch rng.int(0...9) {
-            case 0: clock += TimeInterval(rng.int(3_600...50_000))  // slept
-            case 1: clock -= TimeInterval(rng.int(1...50_000))  // clock went back
-            default: clock += 2
+            case 0:  // slept
+                slept = TimeInterval(rng.int(3_600...50_000))
+                advance = slept
+            case 1: advance = -TimeInterval(rng.int(1...50_000))  // clock went back
+            case 2: advance = TimeInterval(rng.int(11...40))  // a slow tick, the Mac awake
+            default: break
             }
+            clock += advance
             var commands: [UserCommand] = []
             switch rng.int(0...30) {
             case 0: commands = [.armShutdown(grace: nil)]
@@ -1009,7 +1042,8 @@ private struct SeededGenerator {
             let value = input(
                 clock, working: rng.int(0...3) == 0 ? 1 : 0,
                 power: battery(rng.int(0...100), onBattery: rng.int(0...1) == 0, thermal: ThermalLevel.allCases[rng.int(0...3)]),
-                settings: settings, privilege: rng.int(0...9) == 0 ? .missing : .installed, commands: commands)
+                settings: settings, privilege: rng.int(0...9) == 0 ? .missing : .installed, commands: commands,
+                sleptFor: slept)
             let step = Policy.step(state, value, shutdownIssued: issued)
             for case .saveSettings(let saved) in step.effects { settings = saved }
             if issued {
@@ -1025,7 +1059,8 @@ private struct SeededGenerator {
                     return
                 }
                 let late = value.now.timeIntervalSince(endsAt)
-                #expect(late >= 0 && late <= tolerance, "fired \(late) s after the deadline")
+                // Never early; late by at most a tick, or by the slow tick that crossed the deadline.
+                #expect(late >= 0 && late <= max(tolerance, advance), "fired \(late) s after the deadline")
                 #expect(step.state.shutdown == .disarmed)
                 #expect(step.state.sleepDisabledRequested == false)
                 #expect(step.state.idleAssertionHeld == false)
