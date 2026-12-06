@@ -10,7 +10,7 @@ import Foundation
 ///    `--keep-privilege` is given (that prompt also resets SleepDisabled when still owned).
 enum UninstallCleanup {
     static func run(dryRun: Bool, keepPrivilege: Bool) -> Int32 {
-        let paths = AgentWakePaths.current
+        let paths = AgentWakePaths.current(dryRun: dryRun)
         if (try? ControlClient(socketPath: paths.controlSocket).send(.status, timeout: 2)) != nil {
             say("AgentWake tourne encore : quittez-le avant le nettoyage.")
             return CLIExitCode.refused.rawValue

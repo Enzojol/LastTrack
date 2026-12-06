@@ -34,7 +34,7 @@ let package = Package(
         .testTarget(name: "AgentWakePowerTests", dependencies: ["AgentWakePower", "AgentWakeCore"]),
         .testTarget(name: "AgentWakeControlTests", dependencies: ["AgentWakeControl", "AgentWakeCore"]),
         .testTarget(name: "AgentWakeUITests", dependencies: ["AgentWakeUI", "AgentWakeCore"]),
-        .testTarget(name: "AgentWakeAppTests", dependencies: ["AgentWakeApp", "AgentWakeCore", "AgentWakePower"]),
+        .testTarget(name: "AgentWakeAppTests", dependencies: ["AgentWakeApp", "AgentWakeCore", "AgentWakePower", "AgentWakeControl"]),
     ],
     swiftLanguageModes: [.v6]
 )

@@ -21,6 +21,9 @@ public struct CLIEnvironment: Sendable {
     public var launchAttempts: Int
     public var launchRetryInterval: TimeInterval
     public var requestTimeout: TimeInterval
+    /// `agentwake --dry-run` (or `AGENTWAKE_DRY_RUN=1`): `client` points at the dry-run socket,
+    /// switching requests carry `requireDryRun`, and the installed app is never launched.
+    public var dryRun: Bool
 
     public init(
         client: ControlClient,
@@ -34,7 +37,8 @@ public struct CLIEnvironment: Sendable {
         macOSVersion: String = ProcessInfo.processInfo.operatingSystemVersionString,
         launchAttempts: Int = 60,
         launchRetryInterval: TimeInterval = 0.25,
-        requestTimeout: TimeInterval = 5
+        requestTimeout: TimeInterval = 5,
+        dryRun: Bool = false
     ) {
         self.client = client
         self.localSnapshot = localSnapshot
@@ -48,6 +52,7 @@ public struct CLIEnvironment: Sendable {
         self.launchAttempts = launchAttempts
         self.launchRetryInterval = launchRetryInterval
         self.requestTimeout = requestTimeout
+        self.dryRun = dryRun
     }
 
     /// Opens the app bundle from `~/Applications` (or `/Applications`) through LaunchServices,
@@ -75,9 +80,16 @@ public struct CLIEnvironment: Sendable {
 public enum CLI {
     /// Runs one command and returns the exit code (`CLIExitCode`).
     public static func run(arguments: [String], environment: CLIEnvironment) -> Int32 {
+        // `--dry-run` is global and may sit anywhere. The executable already picked the dry-run
+        // socket from it; an environment that did not would send a dry-run command to the real app.
+        let wantsDryRun = arguments.contains(DryRun.flag)
+        if wantsDryRun, !environment.dryRun {
+            environment.writeError("agentwake : --dry-run demandé mais le CLI vise l'app réelle, rien n'est envoyé.\n")
+            return CLIExitCode.usage.rawValue
+        }
         let command: CLICommand
         do {
-            command = try CLIParser.parse(arguments)
+            command = try CLIParser.parse(arguments.filter { $0 != DryRun.flag })
         } catch let error as CLIUsageError {
             environment.writeError("agentwake : \(error.message)\n" + CLIRender.shortUsage)
             return CLIExitCode.usage.rawValue
@@ -172,9 +184,12 @@ private struct Runner {
     // MARK: Commands that need the app
 
     private func change(_ request: ControlRequest, json: Bool, confirmation: (StatusReport) -> String) -> CLIExitCode {
-        switch sendStartingApp(request) {
+        switch sendStartingApp(env.dryRun ? request.requiringDryRun() : request) {
         case .success(let response):
             if let status = response.status, response.ok {
+                if !env.dryRun, status.dryRun == true {
+                    env.writeError("agentwake : attention, l'instance qui a répondu est une simulation (dry-run) : rien n'a changé pour de vrai.\n")
+                }
                 return emit(json ? .json(status) : .text(confirmation(status)))
             }
             return refuse(response)
@@ -205,11 +220,15 @@ private struct Runner {
 
     private struct Unreachable: Error { var message: String }
 
-    /// One try; if nobody listens, start the installed app and retry while it comes up.
+    static let noDryRunInstance = "agentwake : aucune instance dry-run lancée (AgentWakeApp --dry-run).\n"
+
+    /// One try; if nobody listens, start the installed app and retry while it comes up. A dry run
+    /// never starts the installed app: that would be the real one.
     private func sendStartingApp(_ request: ControlRequest) -> Result<ControlResponse, Unreachable> {
         do {
             return .success(try env.client.send(request, timeout: env.requestTimeout))
         } catch ControlClientError.appUnreachable {
+            if env.dryRun { return .failure(Unreachable(message: Self.noDryRunInstance)) }
             guard env.launchApp() else {
                 return .failure(Unreachable(message: "agentwake : l'app n'est pas lancée et n'est pas installée dans ~/Applications.\n"))
             }

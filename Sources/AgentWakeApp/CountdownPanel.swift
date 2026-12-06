@@ -16,23 +16,29 @@ protocol CountdownPresenting: AnyObject {
 /// are not an option: they are refused for an ad hoc signed app on this Mac.
 @MainActor
 final class CountdownPanelController: CountdownPresenting {
+    /// A dry run plays no sound and labels the panel "simulation".
+    let dryRun: Bool
     private var panel: NSPanel?
     private var endsAt: Date?
     private var bellTask: Task<Void, Never>?
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
+    init(dryRun: Bool) {
+        self.dryRun = dryRun
+    }
+
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
         if isVisible, self.endsAt == endsAt { return }
         self.endsAt = endsAt
         let panel = panel ?? makePanel()
         self.panel = panel
-        panel.contentView = NSHostingView(rootView: TickingCountdown(endsAt: endsAt, onCancel: onCancel))
+        panel.contentView = NSHostingView(rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, onCancel: onCancel))
         panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: 320, height: 300))
         panel.center()
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        ring(endsAt: endsAt)
+        if !dryRun { ring(endsAt: endsAt) }
     }
 
     func hide() {
@@ -82,13 +88,14 @@ private final class KeyablePanel: NSPanel {
 /// The panel counts down every second on its own, between the store's 2 s ticks.
 private struct TickingCountdown: View {
     let endsAt: Date
+    let simulation: Bool
     let onCancel: @MainActor @Sendable () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             CountdownPanelView(
                 secondsLeft: max(0, Int(endsAt.timeIntervalSince(context.date).rounded(.up))),
-                onCancel: onCancel)
+                simulation: simulation, onCancel: onCancel)
         }
     }
 }

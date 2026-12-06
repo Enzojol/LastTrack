@@ -42,7 +42,7 @@ final class AppStore {
     @ObservationIgnored private(set) var stopped = false
     @ObservationIgnored private var needsReconcile = true
     @ObservationIgnored private var hasTicked = false
-    @ObservationIgnored private var pendingCommands: [UserCommand] = []
+    @ObservationIgnored private(set) var pendingCommands: [UserCommand] = []
     @ObservationIgnored private var tickRunning = false
     @ObservationIgnored private var tickRequested = false
     @ObservationIgnored private var tickWaiters: [CheckedContinuation<Void, Never>] = []
@@ -58,6 +58,9 @@ final class AppStore {
 
     static let permissionMissingMessage =
         "La règle d’autorisation n’est pas installée : ouvrez AgentWake et touchez « autorisation requise »."
+
+    static let dryRunRequiredMessage =
+        "Cette commande vise une instance dry-run, mais cet AgentWake tourne en mode réel : rien n’a été changé."
 
     init(dependencies: AppDependencies, countdown: any CountdownPresenting) {
         self.dependencies = dependencies
@@ -328,6 +331,13 @@ final class AppStore {
             return .success(statusReport())
         case .doctor:
             return .success(await doctorReport())
+        case .requiringDryRun(let inner):
+            // Sent by `agentwake --dry-run`: refused before anything is queued unless this is one.
+            guard dependencies.dryRun else {
+                log.log("control: refused a request meant for a dry run (\(inner.unwrapped))")
+                return .failure(.refused, Self.dryRunRequiredMessage)
+            }
+            return await respond(to: inner.unwrapped)
         case .setLidAwake, .armShutdown, .disarmShutdown, .cancelCountdown:
             if case .setLidAwake(true, _) = request {
                 if privilege != .installed { await refreshPrivilege() }

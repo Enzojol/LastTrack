@@ -26,6 +26,10 @@ enum CLIRender {
                      interrupteurs, doctor). Les interrupteurs répondent avec le même JSON que status.
           --grace    délai sans agent avant le compte à rebours de 60 s (0 à 3600, 120 par défaut).
           --timeout  abandonne l'attente après ce nombre de secondes (sortie 1).
+          --dry-run  parle à une instance lancée avec AgentWakeApp --dry-run (son propre socket),
+                     jamais à l'app installée ; sans instance dry-run, sortie 1. Aussi
+                     AGENTWAKE_DRY_RUN=1. En dry run, AGENTWAKE_SUPPORT_DIR désigne le dossier
+                     de cette instance.
 
         SANS L'APP
           status, agents et wait fonctionnent seuls : ils lisent l'état de Claude Code eux-mêmes
@@ -49,6 +53,7 @@ enum CLIRender {
         usage : agentwake status [--json] | agents [--json] | awake on|off [--always]
                           | shutdown arm [--grace <s>] | disarm | cancel
                           | wait [--timeout <s>] | doctor [--json] | --version | --help
+                          [--dry-run]
 
         """
 

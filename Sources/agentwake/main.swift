@@ -5,8 +5,11 @@ import Foundation
 
 // Thin shell around AgentWakeControl.CLI: the command logic lives there so the tests can drive it.
 // Without the app, status/agents/wait scan Claude Code's own files through AgentWakeScan.
+// `--dry-run` (or AGENTWAKE_DRY_RUN=1) talks to a dry-run instance only, on its own socket; in dry
+// run AGENTWAKE_SUPPORT_DIR and AGENTWAKE_CLAUDE_ROOT point it at that instance's folders.
 
-let paths = AgentWakePaths.current
+let dryRun = DryRun.isRequested()
+let paths = AgentWakePaths.current(dryRun: dryRun)
 let scanner = SessionScanner(paths: paths, processes: SystemProcessInspector())
 
 let environment = CLIEnvironment(
@@ -26,6 +29,7 @@ let environment = CLIEnvironment(
     macOSVersion: {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
-    }())
+    }(),
+    dryRun: dryRun)
 
 exit(CLI.run(arguments: Array(CommandLine.arguments.dropFirst()), environment: environment))

@@ -61,7 +61,12 @@ agentwake doctor [--json]                     privilege rule, Apple-event permis
 
 `status`, `agents` and `wait` work without the app: the CLI scans by itself and reports `app: notRunning`. Commands that change a switch need the app and start it from `~/Applications` if it is not running. Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the privilege rule). The JSON shapes are documented in `skill/agentwake/SKILL.md`.
 
-For development, the app binary takes `--dry-run`, and so does the environment variable `AGENTWAKE_DRY_RUN=1`. With it, every system action (pmset writes, the idle assertion, the shutdown tiers, the LaunchAgent file, the sudoers install) is written to the log instead of being done, and the settings go to a separate `com.agentwake.app.dry-run` domain. `--render-preview <png>` draws the popover from sample data and exits.
+For development, the app binary takes `--dry-run`, and so does the environment variable `AGENTWAKE_DRY_RUN=1`. With it, every system action (pmset writes, the idle assertion, the shutdown tiers, the LaunchAgent file, the sudoers install) is written to the log instead of being done, and the settings go to a separate `com.agentwake.app.dry-run` domain. A dry-run instance uses its own socket (`control-dry-run.sock`) and its own flag and marker names, so it runs next to the installed app without answering for it. Its countdown panel plays no sound and says "simulation". Two environment variables are honoured in dry run only, and ignored (with a log line) in real mode:
+
+- `AGENTWAKE_CLAUDE_ROOT`: the folder scanned instead of `~/.claude`;
+- `AGENTWAKE_SUPPORT_DIR`: the folder that holds the socket, the flags, the log and the settings (a `settings.plist` there instead of any preferences domain).
+
+Drive a dry-run instance with `agentwake --dry-run ...` (or `AGENTWAKE_DRY_RUN=1 agentwake ...`, with the same `AGENTWAKE_SUPPORT_DIR` if you set one). A dry-run CLI only talks to the dry-run socket, never starts the installed app, and exits 1 with "aucune instance dry-run lancée" when no dry-run instance answers. Its switching requests carry `"requireDryRun": true`, which a real instance refuses. A plain `agentwake` that gets an answer from a dry-run instance warns on stderr. `--render-preview <png>` draws the popover from sample data and exits.
 
 ## Safety rules
 

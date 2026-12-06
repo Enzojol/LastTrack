@@ -454,4 +454,66 @@ import Testing
         #expect(code == 0)
         #expect(capture.out == "agentwake \(AgentWakeVersion.current)\n")
     }
+
+    // MARK: Dry run
+
+    @Test func aDryRunWithoutADryRunInstanceNeverLaunchesTheAppAndExitsOne() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let launches = Mutex(0)
+        var env = makeEnvironment(socket: socket.path, capture: capture, launchApp: { launches.withLock { $0 += 1 }; return true })
+        env.dryRun = true
+
+        for arguments in [["--dry-run", "shutdown", "arm"], ["awake", "on", "--dry-run"], ["--dry-run", "doctor"]] {
+            let code = await offThePool { [env] in CLI.run(arguments: arguments, environment: env) }
+            #expect(code == CLIExitCode.appUnreachable.rawValue)
+        }
+        #expect(launches.withLock { $0 } == 0)
+        #expect(capture.err.contains("aucune instance dry-run lancée"))
+    }
+
+    @Test func aDryRunSendsSwitchesWithTheDryRunRequirement() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let server = try startServer(on: socket, log: log) { _ in .success(sampleReport(dryRun: true)) }
+        defer { server.stop() }
+        let capture = Capture()
+        var env = makeEnvironment(socket: socket.path, capture: capture)
+        env.dryRun = true
+
+        let arm = await offThePool { [env] in CLI.run(arguments: ["--dry-run", "shutdown", "arm", "--grace", "30"], environment: env) }
+        let status = await offThePool { [env] in CLI.run(arguments: ["status", "--dry-run", "--json"], environment: env) }
+
+        #expect(arm == 0 && status == 0)
+        #expect(log.requests == [ControlRequest.armShutdown(grace: 30).requiringDryRun(), .status])
+        #expect(log.requests.first?.requireDryRun == true)
+        #expect(!capture.err.contains("attention"))
+    }
+
+    @Test func aDryRunFlagWithARealEnvironmentSendsNothing() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let server = try startServer(on: socket, log: log)
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["--dry-run", "shutdown", "arm"], environment: env) }
+
+        #expect(code == CLIExitCode.usage.rawValue)
+        #expect(log.requests.isEmpty)
+    }
+
+    @Test func aRealCommandAnsweredByADryRunInstanceWarns() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket) { _ in .success(sampleReport(dryRun: true)) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["shutdown", "disarm"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.err.contains("simulation (dry-run)"))
+    }
 }

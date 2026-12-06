@@ -29,6 +29,30 @@ func line<T: Encodable>(_ value: T) throws -> String {
         }
     }
 
+    @Test func theDryRunRequirementTravelsAsAFieldAndDefaultsToFalse() throws {
+        let wrapped = ControlRequest.armShutdown(grace: 300).requiringDryRun()
+        #expect(try line(wrapped) == #"{"cmd":"armShutdown","grace":300,"requireDryRun":true}"# + "\n")
+        #expect(try ControlWire.decodeLine(ControlRequest.self, from: try ControlWire.encodeLine(wrapped)) == wrapped)
+        #expect(wrapped.requireDryRun && wrapped.unwrapped == .armShutdown(grace: 300))
+        #expect(wrapped.userCommand == .armShutdown(grace: 300))
+
+        // A request from an older CLI has no field: it is the plain request.
+        let old = try ControlWire.decodeLine(ControlRequest.self, from: Data(#"{"cmd":"disarmShutdown"}"#.utf8))
+        #expect(old == .disarmShutdown && !old.requireDryRun)
+        let explicitFalse = try ControlWire.decodeLine(
+            ControlRequest.self, from: Data(#"{"cmd":"setLidAwake","on":true,"requireDryRun":false}"#.utf8))
+        #expect(explicitFalse == .setLidAwake(on: true, scope: nil))
+
+        // Every switching request can carry it; read-only ones are left plain.
+        for request in [ControlRequest.setLidAwake(on: true, scope: nil), .armShutdown(grace: nil), .disarmShutdown, .cancelCountdown] {
+            #expect(request.requiringDryRun().requireDryRun)
+        }
+        #expect(ControlRequest.status.requiringDryRun() == .status)
+        #expect(ControlRequest.doctor.requiringDryRun() == .doctor)
+        let readOnly = try ControlWire.decodeLine(ControlRequest.self, from: Data(#"{"cmd":"status","requireDryRun":true}"#.utf8))
+        #expect(readOnly == .status)
+    }
+
     @Test func userCommandMapping() {
         #expect(ControlRequest.status.userCommand == nil)
         #expect(ControlRequest.doctor.userCommand == nil)

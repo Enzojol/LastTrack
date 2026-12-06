@@ -12,24 +12,55 @@ import Foundation
 /// {"cmd":"disarmShutdown"}
 /// {"cmd":"cancelCountdown"}
 /// {"cmd":"doctor"}
+/// {"cmd":"armShutdown","requireDryRun":true}       any switching request; see `requiringDryRun`
 /// ```
-public enum ControlRequest: Codable, Equatable, Sendable {
+public indirect enum ControlRequest: Codable, Equatable, Sendable {
     case status
     case setLidAwake(on: Bool, scope: LidAwakeScope?)
     case armShutdown(grace: TimeInterval?)
     case disarmShutdown
     case cancelCountdown
     case doctor
+    /// A switching request sent by `agentwake --dry-run`: an instance that is not a dry run must
+    /// refuse it. On the wire it is the inner request plus `"requireDryRun":true`; a missing field
+    /// decodes as false (the plain request).
+    case requiringDryRun(ControlRequest)
 
-    private enum CodingKeys: String, CodingKey { case cmd, on, scope, grace }
+    private enum CodingKeys: String, CodingKey { case cmd, on, scope, grace, requireDryRun }
+
+    /// The request as a dry-run CLI sends it: switching requests are wrapped, read-only ones are not.
+    public func requiringDryRun() -> ControlRequest {
+        isSwitching ? .requiringDryRun(unwrapped) : self
+    }
+
+    /// The request without the dry-run requirement.
+    public var unwrapped: ControlRequest {
+        if case .requiringDryRun(let inner) = self { return inner.unwrapped }
+        return self
+    }
+
+    public var requireDryRun: Bool {
+        if case .requiringDryRun = self { return true }
+        return false
+    }
+
+    /// True for every request that changes a switch.
+    public var isSwitching: Bool { unwrapped.userCommand != nil }
 
     public init(from decoder: any Decoder) throws {
+        let plain = try Self.decodePlain(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let requireDryRun = try c.decodeIfPresent(Bool.self, forKey: .requireDryRun) ?? false
+        self = requireDryRun ? plain.requiringDryRun() : plain
+    }
+
+    private static func decodePlain(from decoder: any Decoder) throws -> ControlRequest {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let cmd = try c.decode(String.self, forKey: .cmd)
         switch cmd {
-        case "status": self = .status
+        case "status": return .status
         case "setLidAwake":
-            self = .setLidAwake(
+            return .setLidAwake(
                 on: try c.decode(Bool.self, forKey: .on),
                 scope: try c.decodeIfPresent(LidAwakeScope.self, forKey: .scope))
         case "armShutdown":
@@ -38,10 +69,10 @@ public enum ControlRequest: Codable, Equatable, Sendable {
                 throw DecodingError.dataCorruptedError(
                     forKey: .grace, in: c, debugDescription: "grace out of range \(Settings.graceRange)")
             }
-            self = .armShutdown(grace: grace)
-        case "disarmShutdown": self = .disarmShutdown
-        case "cancelCountdown": self = .cancelCountdown
-        case "doctor": self = .doctor
+            return .armShutdown(grace: grace)
+        case "disarmShutdown": return .disarmShutdown
+        case "cancelCountdown": return .cancelCountdown
+        case "doctor": return .doctor
         default:
             throw DecodingError.dataCorruptedError(forKey: .cmd, in: c, debugDescription: "unknown cmd \(cmd)")
         }
@@ -61,6 +92,9 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         case .disarmShutdown: try c.encode("disarmShutdown", forKey: .cmd)
         case .cancelCountdown: try c.encode("cancelCountdown", forKey: .cmd)
         case .doctor: try c.encode("doctor", forKey: .cmd)
+        case .requiringDryRun(let inner):
+            try inner.unwrapped.encode(to: encoder)
+            try c.encode(true, forKey: .requireDryRun)
         }
     }
 
@@ -72,6 +106,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         case .armShutdown(let grace): .armShutdown(grace: grace)
         case .disarmShutdown: .disarmShutdown
         case .cancelCountdown: .cancelCountdown
+        case .requiringDryRun(let inner): inner.userCommand
         }
     }
 }

@@ -1,3 +1,4 @@
+import AgentWakeControl
 import AgentWakeCore
 import AgentWakePower
 import Foundation
@@ -46,7 +47,10 @@ private struct Harness {
     let countdown: CountdownRecorder
     let store: AppStore
 
-    init(privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil) throws {
+    init(
+        privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil, dryRun: Bool = true,
+        supportDirectory: URL? = nil
+    ) throws {
         home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         // An absolute-path suite is stored inside `home`, so cleaning up removes it too.
@@ -58,9 +62,10 @@ private struct Harness {
         countdown = CountdownRecorder()
         let snapshots = snapshots
         let dependencies = AppDependencies(
-            paths: AgentWakePaths(home: home), scan: { snapshots.get() }, power: power,
+            paths: AgentWakePaths(home: home, dryRun: dryRun, supportDirectory: supportDirectory),
+            scan: { snapshots.get() }, power: power,
             shutdown: DryRunShutdownExecutor(power: power, log: log), log: log, clock: clock,
-            dryRun: true, settingsSuite: suite, writesLaunchAgent: false)
+            dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false)
         store = AppStore(dependencies: dependencies, countdown: countdown)
     }
 
@@ -272,4 +277,83 @@ private struct Harness {
     #expect(lines[1].hasSuffix(" second line"))
     let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
     #expect(mode == 0o600)
+}
+
+// MARK: Dry run next to the real app
+
+/// A support folder short enough for a socket path (`sun_path` holds 104 bytes).
+private func shortSupportFolder() throws -> URL {
+    let folder = FileManager.default.temporaryDirectory.appending(
+        path: "aw-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder
+}
+
+@MainActor
+@Test func aDryRunAndARealInstanceStartSideBySideOnDifferentSockets() async throws {
+    let folder = try shortSupportFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let real = try Harness(dryRun: false, supportDirectory: folder)
+    let dry = try Harness(dryRun: true, supportDirectory: folder)
+    defer { real.cleanUp(); dry.cleanUp() }
+
+    #expect(real.store.start() == .started)
+    #expect(dry.store.start() == .started)
+    defer { real.store.stop(); dry.store.stop() }
+
+    let realSocket = real.store.dependencies.paths.controlSocket
+    let drySocket = dry.store.dependencies.paths.controlSocket
+    #expect(realSocket != drySocket)
+    #expect(drySocket.lastPathComponent == "control-dry-run.sock")
+    #expect(!real.log.lines.contains { $0.contains("another AgentWake") })
+    #expect(!dry.log.lines.contains { $0.contains("another AgentWake") })
+    #expect(FileManager.default.fileExists(atPath: realSocket.path(percentEncoded: false)))
+    #expect(FileManager.default.fileExists(atPath: drySocket.path(percentEncoded: false)))
+
+    // Each one answers on its own socket with its own mode.
+    let dryStatus = try await Task.detached {
+        try ControlClient(socketPath: drySocket).send(.status, timeout: 5)
+    }.value
+    let realStatus = try await Task.detached {
+        try ControlClient(socketPath: realSocket).send(.status, timeout: 5)
+    }.value
+    #expect(dryStatus.status?.dryRun == true)
+    #expect(realStatus.status?.dryRun == false)
+}
+
+@MainActor
+@Test func aRealInstanceRefusesARequestMeantForADryRun() async throws {
+    let h = try Harness(dryRun: false)
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+
+    let response = await h.store.respond(to: ControlRequest.armShutdown(grace: 30).requiringDryRun())
+    #expect(!response.ok)
+    #expect(response.error?.code == .refused)
+    #expect(h.store.pendingCommands.isEmpty)
+    #expect(h.store.policy == .initial)
+
+    await h.store.tickNow()
+    #expect(h.store.policy.shutdown == .disarmed)
+
+    let lid = await h.store.respond(to: ControlRequest.setLidAwake(on: true, scope: .always).requiringDryRun())
+    #expect(lid.error?.code == .refused)
+    #expect(!h.store.settings.lidAwake)
+}
+
+@MainActor
+@Test func aDryRunInstanceAcceptsARequestMeantForADryRun() async throws {
+    let h = try Harness(dryRun: true)
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let response = await h.store.respond(to: ControlRequest.armShutdown(grace: 30).requiringDryRun())
+    #expect(response.ok)
+    #expect(response.status?.shutdown?.state == "armed")
+}
+
+@Test func overriddenSupportFolderGivesTheDryRunItsOwnSettingsStore() {
+    let folder = URL(filePath: "/private/tmp/aw-support", directoryHint: .isDirectory)
+    let paths = AgentWakePaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory), dryRun: true, supportDirectory: folder)
+    #expect(AppDependencies.settingsSuite(dryRun: true, paths: paths) == "/private/tmp/aw-support/settings")
+    #expect(AppDependencies.settingsSuite(dryRun: true, paths: AgentWakePaths(home: paths.home, dryRun: true)) == "com.agentwake.app.dry-run")
 }

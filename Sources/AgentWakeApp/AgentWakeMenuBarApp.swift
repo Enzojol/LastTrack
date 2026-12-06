@@ -21,7 +21,8 @@ struct AgentWakeMenuBarApp: App {
 /// Owns the store so quit and signals reach it outside SwiftUI's view tree.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let store = AppStore(dependencies: .live(dryRun: DryRun.isRequested()), countdown: CountdownPanelController())
+    let store = AppStore(
+        dependencies: .live(dryRun: DryRun.isRequested()), countdown: CountdownPanelController(dryRun: DryRun.isRequested()))
     private var signalSources: [any DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -6,15 +6,52 @@ public struct AgentWakePaths: Equatable, Sendable {
     public var home: URL
     /// Claude Code state folder, `~/.claude` unless overridden.
     public var claudeDirectory: URL
+    /// A dry-run instance names every per-instance file differently (socket, lock, ownership flags,
+    /// shutdown marker), so it can run next to the real app without answering for it.
+    public var dryRun: Bool
+    /// Replaces `~/Library/Application Support/AgentWake` (and the log folder) when set.
+    public var supportDirectoryOverride: URL?
 
-    public init(home: URL, claudeDirectory: URL? = nil) {
+    public init(home: URL, claudeDirectory: URL? = nil, dryRun: Bool = false, supportDirectory: URL? = nil) {
         self.home = home
         self.claudeDirectory = claudeDirectory ?? home.appending(path: ".claude", directoryHint: .isDirectory)
+        self.dryRun = dryRun
+        supportDirectoryOverride = supportDirectory
     }
 
-    /// The real user's paths.
-    public static var current: AgentWakePaths {
-        AgentWakePaths(home: URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory))
+    /// The real user's paths, real mode.
+    public static var current: AgentWakePaths { current(dryRun: false, environment: [:]) }
+
+    /// Folder scanned instead of `~/.claude`. Honoured only in dry run.
+    public static let claudeRootOverrideKey = "AGENTWAKE_CLAUDE_ROOT"
+    /// Folder holding the socket, flags, settings and log. Honoured only in dry run.
+    public static let supportDirectoryOverrideKey = "AGENTWAKE_SUPPORT_DIR"
+
+    /// The real user's paths for this mode. The two environment overrides apply only in dry run:
+    /// a real instance must never be pointed away from the files the installed app uses.
+    public static func current(
+        dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> AgentWakePaths {
+        let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
+        guard dryRun else { return AgentWakePaths(home: home) }
+        return AgentWakePaths(
+            home: home,
+            claudeDirectory: overrideURL(environment[claudeRootOverrideKey]),
+            dryRun: true,
+            supportDirectory: overrideURL(environment[supportDirectoryOverrideKey]))
+    }
+
+    /// The overrides present in `environment` that this mode ignores (all of them in real mode).
+    public static func ignoredOverrides(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> [String] {
+        guard !dryRun else { return [] }
+        return [claudeRootOverrideKey, supportDirectoryOverrideKey].filter { overrideURL(environment[$0]) != nil }
+    }
+
+    private static func overrideURL(_ raw: String?) -> URL? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let expanded = (raw as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { return nil }
+        return URL(filePath: expanded, directoryHint: .isDirectory)
     }
 
     // MARK: Claude Code (read only)
@@ -40,15 +77,38 @@ public struct AgentWakePaths: Equatable, Sendable {
     // MARK: AgentWake's own files
 
     public var applicationSupport: URL {
-        home.appending(path: "Library/Application Support/AgentWake", directoryHint: .isDirectory)
+        supportDirectoryOverride
+            ?? home.appending(path: "Library/Application Support/AgentWake", directoryHint: .isDirectory)
     }
+
+    /// "-dry-run" in dry run, empty otherwise: appended to every per-instance file name.
+    private var instanceSuffix: String { dryRun ? "-dry-run" : "" }
+
     /// Unix socket of the control protocol (mode 0600, folder 0700).
-    public var controlSocket: URL { applicationSupport.appending(path: "control.sock", directoryHint: .notDirectory) }
+    public var controlSocket: URL {
+        applicationSupport.appending(path: "control\(instanceSuffix).sock", directoryHint: .notDirectory)
+    }
+    /// Held by the instance that owns `controlSocket`.
+    public var controlLock: URL {
+        applicationSupport.appending(path: "control\(instanceSuffix).lock", directoryHint: .notDirectory)
+    }
     /// Present while AgentWake owns `SleepDisabled = 1`, so only what we set is ever reset.
     public var sleepDisabledOwnershipFlag: URL {
-        applicationSupport.appending(path: "sleep-disabled-owned", directoryHint: .notDirectory)
+        applicationSupport.appending(path: "sleep-disabled-owned\(instanceSuffix)", directoryHint: .notDirectory)
     }
-    public var logsDirectory: URL { home.appending(path: "Library/Logs/AgentWake", directoryHint: .isDirectory) }
+    /// Written when a shutdown fires; holds the time and the follow-up helper's pid.
+    public var shutdownPendingMarker: URL {
+        applicationSupport.appending(path: "shutdown-pending\(instanceSuffix)", directoryHint: .notDirectory)
+    }
+    /// Settings store of a dry run whose support folder is overridden, as an absolute-path
+    /// `UserDefaults` suite; nil otherwise.
+    public var overriddenSettingsSuite: String? {
+        guard dryRun, let folder = supportDirectoryOverride else { return nil }
+        return folder.appending(path: "settings", directoryHint: .notDirectory).path(percentEncoded: false)
+    }
+    public var logsDirectory: URL {
+        supportDirectoryOverride ?? home.appending(path: "Library/Logs/AgentWake", directoryHint: .isDirectory)
+    }
     public var logFile: URL { logsDirectory.appending(path: "agentwake.log", directoryHint: .notDirectory) }
     public var launchAgentPlist: URL {
         home.appending(path: "Library/LaunchAgents/\(AgentWakeVersion.bundleIdentifier).plist", directoryHint: .notDirectory)

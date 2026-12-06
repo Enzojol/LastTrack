@@ -192,4 +192,39 @@ let tickingCases: [(Double, String)] = [
         let custom = AgentWakePaths(home: paths.home, claudeDirectory: URL(filePath: "/tmp/cc", directoryHint: .isDirectory))
         #expect(custom.claudeSessions.path == "/tmp/cc/sessions")
     }
+
+    @Test func aDryRunNamesEveryPerInstanceFileApart() {
+        let dry = AgentWakePaths(home: paths.home, dryRun: true)
+        let pairs = [
+            (paths.controlSocket, dry.controlSocket), (paths.controlLock, dry.controlLock),
+            (paths.sleepDisabledOwnershipFlag, dry.sleepDisabledOwnershipFlag),
+            (paths.shutdownPendingMarker, dry.shutdownPendingMarker),
+        ]
+        for (real, dryRun) in pairs { #expect(real != dryRun) }
+        #expect(dry.controlSocket.lastPathComponent == "control-dry-run.sock")
+        #expect(dry.controlLock.lastPathComponent == "control-dry-run.lock")
+        #expect(paths.controlLock.lastPathComponent == "control.lock")
+    }
+
+    @Test func environmentOverridesApplyOnlyInDryRun() {
+        let environment = ["AGENTWAKE_CLAUDE_ROOT": "/private/tmp/fake-claude", "AGENTWAKE_SUPPORT_DIR": "/private/tmp/aw-dry"]
+        let dry = AgentWakePaths.current(dryRun: true, environment: environment)
+        #expect(dry.claudeSessions.path == "/private/tmp/fake-claude/sessions")
+        #expect(dry.controlSocket.path == "/private/tmp/aw-dry/control-dry-run.sock")
+        #expect(dry.logFile.path == "/private/tmp/aw-dry/agentwake.log")
+        #expect(dry.overriddenSettingsSuite == "/private/tmp/aw-dry/settings")
+        #expect(AgentWakePaths.ignoredOverrides(dryRun: true, environment: environment).isEmpty)
+
+        let real = AgentWakePaths.current(dryRun: false, environment: environment)
+        #expect(real == AgentWakePaths.current)
+        #expect(!real.claudeSessions.path.hasPrefix("/private/tmp"))
+        #expect(!real.controlSocket.path.hasPrefix("/private/tmp"))
+        #expect(real.overriddenSettingsSuite == nil)
+        #expect(Set(AgentWakePaths.ignoredOverrides(dryRun: false, environment: environment)) == Set(environment.keys))
+
+        // Relative or empty values are not overrides.
+        let odd = AgentWakePaths.current(dryRun: true, environment: ["AGENTWAKE_SUPPORT_DIR": "relative", "AGENTWAKE_CLAUDE_ROOT": ""])
+        #expect(odd.supportDirectoryOverride == nil)
+        #expect(odd.claudeDirectory == AgentWakePaths.current.claudeDirectory)
+    }
 }

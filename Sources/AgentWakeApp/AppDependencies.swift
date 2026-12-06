@@ -19,9 +19,15 @@ struct AppDependencies: Sendable {
     var writesLaunchAgent: Bool
 
     /// Production wiring; `dryRun` swaps every system action for a log line.
-    static func live(dryRun: Bool) -> AppDependencies {
-        let paths = AgentWakePaths.current
+    static func live(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppDependencies {
+        let paths = AgentWakePaths.current(dryRun: dryRun, environment: environment)
         let log = FileEventLog(url: paths.logFile, echoToStandardError: dryRun)
+        for key in AgentWakePaths.ignoredOverrides(dryRun: dryRun, environment: environment) {
+            log.log("launch: \(key) ignored, it is honoured only with --dry-run")
+        }
+        if dryRun {
+            log.log("launch: dry run, Claude folder \(paths.claudeDirectory.path(percentEncoded: false)), support folder \(paths.applicationSupport.path(percentEncoded: false))")
+        }
         let power = PowerModule.controller(dryRun: dryRun, paths: paths, log: log)
         let scanner = SessionScanner(paths: paths, processes: SystemProcessInspector())
         return AppDependencies(
@@ -32,15 +38,18 @@ struct AppDependencies: Sendable {
             log: log,
             clock: SystemWallClock(),
             dryRun: dryRun,
-            settingsSuite: settingsSuite(dryRun: dryRun),
+            settingsSuite: settingsSuite(dryRun: dryRun, paths: paths),
             writesLaunchAgent: !dryRun)
     }
 
     /// The real settings live in the `com.agentwake.app` domain, which is also where the CLI reads
     /// `waitingPatience` without the app. A dry run keeps its own domain so switching lid-awake on
-    /// in a test never carries over to the installed app.
-    static func settingsSuite(dryRun: Bool, mainBundleIdentifier: String? = Bundle.main.bundleIdentifier) -> String? {
-        if dryRun { return AgentWakeVersion.bundleIdentifier + ".dry-run" }
+    /// in a test never carries over to the installed app; with `AGENTWAKE_SUPPORT_DIR` its store is
+    /// a plist inside that folder instead.
+    static func settingsSuite(
+        dryRun: Bool, paths: AgentWakePaths? = nil, mainBundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> String? {
+        if dryRun { return paths?.overriddenSettingsSuite ?? AgentWakeVersion.bundleIdentifier + ".dry-run" }
         // A suite named after the app's own bundle id is refused by Foundation; it is `.standard` then.
         return mainBundleIdentifier == AgentWakeVersion.bundleIdentifier ? nil : AgentWakeVersion.bundleIdentifier
     }

@@ -139,19 +139,22 @@ public struct BarLabel: View {
 /// same look as the popover.
 public struct CountdownPanelView: View {
     public let secondsLeft: Int
+    /// A dry run says "simulation" on the panel: nothing will really be shut down.
+    public let simulation: Bool
     public let onCancel: @MainActor @Sendable () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pressed = false
 
-    public init(secondsLeft: Int, onCancel: @escaping @MainActor @Sendable () -> Void) {
+    public init(secondsLeft: Int, simulation: Bool = false, onCancel: @escaping @MainActor @Sendable () -> Void) {
         self.secondsLeft = secondsLeft
+        self.simulation = simulation
         self.onCancel = onCancel
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            Text("EXTINCTION DU MAC")
+            Text(simulation ? "EXTINCTION DU MAC · \(Wording.dryRunBadge)" : "EXTINCTION DU MAC")
                 .font(.system(size: 11, weight: .bold))
                 .tracking(1.8)
                 .foregroundStyle(Palette.tertiary)
@@ -170,7 +173,7 @@ public struct CountdownPanelView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Extinction dans \(secondsLeft) secondes")
 
-            Text("Tous les agents ont fini.")
+            Text(simulation ? "Tous les agents ont fini. Simulation : rien ne sera éteint." : "Tous les agents ont fini.")
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.secondary)
                 .padding(.top, 2)
