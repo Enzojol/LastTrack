@@ -13,8 +13,10 @@ extension View {
     ///
     /// On macOS 26, `glassEffect(.regular)`, which adapts by itself to Reduce Transparency and
     /// Increase Contrast. Before it, the regular material with a hairline rim, opaque under Reduce
-    /// Transparency. In a static render, an opaque stand-in of the same shape: `ImageRenderer`
-    /// draws nothing inside a glass effect.
+    /// Transparency. In a static render, an opaque stand-in of the same shape: the review renders
+    /// draw the real view in a window that is never shown, where glass has no backdrop to sample,
+    /// so the stand-in keeps the surface's shape and size visible. A static render draws the real
+    /// menu button and the other system controls; only the glass is replaced.
     func glassSurface<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         modifier(GlassSurface(shape: shape, tint: tint))
     }
