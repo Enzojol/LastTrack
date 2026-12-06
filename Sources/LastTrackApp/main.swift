@@ -6,7 +6,7 @@ import Foundation
 // Flags handled before SwiftUI starts:
 //   --render-preview <png path>   draw the popover from sample data off screen, then exit
 //   --render-review <folder>      draw the review set (every state, both languages, both
-//                                 appearances, the countdown panels, a motion strip, the menu-bar
+//                                 appearances, the countdown panels, motion frames, the menu-bar
 //                                 glyphs, the Settings window, the clock-time chooser) off screen
 //                                 into that folder, then exit
 //   --capture-review <folder>     show a short list of states on screen, over a backdrop of our

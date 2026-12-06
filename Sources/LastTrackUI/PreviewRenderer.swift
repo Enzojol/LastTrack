@@ -245,7 +245,7 @@ public enum PreviewRenderer {
     }
 
     /// Writes the review set to `folder`: every case in both languages and both appearances, the
-    /// countdown panel in both languages, an eight-frame strip of the busy popover over two
+    /// countdown panel in both languages, eight frames of the busy popover side by side over two
     /// seconds in each appearance, a sheet of the menu-bar glyphs, and a probe of the system
     /// controls in each appearance (it shows at a glance whether this Mac draws them off screen).
     /// Returns the files written.
@@ -317,7 +317,7 @@ public enum PreviewRenderer {
 
     private static func reviewJobs(folder: URL, now: Date) -> [Job] {
         // The states start on a whole second and are drawn 0.6 s later, so no digit is caught at
-        // the instant it changes; the strip's frames then cross a second boundary twice.
+        // the instant it changes; the eight frames then cross a second boundary twice.
         let stateTime = Date(timeIntervalSinceReferenceDate: now.timeIntervalSinceReferenceDate.rounded(.down))
         let base = stateTime + 0.6
         var jobs: [Job] = []
@@ -341,8 +341,8 @@ public enum PreviewRenderer {
             }
         }
         for (scheme, name) in appearances {
-            job("busy-strip-en-\(name).png") {
-                try renderStrip(state: stripState(now: stateTime), from: base, frames: 8, step: 0.25, colorScheme: scheme, to: $0)
+            job("busy-frames-en-\(name).png") {
+                try renderFrames(state: motionState(now: stateTime), from: base, frames: 8, step: 0.25, colorScheme: scheme, to: $0)
             }
         }
         job("menu-bar-glyphs.png") { try write(GlyphSheet(now: base), colorScheme: .dark, to: $0) }
@@ -426,10 +426,10 @@ public enum PreviewRenderer {
         }
     }
 
-    /// The busy panel of the motion strip at `instant`, for the captured animation.
+    /// The busy panel of the motion frames at `instant`, for the captured animation.
     @MainActor
     public static func capturedMotionFrame(stateTime: Date, instant: Date) -> AnyView {
-        capturedPanel(stripState(now: stateTime), now: instant)
+        capturedPanel(motionState(now: stateTime), now: instant)
     }
 
     /// Backdrop shown around a captured surface, in points: the stage's margin.
@@ -444,20 +444,20 @@ public enum PreviewRenderer {
                 .glassSurface(in: RoundedRectangle(cornerRadius: Stage.panelRadius, style: .continuous)))
     }
 
-    /// The busy night with one agent started 52 s ago, so the strip shows a time ticking over.
-    static func stripState(now: Date) -> PopoverState {
+    /// The busy night with one agent started 52 s ago, so the frames show a time ticking over.
+    static func motionState(now: Date) -> PopoverState {
         var state = state(for: .busy, now: now)
-        state.sessions[1].children.insert(.init(id: "strip-new", name: "link check", kind: .agent, since: now - 52), at: 0)
+        state.sessions[1].children.insert(.init(id: "motion-new", name: "link check", kind: .agent, since: now - 52), at: 0)
         return state
     }
 
     /// `frames` renders of the popover `step` seconds apart, side by side on one backdrop, each on
     /// its stand-in window and labelled with its time on the injected clock.
     @MainActor
-    static func renderStrip(
+    static func renderFrames(
         state: PopoverState, from start: Date, frames: Int, step: TimeInterval, colorScheme: ColorScheme, to url: URL
     ) throws {
-        let strip = HStack(alignment: .top, spacing: Stage.margin) {
+        let row = HStack(alignment: .top, spacing: Stage.margin) {
             ForEach(0..<frames, id: \.self) { index in
                 let now = start + Double(index) * step
                 VStack(spacing: 8) {
@@ -470,7 +470,7 @@ public enum PreviewRenderer {
         }
         .padding(Stage.margin)
         .background { StageBackdrop() }
-        try write(strip, colorScheme: colorScheme, to: url)
+        try write(row, colorScheme: colorScheme, to: url)
     }
 
     @MainActor
