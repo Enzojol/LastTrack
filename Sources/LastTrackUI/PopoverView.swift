@@ -98,6 +98,10 @@ public struct PopoverView: View {
     @Environment(\.staticRender) private var staticRender
     @State private var onScreen = false
 
+    /// The level bars step at 7 fps and a segment's afterglow fades in 0.5 s, so 14 frames a
+    /// second shows both.
+    private static let frameInterval: TimeInterval = 1.0 / 14
+
     public init(state: PopoverState, actions: PopoverActions) {
         self.state = state
         self.actions = actions
@@ -105,7 +109,10 @@ public struct PopoverView: View {
 
     public var body: some View {
         let model = PanelModel(state)
+        // The schedule decides whether a timeline runs at all; while it does, the level bars and
+        // the segments' afterglow need `frameInterval`, and Reduce Motion keeps the plain tick.
         let interval = MotionSchedule.popoverInterval(state, visible: onScreen, reduceMotion: reduceMotion)
+            .map { reduceMotion ? $0 : Self.frameInterval }
         VStack(alignment: .leading, spacing: 0) {
             ClockReader(interval: interval) { now in
                 DisplayPanel(state: state, model: model, now: now, onShowApp: actions.showSessionApp)

@@ -20,19 +20,27 @@ extension EnvironmentValues {
 }
 
 /// When the views may run a timeline. Idle cost matters for an app meant to sit through a night
-/// unattended: no timeline runs while nothing works, and nothing runs while the popover is closed
+/// unattended: no timeline runs while nobody is listed, and nothing runs while the panel is closed
 /// except the menu-bar glyph, at one frame a second at most.
 public enum MotionSchedule {
-    /// Popover frame rate while agents work: the level bars step at 7 fps and a segment's
-    /// afterglow fades in 0.5 s, so 14 frames a second shows both.
-    public static let animatedInterval: TimeInterval = 1.0 / 14
-    /// With Reduce Motion only the times tick.
+    /// The times on the panel change once a second.
     public static let tickInterval: TimeInterval = 1
+    /// The activity bars step seven times a second.
+    public static let levelsStep: TimeInterval = 1.0 / 7
 
-    /// The popover's timeline interval, nil for no timeline at all.
+    /// The tick of the times on the panel: once a second while the panel is on screen and someone
+    /// is listed, nil (no timeline) otherwise. Reduce Motion changes nothing here: a time that
+    /// counts is information, not motion.
     public static func popoverInterval(_ state: PopoverState, visible: Bool, reduceMotion: Bool) -> TimeInterval? {
         guard visible, !state.isEmpty else { return nil }
-        return reduceMotion ? tickInterval : animatedInterval
+        return tickInterval
+    }
+
+    /// The step of the panel's activity bars: seven times a second while the panel is on screen,
+    /// agents work and Reduce Motion is off; nil, still bars, otherwise.
+    public static func levelsInterval(_ state: PopoverState, visible: Bool, reduceMotion: Bool) -> TimeInterval? {
+        guard visible, state.agentCount > 0, !reduceMotion else { return nil }
+        return levelsStep
     }
 
     /// The step of the menu-bar glyph's poses while agents work: one pose per second of the clock.
@@ -148,6 +156,13 @@ enum Motion {
         guard total > 0 else { return 0 }
         let steps = (Double(max(0, secondsLeft)) * 60 / total).rounded(.up)
         return min(60, Int(steps))
+    }
+
+    /// What is left of a countdown `total` seconds long with `secondsLeft` to go, from 1 at the
+    /// start down to 0, for the alert's progress bar.
+    static func countdownFraction(secondsLeft: TimeInterval, total: TimeInterval = Tunables.countdownDuration) -> Double {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, secondsLeft / total))
     }
 
     /// Time to settle after a change, for the transient timelines of the switches.

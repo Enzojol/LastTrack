@@ -170,6 +170,7 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
     for visible in [true, false] {
         for reduce in [true, false] {
             #expect(MotionSchedule.popoverInterval(empty, visible: visible, reduceMotion: reduce) == nil)
+            #expect(MotionSchedule.levelsInterval(empty, visible: visible, reduceMotion: reduce) == nil)
             #expect(MotionSchedule.menuBarInterval(empty, reduceMotion: reduce) == nil)
         }
     }
@@ -179,14 +180,24 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
     armed.shutdown = .countdown(secondsLeft: 43)
     armed.lidAwake = .holding
     #expect(MotionSchedule.popoverInterval(armed, visible: true, reduceMotion: false) == nil)
+    #expect(MotionSchedule.levelsInterval(armed, visible: true, reduceMotion: false) == nil)
     #expect(MotionSchedule.menuBarInterval(armed, reduceMotion: false) == nil)
+
+    // Someone waiting for you, nobody at work: the times tick, the bars stay still.
+    var waiting = empty
+    waiting.waiting = [.init(id: "w", name: "API client", since: Date() - 60)]
+    #expect(MotionSchedule.popoverInterval(waiting, visible: true, reduceMotion: false) == 1)
+    #expect(MotionSchedule.levelsInterval(waiting, visible: true, reduceMotion: false) == nil)
 }
 
 @Test func aClosedPopoverRunsNoTimelineAndTheGlyphAtMostOnceASecond() {
     let busy = PopoverState.sampleBusyNight()
     #expect(MotionSchedule.popoverInterval(busy, visible: false, reduceMotion: false) == nil)
-    #expect(MotionSchedule.popoverInterval(busy, visible: true, reduceMotion: false) == MotionSchedule.animatedInterval)
+    #expect(MotionSchedule.popoverInterval(busy, visible: true, reduceMotion: false) == 1)
     #expect(MotionSchedule.popoverInterval(busy, visible: true, reduceMotion: true) == 1)
+    #expect(MotionSchedule.levelsInterval(busy, visible: false, reduceMotion: false) == nil)
+    #expect(MotionSchedule.levelsInterval(busy, visible: true, reduceMotion: false) == 1.0 / 7)
+    #expect(MotionSchedule.levelsInterval(busy, visible: true, reduceMotion: true) == nil)
     let glyph = MotionSchedule.menuBarInterval(busy, reduceMotion: false)
     #expect(glyph != nil && glyph! >= 1)
     #expect(MotionSchedule.menuBarInterval(busy, reduceMotion: true) == nil)
@@ -247,6 +258,17 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
     #expect(Motion.drainSteps(secondsLeft: 0) == 0)
     #expect(Motion.drainSteps(secondsLeft: 90, total: 90) == 60)
     #expect(Motion.drainSteps(secondsLeft: 45, total: 90) == 30)
+}
+
+@Test func theCountdownBarEmptiesWithTheSeconds() {
+    #expect(Motion.countdownFraction(secondsLeft: 60) == 1)
+    #expect(Motion.countdownFraction(secondsLeft: 30) == 0.5)
+    #expect(Motion.countdownFraction(secondsLeft: 0) == 0)
+    #expect(Motion.countdownFraction(secondsLeft: 45, total: 90) == 0.5)
+    // Out of range stays in 0...1.
+    #expect(Motion.countdownFraction(secondsLeft: 75) == 1)
+    #expect(Motion.countdownFraction(secondsLeft: -2) == 0)
+    #expect(Motion.countdownFraction(secondsLeft: 10, total: 0) == 0)
 }
 
 @Test func timesSplitIntoDigitsAndWords() {

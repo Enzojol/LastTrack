@@ -123,10 +123,13 @@ private struct TickingCountdown: View {
     let kind: CountdownKind
     let onCancel: @MainActor @Sendable () -> Void
 
+    /// The afterglow fades in 0.5 s, so 14 frames a second shows it.
+    private static let frameInterval: TimeInterval = 1.0 / 14
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : MotionSchedule.animatedInterval)) { context in
+        TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : Self.frameInterval)) { context in
             let left = max(0, endsAt.timeIntervalSince(context.date))
             let shown = Int(left.rounded(.up))
             CountdownPanelView(
