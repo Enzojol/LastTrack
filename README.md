@@ -189,10 +189,10 @@ Several projects keep a Mac awake for coding agents, and some show which agents 
 | Project | What it does best |
 |---|---|
 | [Adrafinil](https://github.com/kageroumado/adrafinil) | The most widely adopted keep-awake tool we found. Hooks for many agents, a privileged helper, a thermal cut-out, a command-line client and an MCP server, Homebrew install. |
-| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) | Closest in shape: menu-bar app, agents tab, lid-closed sessions with a watchdog, command-line client with JSON, its own skill, a signed build, and Linux and Windows betas. Covers more agents by process scan. |
-| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) | Claude Code and Codex through hooks, sleep-when-done, notarized releases, Homebrew, and Linux and Windows builds. |
+| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) (source) | Closest in shape: menu-bar app, agents tab, lid-closed sessions with a watchdog, command-line client with JSON, its own skill, a signed build, and Linux and Windows betas. Covers more agents by process scan. |
+| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) (source) | Claude Code and Codex through hooks, sleep-when-done, notarized releases, Homebrew, and Linux and Windows builds. |
 | [Crema](https://github.com/karanb192/crema) | Reads Claude Code's files like AgentWake does, with no sudo, no helper and no hooks, according to its README. It lists no lid-closed mode. |
-| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) | Process scan for around fifteen agents, a helper-based lid-closed mode, and an iOS companion. Its source (direct-download build) also has a shut-down-after-agents option. |
+| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) (source) | Process scan for around fifteen agents, a helper-based lid-closed mode, and an iOS companion. Its source (direct-download build) also has a shut-down-after-agents option. |
 | Notch and status-bar monitors (for example [coucou](https://github.com/Louis-CFM/coucou) and [agent-hud-open](https://github.com/jazzenchen/agent-hud-open)) | Showing agents and their state at a glance, with a much larger audience than keep-awake tools. |
 | Claude Code itself | `claude agents` lists background sessions in the terminal (a research preview), and Claude Code keeps the Mac from idle sleep while it works. In one case the author observed, that did not cover a session that was only waiting on background agents. As far as we know, neither covers a lid-closed hold or a shutdown. |
 | Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | General keep-awake with no knowledge of agents. |
