@@ -194,7 +194,7 @@ public struct English: Localization {
 
     // MARK: Countdown panel
 
-    public func countdownTitle(pending: Bool) -> String { pending ? "GOING TO SLEEP" : "SHUTTING DOWN" }
+    public func countdownTitle(pending: Bool) -> String { pending ? "Going to sleep" : "Shutting down" }
 
     public func countdownSpoken(secondsLeft: Int, pending: Bool) -> String {
         "\(pending ? "Sleeping" : "Shutting down") in \(secondsLeft) \(plural(secondsLeft, "second", "seconds"))"
