@@ -7,7 +7,7 @@ import PackageDescription
 
 let package = Package(
     name: "AgentWake",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS("14.0")],
     products: [
         .executable(name: "AgentWakeApp", targets: ["AgentWakeApp"]),
         .executable(name: "agentwake", targets: ["agentwake"]),

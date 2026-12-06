@@ -56,7 +56,7 @@ public struct PopoverActions: Sendable {
 /// custom slider switches with `state.shutdownDetail` / `state.lidAwakeDetail` under them
 /// (clicking `.needsPermission` calls `requestPermission`); `state.controlSocketProblem` above
 /// the footer when set; the footer with `state.idleSleepLine` when set, `state.power.summary` and
-/// a menu. Look: night-shift time clock, native macOS 26 material, one sodium-amber accent on
+/// a menu. Look: night-shift time clock, native macOS material, one sodium-amber accent on
 /// dark, small stamped uppercase section labels.
 public struct PopoverView: View {
     public let state: PopoverState

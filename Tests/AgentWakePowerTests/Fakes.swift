@@ -1,7 +1,6 @@
 import AgentWakeCore
 import AgentWakePower
 import Foundation
-import Synchronization
 
 /// Records every command instead of running it. Answers from `results`, default success.
 final class RecordingRunner: CommandRunning {
@@ -18,11 +17,11 @@ final class RecordingRunner: CommandRunning {
         var nextPID: Int32 = 4242
     }
 
-    private let state = Mutex(State())
+    private let state = Locked(State())
     let clock: ManualWallClock
     let results: [ExternalCommand: CommandResult]
     /// Answers set during a test; they win over `results`.
-    private let overrides = Mutex<[ExternalCommand: CommandResult]>([:])
+    private let overrides = Locked<[ExternalCommand: CommandResult]>([:])
     /// Called after a successful `run`, e.g. to make the fake probe follow a pmset write.
     let onRun: @Sendable (ExternalCommand) -> Void
     /// Called inside `spawnDetached`, before the pid is returned.
@@ -96,10 +95,10 @@ final class FakeProbe: PowerProbing {
         var thermal: ThermalLevel = .nominal
     }
 
-    let values: Mutex<Values>
+    let values: Locked<Values>
 
     init(_ values: Values = Values(sleepDisabled: false, lidClosed: false)) {
-        self.values = Mutex(values)
+        self.values = Locked(values)
     }
 
     func sleepDisabled() -> Bool? { values.withLock { $0.sleepDisabled } }
@@ -111,7 +110,7 @@ final class FakeProbe: PowerProbing {
 }
 
 final class FakeAssertions: IdleAssertionCreating {
-    private let state = Mutex<(created: [String], released: [UInt32])>(([], []))
+    private let state = Locked<(created: [String], released: [UInt32])>(([], []))
     var created: [String] { state.withLock { $0.created } }
     var released: [UInt32] { state.withLock { $0.released } }
 
@@ -129,7 +128,7 @@ final class FakeAppleEvents: ShutdownAppleEventSending {
     let answer: AppleEventPermission
     /// Runs inside `sendShutdown`, before it records or throws.
     let onSend: @Sendable () -> Void
-    private let sent = Mutex<[Date]>([])
+    private let sent = Locked<[Date]>([])
 
     init(
         clock: ManualWallClock, failure: AppleEventSendError? = nil, answer: AppleEventPermission = .granted,
@@ -218,11 +217,11 @@ struct NoHelpers: HelperProcessControlling {
 
 /// Leftover helpers that die on SIGTERM; `onTerminate` runs at the moment of the signal.
 final class LeftoverHelpers: HelperProcessControlling {
-    private let state: Mutex<(running: [Int32: String], terminated: [Int32])>
+    private let state: Locked<(running: [Int32: String], terminated: [Int32])>
     let onTerminate: @Sendable (Int32) -> Void
 
     init(running: [Int32: String], onTerminate: @escaping @Sendable (Int32) -> Void = { _ in }) {
-        state = Mutex((running, []))
+        state = Locked((running, []))
         self.onTerminate = onTerminate
     }
 

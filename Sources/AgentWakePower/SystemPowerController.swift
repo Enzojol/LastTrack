@@ -1,7 +1,6 @@
 import AgentWakeCore
 import Darwin
 import Foundation
-import Synchronization
 
 /// What `SystemPowerController` touches in the system, injectable so tests run every path on fakes.
 public struct SystemPowerEnvironment: Sendable {
@@ -75,12 +74,12 @@ public final class SystemPowerController: PowerControlling {
         /// repeating, neither it nor the watchdog started/stopped lines around it are logged again.
         var repeatingFailure: String?
     }
-    private let state = Mutex(State())
+    private let state = Locked(State())
     /// Serialises every SleepDisabled write (acquire, release, launch reconcile, the flag part of
     /// the rule removal, shutdown tier 1). The value is `closed`: set at quit, after which acquire
-    /// is refused. Separate from `state` because Mutex is not recursive and the watchdog helpers
+    /// is refused. Separate from `state` because Locked is not recursive and the watchdog helpers
     /// take `state`.
-    private let writeLock = Mutex(false)
+    private let writeLock = Locked(false)
 
     /// Shown by `pmset -g assertions`, in the current language.
     public static var assertionName: String { L10n.current.assertionName }

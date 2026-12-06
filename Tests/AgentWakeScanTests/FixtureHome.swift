@@ -1,7 +1,6 @@
 import AgentWakeCore
 import Darwin
 import Foundation
-import Synchronization
 
 /// A temporary home holding a copy of a fixture `~/.claude` tree, with file times set relative
 /// to a fixed `now` (git does not keep modification times).
@@ -138,9 +137,9 @@ enum FixtureProcesses {
 
 /// A process table the test can change between scans.
 final class SwitchableProcesses: ProcessInspecting {
-    private let current: Mutex<FakeProcessInspector>
+    private let current: Locked<FakeProcessInspector>
 
-    init(_ initial: FakeProcessInspector) { current = Mutex(initial) }
+    init(_ initial: FakeProcessInspector) { current = Locked(initial) }
 
     func set(_ inspector: FakeProcessInspector) { current.withLock { $0 = inspector } }
 

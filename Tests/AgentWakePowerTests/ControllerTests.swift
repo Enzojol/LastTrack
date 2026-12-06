@@ -1,7 +1,6 @@
 import AgentWakeCore
 import AgentWakePower
 import Foundation
-import Synchronization
 import Testing
 
 /// Lets a fake's callback reach a runner created after it.
@@ -172,7 +171,7 @@ final class RunnerBox: @unchecked Sendable {
     // MARK: Leftovers of a previous run
 
     @Test func aLeftoverWatchdogIsStoppedBeforeTheLaunchResetAndCannotUndoTheNewHold() throws {
-        let commandsAtSignal = Mutex<[Int]>([])
+        let commandsAtSignal = Locked<[Int]>([])
         let box = RunnerBox()
         let helpers = LeftoverHelpers(running: [5555: PowerCommands.watchdogProcessName]) { _ in
             let count = box.runner?.commands.count ?? -1

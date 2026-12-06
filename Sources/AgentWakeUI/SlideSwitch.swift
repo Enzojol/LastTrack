@@ -38,11 +38,23 @@ struct SlideSwitch: View {
         reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.64)
     }
 
+    /// The track colour slides from off to on with the thumb.
+    @ViewBuilder private func track(onColor: Color) -> some View {
+        if #available(macOS 15, *) {
+            Capsule().fill(Palette.trackOff.mix(with: onColor, by: onFraction))
+        } else {
+            // No Color.mix before macOS 15: fade the on colour in over the off one.
+            ZStack {
+                Capsule().fill(Palette.trackOff)
+                Capsule().fill(onColor).opacity(onFraction)
+            }
+        }
+    }
+
     var body: some View {
         let onColor = Palette.amber.opacity(dimmed ? 0.5 : 1)
         ZStack(alignment: .leading) {
-            Capsule()
-                .fill(Palette.trackOff.mix(with: onColor, by: onFraction))
+            track(onColor: onColor)
                 .overlay(Capsule().strokeBorder(Color.black.opacity(0.35), lineWidth: 1))
             Capsule()
                 .fill(Palette.primary)

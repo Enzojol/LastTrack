@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// The languages AgentWake speaks. English is the base; French is complete.
 ///
@@ -90,7 +89,7 @@ public enum Language: String, CaseIterable, Codable, Sendable {
 
     // MARK: Current language
 
-    private static let process = Mutex<Language>(.english)
+    private static let process = Locked<Language>(.english)
 
     /// Set by `withLanguage` for the work it wraps (a CLI run, a control reply, a test).
     @TaskLocal static var scoped: Language?

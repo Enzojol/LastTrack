@@ -1,7 +1,6 @@
 import AgentWakeControl
 import AgentWakeCore
 import Foundation
-import Synchronization
 
 /// A throwaway folder holding one socket path, short enough for `sun_path`.
 final class TempSocket: Sendable {
@@ -20,8 +19,8 @@ final class TempSocket: Sendable {
 
 /// Collects what the CLI writes.
 final class Capture: Sendable {
-    private let outBuffer = Mutex("")
-    private let errBuffer = Mutex("")
+    private let outBuffer = Locked("")
+    private let errBuffer = Locked("")
     var out: String { outBuffer.withLock { $0 } }
     var err: String { errBuffer.withLock { $0 } }
     func write(_ text: String) { outBuffer.withLock { $0 += text } }
@@ -30,7 +29,7 @@ final class Capture: Sendable {
 
 /// Records every request a server handler saw.
 final class RequestLog: Sendable {
-    private let storage = Mutex<[ControlRequest]>([])
+    private let storage = Locked<[ControlRequest]>([])
     var requests: [ControlRequest] { storage.withLock { $0 } }
     func add(_ request: ControlRequest) { storage.withLock { $0.append(request) } }
 }

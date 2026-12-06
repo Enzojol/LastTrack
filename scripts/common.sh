@@ -29,7 +29,7 @@ swift_constant() {
 app_version() { swift_constant current; }
 bundle_identifier() { swift_constant bundleIdentifier; }
 
-# Minimum macOS from the platforms line of Package.swift, e.g. `.macOS("26.0")` gives 26.0.
+# Minimum macOS from the platforms line of Package.swift, e.g. `.macOS("14.0")` gives 14.0.
 min_system_version() {
     local value
     value="$(sed -n 's/.*\.macOS("\([0-9][0-9.]*\)").*/\1/p' "$ROOT/Package.swift" | head -n 1)"

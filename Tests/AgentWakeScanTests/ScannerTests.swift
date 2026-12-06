@@ -1,7 +1,6 @@
 import AgentWakeCore
 @testable import AgentWakeScan
 import Foundation
-import Synchronization
 import Testing
 
 @Test func emptyClaudeFolderGivesEmptySnapshot() throws {
@@ -583,7 +582,7 @@ private func shellTable(cpu: TimeInterval, childCPU: TimeInterval = 0) -> FakePr
 /// Records the roots the scanner asks argv for.
 final class RootRecordingProcesses: ProcessInspecting {
     let inner: FakeProcessInspector
-    private let roots = Mutex<[Set<Int32>]>([])
+    private let roots = Locked<[Set<Int32>]>([])
 
     init(_ inner: FakeProcessInspector) { self.inner = inner }
 

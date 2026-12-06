@@ -1,7 +1,6 @@
 import AgentWakeCore
 import AgentWakePower
 import Foundation
-import Synchronization
 import Testing
 
 @Suite struct ShutdownTests {
@@ -17,7 +16,7 @@ import Testing
     }
 
     final class Box: Sendable {
-        private let value = Mutex<Int?>(nil)
+        private let value = Locked<Int?>(nil)
         func set(_ count: Int) { value.withLock { $0 = count } }
         var count: Int? { value.withLock { $0 } }
     }

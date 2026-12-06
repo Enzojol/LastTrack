@@ -1,6 +1,5 @@
 import AgentWakeCore
 import Foundation
-import Synchronization
 
 /// Logs every write instead of acting and remembers what was asked, so the app runs end to end
 /// with `--dry-run` and tests can assert on the log.
@@ -20,7 +19,7 @@ public final class DryRunPowerController: PowerControlling {
     public let log: any EventLogging
     public let privilege: PrivilegeStatus
     public let reader: (any PowerReading)?
-    private let state: Mutex<State>
+    private let state: Locked<State>
 
     public init(
         log: any EventLogging, base: PowerReadings = .unknown, privilege: PrivilegeStatus = .installed,
@@ -29,7 +28,7 @@ public final class DryRunPowerController: PowerControlling {
         self.log = log
         self.privilege = privilege
         self.reader = reader
-        state = Mutex(State(readings: base))
+        state = Locked(State(readings: base))
     }
 
     public func readings() -> PowerReadings {

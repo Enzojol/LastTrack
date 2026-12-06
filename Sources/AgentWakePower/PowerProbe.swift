@@ -2,7 +2,6 @@ import AgentWakeCore
 import Foundation
 import IOKit
 import IOKit.ps
-import Synchronization
 
 public struct BatteryReading: Equatable, Sendable {
     public var onBattery: Bool
@@ -54,11 +53,11 @@ public struct IOKitPowerProbe: PowerProbing {
 
     /// Set once an internal battery has been listed by IOPS, so a later failed read is not taken
     /// for a desktop.
-    private static let sawInternalBattery = Atomic<Bool>(false)
+    private static let sawInternalBattery = Locked(false)
 
     /// An `AppleSmartBattery` service in the IORegistry, or an internal battery seen earlier.
     public func batteryPresent() -> Bool {
-        if Self.sawInternalBattery.load(ordering: .relaxed) { return true }
+        if Self.sawInternalBattery.withLock({ $0 }) { return true }
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != IO_OBJECT_NULL else { return false }
         IOObjectRelease(service)
@@ -80,7 +79,7 @@ public struct IOKitPowerProbe: PowerProbing {
                     let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
                     description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
                 else { continue }
-                Self.sawInternalBattery.store(true, ordering: .relaxed)
+                Self.sawInternalBattery.withLock { $0 = true }
                 guard
                     let current = description[kIOPSCurrentCapacityKey] as? Int,
                     let max = description[kIOPSMaxCapacityKey] as? Int, max > 0

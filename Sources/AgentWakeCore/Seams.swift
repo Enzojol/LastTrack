@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 // MARK: Processes
 
@@ -121,9 +120,9 @@ public struct SystemWallClock: WallClock {
 }
 
 public final class ManualWallClock: WallClock {
-    private let current: Mutex<(now: Date, asleep: TimeInterval)>
+    private let current: Locked<(now: Date, asleep: TimeInterval)>
 
-    public init(_ start: Date) { current = Mutex((start, 0)) }
+    public init(_ start: Date) { current = Locked((start, 0)) }
 
     public func now() -> Date { current.withLock { $0.now } }
     public func asleepTotal() -> TimeInterval { current.withLock { $0.asleep } }
@@ -147,7 +146,7 @@ public protocol EventLogging: Sendable {
 }
 
 public final class MemoryEventLog: EventLogging {
-    private let storage = Mutex<[String]>([])
+    private let storage = Locked<[String]>([])
 
     public init() {}
 
@@ -244,7 +243,7 @@ public struct ShutdownTierResult: Equatable, Sendable {
 /// tiers run on their detached task. The executor reads it between tiers, so a cancel during the
 /// SleepDisabled reset stops everything after it.
 public final class ShutdownCancellation: Sendable {
-    private let flag = Mutex(false)
+    private let flag = Locked(false)
 
     public init() {}
 

@@ -1,7 +1,6 @@
 @testable import AgentWakeControl
 import AgentWakeCore
 import Foundation
-import Synchronization
 import Testing
 
 @Suite struct CLITests {
@@ -97,7 +96,7 @@ import Testing
 
     @Test func theCLIAsksForItsLanguageAndForEnglishWithJSON() async throws {
         let socket = TempSocket()
-        let seen = Mutex<[Language]>([])
+        let seen = Locked<[Language]>([])
         let server = ControlServer(socketPath: socket.path) { _, language in
             seen.withLock { $0.append(language) }
             return .success(sampleReport())
@@ -347,9 +346,9 @@ import Testing
     @Test func switchStartsTheInstalledAppThenRetries() async throws {
         let socket = TempSocket()
         let log = RequestLog()
-        let serverBox = Mutex<ControlServer?>(nil)
-        let launches = Mutex(0)
-        let sleeps = Mutex(0)
+        let serverBox = Locked<ControlServer?>(nil)
+        let launches = Locked(0)
+        let sleeps = Locked(0)
         let capture = Capture()
         let env = makeEnvironment(
             socket: socket.path, capture: capture,
@@ -374,7 +373,7 @@ import Testing
     @Test func appThatNeverComesUpGivesUpAfterTheAttempts() async {
         let socket = TempSocket()
         let capture = Capture()
-        let sleeps = Mutex(0)
+        let sleeps = Locked(0)
         let env = makeEnvironment(socket: socket.path, capture: capture, sleep: { _ in sleeps.withLock { $0 += 1 } }, launchApp: { true })
 
         let code = await offThePool { CLI.run(arguments: ["awake", "on"], environment: env) }
@@ -479,7 +478,7 @@ import Testing
         let socket = TempSocket()
         let capture = Capture()
         let clock = ManualWallClock(referenceDate)
-        let polls = Mutex(0)
+        let polls = Locked(0)
         let env = makeEnvironment(
             socket: socket.path, capture: capture,
             snapshot: {
@@ -531,7 +530,7 @@ import Testing
 
     @Test func waitTrustsTheAppWhenItAnswers() async throws {
         let socket = TempSocket()
-        let answers = Mutex(0)
+        let answers = Locked(0)
         let server = try startServer(on: socket) { _ in
             let n = answers.withLock { $0 += 1; return $0 }
             return .success(sampleReport(snapshot: n < 3 ? .sampleBusyNight(now: referenceDate) : .empty(at: referenceDate)))
@@ -714,7 +713,7 @@ import Testing
     @Test func aDryRunWithoutADryRunInstanceNeverLaunchesTheAppAndExitsOne() async {
         let socket = TempSocket()
         let capture = Capture()
-        let launches = Mutex(0)
+        let launches = Locked(0)
         var env = makeEnvironment(socket: socket.path, capture: capture, launchApp: { launches.withLock { $0 += 1 }; return true })
         env.dryRun = true
 

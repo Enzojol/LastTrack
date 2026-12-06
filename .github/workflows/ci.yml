@@ -15,11 +15,12 @@ permissions:
 
 jobs:
   build-test:
-    # The package targets macOS 26 (platforms: [.macOS("26.0")], Swift tools 6.0, Swift 6 language
-    # mode), so it needs the macOS 26 SDK, which comes with Xcode 26. The hosted image `macos-26`
-    # (arm64, macOS 26) has Xcode 26.6 as its default, with Swift 6.3, so no xcode-select step is
-    # needed. If this ever fails with "the package requires macOS 26", the runner image dropped
-    # that Xcode: pick one that is still installed with
+    # The package runs on macOS 14 and later (platforms: [.macOS("14.0")], Swift tools 6.0, Swift 6
+    # language mode), but it is built against the macOS 26 SDK: a few views call macOS 26 APIs behind
+    # #available checks. That SDK comes with Xcode 26. The hosted image `macos-26` (arm64, macOS 26)
+    # has Xcode 26.6 as its default, with Swift 6.3, so no xcode-select step is needed. If this ever
+    # fails because a macOS 26 API is unknown, the runner image dropped that Xcode: pick one that is
+    # still installed with
     #   sudo xcode-select -s /Applications/Xcode_<version>.app
     # `macos-latest` is not used because it can move to a newer major version without notice.
     runs-on: macos-26

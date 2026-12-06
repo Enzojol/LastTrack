@@ -2,15 +2,14 @@ import AgentWakeControl
 import AgentWakeCore
 import AgentWakePower
 import Foundation
-import Synchronization
 import Testing
 
 @testable import AgentWakeApp
 
 /// Snapshot source the tests change between ticks.
 private final class SnapshotBox: Sendable {
-    private let value: Mutex<Snapshot>
-    init(_ snapshot: Snapshot) { value = Mutex(snapshot) }
+    private let value: Locked<Snapshot>
+    init(_ snapshot: Snapshot) { value = Locked(snapshot) }
     func get() -> Snapshot { value.withLock { $0 } }
     func set(_ snapshot: Snapshot) { value.withLock { $0 = snapshot } }
 }
@@ -47,7 +46,7 @@ private final class CountdownRecorder: CountdownPresenting {
 /// Counts scans and holds each of the first `held` scans until it is released, to land a request
 /// mid-tick and to tell which tick answered it.
 private final class ScanGate: Sendable {
-    private let scans = Mutex(0)
+    private let scans = Locked(0)
     private let entered: [DispatchSemaphore]
     private let gates: [DispatchSemaphore]
     var count: Int { scans.withLock { $0 } }
@@ -599,7 +598,7 @@ private func shortSupportFolder() throws -> URL {
     #expect(h.store.pendingCommands.count == 1)
     gate.release(1)
 
-    let answered = Mutex<ControlResponse?>(nil)
+    let answered = Locked<ControlResponse?>(nil)
     let waiter = Task { @MainActor in
         let response = await reply.value
         answered.withLock { $0 = response }
@@ -726,7 +725,7 @@ private struct NoAssertions: IdleAssertionCreating {
 
 /// Tiers that always hand the follow-up to helper pid 7777, and count their runs.
 private final class DelegatingExecutor: ShutdownExecuting {
-    private let runs = Mutex(0)
+    private let runs = Locked(0)
     var runCount: Int { runs.withLock { $0 } }
     func appleEventPermission() -> AppleEventPermission { .granted }
     func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
@@ -740,7 +739,7 @@ private final class DelegatingExecutor: ShutdownExecuting {
 }
 
 final class FakeHelpers: HelperProcessControlling {
-    private let state = Mutex<(running: Set<Int32>, terminated: [Int32])>(([], []))
+    private let state = Locked<(running: Set<Int32>, terminated: [Int32])>(([], []))
     var terminated: [Int32] { state.withLock { $0.terminated } }
     func setRunning(_ pids: Set<Int32>) { state.withLock { $0.running = pids } }
     func startTime(pid: Int32) -> Double? { 1_799_999_000 }
@@ -853,7 +852,7 @@ func aCommandAfterTheFireCancelsTheFollowUp(_ command: UserCommand) async throws
 private final class GatedExecutor: ShutdownExecuting {
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
-    private let sawCancel = Mutex<Bool?>(nil)
+    private let sawCancel = Locked<Bool?>(nil)
     var sawCancelled: Bool? { sawCancel.withLock { $0 } }
     func appleEventPermission() -> AppleEventPermission { .granted }
     func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
@@ -981,8 +980,8 @@ func aFreshMarkerAtLaunchHoldsNothingOnTheFirstTick(_ withMarker: Bool) async th
 
 /// Executor whose permission probe answers what the test sets; it never runs tiers.
 private final class PermissionExecutor: ShutdownExecuting {
-    private let current: Mutex<AppleEventPermission>
-    init(_ permission: AppleEventPermission) { current = Mutex(permission) }
+    private let current: Locked<AppleEventPermission>
+    init(_ permission: AppleEventPermission) { current = Locked(permission) }
     func set(_ permission: AppleEventPermission) { current.withLock { $0 = permission } }
     func appleEventPermission() -> AppleEventPermission { current.withLock { $0 } }
     func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] { [] }
@@ -990,7 +989,7 @@ private final class PermissionExecutor: ShutdownExecuting {
 
 /// Stands for the consent dialog: blocks until released, counts its calls.
 private final class BlockingConsent: AutomationConsentRequesting {
-    private let calls = Mutex(0)
+    private let calls = Locked(0)
     let release = DispatchSemaphore(value: 0)
     let answer: AppleEventPermission
     init(answer: AppleEventPermission = .granted) { self.answer = answer }

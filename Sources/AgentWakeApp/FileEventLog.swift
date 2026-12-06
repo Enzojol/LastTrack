@@ -1,6 +1,5 @@
 import AgentWakeCore
 import Foundation
-import Synchronization
 
 /// Appends one timestamped line per event to `~/Library/Logs/AgentWake/agentwake.log`
 /// (`agentwake-dry-run.log` for a dry-run instance, see `AgentWakePaths.logFile`).
@@ -18,7 +17,7 @@ final class FileEventLog: EventLogging {
         /// Size of the current file, counted from its size at open plus every write since.
         var size: UInt64 = 0
     }
-    private let state = Mutex(State())
+    private let state = Locked(State())
 
     init(url: URL, maxBytes: UInt64 = 2 << 20, echoToStandardError: Bool = false) {
         self.url = url

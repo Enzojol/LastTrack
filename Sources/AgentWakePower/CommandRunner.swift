@@ -1,6 +1,6 @@
+import AgentWakeCore
 import Darwin
 import Foundation
-import Synchronization
 
 /// One external program invocation: an absolute path and an argument array, never a shell string.
 public struct ExternalCommand: Equatable, Hashable, Sendable {
@@ -200,7 +200,7 @@ private final class PipeCollector: Sendable {
     }
 
     private let handle: FileHandle
-    private let state = Mutex(State())
+    private let state = Locked(State())
     private let ended = DispatchSemaphore(value: 0)
 
     init(_ handle: FileHandle) {

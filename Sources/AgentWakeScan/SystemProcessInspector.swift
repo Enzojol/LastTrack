@@ -1,7 +1,6 @@
 import AgentWakeCore
 import Darwin
 import Foundation
-import Synchronization
 
 /// Production `ProcessInspecting`, built on `kill(2)`, `sysctl(3)` and libproc. No subprocess.
 ///
@@ -133,7 +132,7 @@ public struct SystemProcessInspector: ProcessInspecting {
 
     /// One formatter per time zone, made once: building a `DateFormatter` costs more than the
     /// rest of a session's liveness check, and it ran for every session on every tick.
-    private static let lstartFormatters = Mutex<[String: DateFormatter]>([:])
+    private static let lstartFormatters = Locked<[String: DateFormatter]>([:])
 
     private static func lstartDate(_ text: String, zone: TimeZone) -> Date? {
         lstartFormatters.withLock { formatters in

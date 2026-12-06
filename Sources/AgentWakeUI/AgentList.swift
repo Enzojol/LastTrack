@@ -21,7 +21,7 @@ struct AgentList: View {
                     content(now: timeline.date)
                     ScrollView(.vertical) { content(now: timeline.date) }
                         .scrollIndicators(.never)
-                        .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        .softBottomScrollEdge()
                 }
                 .frame(maxHeight: Self.maxHeight)
             }
@@ -175,5 +175,16 @@ private struct WaitingRowView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.current.waitingAccessibility(name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now)))
+    }
+}
+
+private extension View {
+    /// The soft scroll edge exists from macOS 26; older systems keep the plain edge.
+    @ViewBuilder func softBottomScrollEdge() -> some View {
+        if #available(macOS 26, *) {
+            scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            self
+        }
     }
 }

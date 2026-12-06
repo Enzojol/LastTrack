@@ -1,6 +1,5 @@
 import AgentWakeCore
 import Foundation
-import Synchronization
 
 /// Reads Claude Code's own files under `paths.claudeDirectory` into a `Snapshot`.
 ///
@@ -46,7 +45,7 @@ public final class SessionScanner: Sendable {
     public let clock: any WallClock
     public let staleAfter: TimeInterval
 
-    private let state = Mutex(ScanState())
+    private let state = Locked(ScanState())
 
     public init(
         paths: AgentWakePaths,

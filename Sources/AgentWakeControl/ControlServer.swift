@@ -2,7 +2,6 @@ import AgentWakeCore
 import Darwin
 import Dispatch
 import Foundation
-import Synchronization
 
 public enum ControlServerError: Error, Equatable, Sendable, CustomStringConvertible {
     /// A Unix socket path must fit in `sun_path` (103 bytes).
@@ -54,10 +53,10 @@ public final class ControlServer: Sendable {
         let inode: ino_t
     }
 
-    private let listening = Mutex<Listening?>(nil)
+    private let listening = Locked<Listening?>(nil)
     /// Descriptor holding the instance lock, -1 when not held. Kept after a failed bind so a
     /// second instance still sees this one.
-    private let lockFD = Mutex<Int32>(-1)
+    private let lockFD = Locked<Int32>(-1)
     private let acceptQueue = DispatchQueue(label: "agentwake.control.accept")
     private let connectionQueue = DispatchQueue(label: "agentwake.control.connection", attributes: .concurrent)
 
