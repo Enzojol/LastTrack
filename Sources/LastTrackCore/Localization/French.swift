@@ -634,7 +634,7 @@ public struct French: Localization {
         case .lidHoldReleased(.battery(let percent?)): "Batterie à \(percent) % : \(canSleep)"
         case .lidHoldReleased(.battery(nil)): "Batterie illisible : \(canSleep)"
         case .lidHoldReleased(.thermal): "Mac trop chaud : \(canSleep)"
-        case .lidHoldReleased(.timeLimit(let hours)): "Maintenu \(hours) h, la durée maximale : \(canSleep)"
+        case .lidHoldReleased(.timeLimit(let hours)): "Durée maximale de \(hours) h atteinte : \(canSleep)"
         case .endActionCancelled(_, .uncertainSession): "L’état d’une session est inconnu : \(stopped)"
         case .endActionCancelled(_, .scanFailed): "Les sessions sont illisibles : \(stopped)"
         case .endActionCancelled(_, .sleepBlocked): "La veille est toujours désactivée sur ce Mac : il reste éveillé et l’interrupteur est éteint."

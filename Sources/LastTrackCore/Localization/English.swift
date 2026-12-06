@@ -606,7 +606,7 @@ public struct English: Localization {
         case .lidHoldReleased(.battery(let percent?)): "Battery at \(percent)%: \(canSleep)"
         case .lidHoldReleased(.battery(nil)): "The battery cannot be read: \(canSleep)"
         case .lidHoldReleased(.thermal): "The Mac is too hot: \(canSleep)"
-        case .lidHoldReleased(.timeLimit(let hours)): "Held for \(hours) h, the time limit: \(canSleep)"
+        case .lidHoldReleased(.timeLimit(let hours)): "The \(hours) h time limit was reached: \(canSleep)"
         case .endActionCancelled(_, .uncertainSession): "A session’s state is unknown: \(stopped)"
         case .endActionCancelled(_, .scanFailed): "The sessions cannot be read: \(stopped)"
         case .endActionCancelled(_, .sleepBlocked): "Sleep is still disabled on this Mac: it stays awake, and the switch is off."

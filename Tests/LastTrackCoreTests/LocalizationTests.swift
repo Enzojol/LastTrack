@@ -357,3 +357,12 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
         #expect((english["shutdown"] as? [String: Any])?["state"] as? String == "countdown")
     }
 }
+
+@Test func theTimeLimitNotificationReadsAsASentence() {
+    let event = NotificationEvent.lidHoldReleased(.timeLimit(hours: 12))
+    #expect(Language.english.strings.notificationBody(event, name: nil)
+        == "The 12 h time limit was reached: the Mac may sleep with the lid closed.")
+    let french = Language.french.strings.notificationBody(event, name: nil)
+    #expect(french.hasPrefix("Durée maximale de 12\u{00A0}h atteinte") || french.hasPrefix("Durée maximale de 12 h atteinte"))
+    #expect(french.hasSuffix("le Mac peut se mettre en veille capot fermé."))
+}
