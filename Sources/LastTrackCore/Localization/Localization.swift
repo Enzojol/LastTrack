@@ -348,8 +348,10 @@ public protocol Localization: Sendable {
 
     // MARK: Agents and rows
 
-    /// A row's tool mark when several are present, written in capitals: "CLAUDE", "CODEX", "OTHER".
+    /// A row's tool mark in the command-line output when several are present, in capitals: "CLAUDE", "CODEX", "OTHER".
     func agentKindBadge(_ kind: AgentKind) -> String
+    /// A row's tool mark in the panel when several are present, as the names are written: "Claude", "Codex", "Other".
+    func agentKindMark(_ kind: AgentKind) -> String
     /// The tool in a sentence and for VoiceOver: "Claude Code", "Codex", "other agent".
     func agentKindName(_ kind: AgentKind) -> String
     /// Note on a row watched only by its process: "watched by its process"

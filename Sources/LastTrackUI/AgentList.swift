@@ -364,7 +364,7 @@ struct RowMarks: Equatable {
 
     init(kind: AgentKind, source: SessionSource, profile: String?, in state: PopoverState) {
         let strings = L10n.current
-        badge = state.showsToolBadges ? strings.agentKindBadge(kind) : nil
+        badge = state.showsToolBadges ? strings.agentKindMark(kind) : nil
         toolName = state.showsToolBadges ? strings.agentKindName(kind) : nil
         self.profile = state.showsProfiles ? profile : nil
         processOnly = source == .process
@@ -384,7 +384,7 @@ struct RowMarks: Equatable {
         processOnly ? [L10n.current.processOnlyNote] : []
     }
 
-    /// The one mark after the name. With both a tool and a folder it reads "CLAUDE · work" (the
+    /// The one mark after the name. With both a tool and a folder it reads "Claude · work" (the
     /// default folder adds nothing), so the session's name, the row's main information, keeps the
     /// room; a folder is the owner's own name and is cut to `maxMarkLength`.
     var shown: String? {

@@ -596,6 +596,14 @@ public struct French: Localization {
         }
     }
 
+    public func agentKindMark(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claudeCode: "Claude"
+        case .codex: "Codex"
+        case .other: "Autre"
+        }
+    }
+
     public func agentKindName(_ kind: AgentKind) -> String {
         switch kind {
         case .claudeCode: "Claude Code"

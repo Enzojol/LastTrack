@@ -231,7 +231,7 @@ import Testing
 
     state.showsToolBadges = true
     marks = RowMarks(session: codex, in: state)
-    #expect(marks.badge == L10n.current.agentKindBadge(.codex))
+    #expect(marks.badge == L10n.current.agentKindMark(.codex))
     #expect(marks.spoken("billing, working for 1 min") == "billing, working for 1 min, \(L10n.current.agentKindName(.codex))")
     #expect(RowMarks(session: work, in: state).profile == nil)
 
@@ -247,7 +247,7 @@ import Testing
     var state = PopoverState.sampleEmpty()
     state.showsToolBadges = true
     state.showsProfiles = true
-    let badge = L10n.current.agentKindBadge(.claudeCode)
+    let badge = L10n.current.agentKindMark(.claudeCode)
     func mark(_ profile: String?) -> String? {
         RowMarks(session: PopoverState.SessionRow(id: "r", name: "Portfolio redesign", since: Date(), pid: 8, profile: profile), in: state).shown
     }
@@ -321,6 +321,18 @@ import Testing
     state.dryRun = true
     let cautions = Dictionary(uniqueKeysWithValues: PanelModel(state).shownBadges.map { ($0.kind, $0.caution) })
     #expect(cautions == [.lidHold: false, .shutdown: true, .manualHold: false, .dryRun: true])
+}
+
+@Test(arguments: Language.allCases)
+func thePanelWritesToolMarksAsTheNamesAreWrittenWhileTheCommandLineKeepsCapitals(language: Language) throws {
+    try Language.withLanguage(language) {
+        let s = L10n.current
+        let marks = AgentKind.allCases.map { s.agentKindMark($0) }
+        #expect(marks == ["Claude", "Codex", language == .french ? "Autre" : "Other"])
+        for kind in AgentKind.allCases {
+            #expect(s.agentKindBadge(kind) == s.agentKindBadge(kind).uppercased(), "the command-line output is unchanged")
+        }
+    }
 }
 
 @Test(arguments: Language.allCases)
