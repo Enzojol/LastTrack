@@ -201,7 +201,7 @@ public enum ConfigKey: String, CaseIterable, Codable, Sendable {
 public enum ConfigSection: String, CaseIterable, Sendable {
     case endAction, power, notifications, agents, general
 
-    /// The section name, in the current language (written in capitals; the window shows it in title case).
+    /// The section name, in the current language (written in capitals; the window shows it in sentence case).
     public var title: String { L10n.current.configSectionTitle(self) }
 
     public var keys: [ConfigKey] { ConfigKey.allCases.filter { $0.section == self } }
