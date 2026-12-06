@@ -57,7 +57,7 @@ public struct French: Localization {
     public let menuAccessibility = "Menu \(app)"
     public let nobodyAtWork = "Personne au travail"
     public let standbyCanSleep = "Le Mac peut se mettre en veille."
-    public let standbyInvite = "Lancez un agent de code et il passera ici."
+    public let standbyInvite = "Lancez un agent de code et il apparaîtra ici."
 
     public func agentsAtWork(_ count: Int) -> String {
         "\(count) \(plural(count, "agent", "agents")) au travail"

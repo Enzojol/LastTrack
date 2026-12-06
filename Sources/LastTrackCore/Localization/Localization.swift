@@ -54,7 +54,7 @@ public protocol Localization: Sendable {
     var nobodyAtWork: String { get }
     /// On the empty panel, when nothing holds the Mac awake: "The Mac can sleep."
     var standbyCanSleep: String { get }
-    /// On the empty panel: "Start a coding agent and it plays here."
+    /// On the empty panel: "Start a coding agent and it shows up here."
     var standbyInvite: String { get }
     /// "1 agent at work", "3 agents at work"
     func agentsAtWork(_ count: Int) -> String
