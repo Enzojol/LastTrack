@@ -8,6 +8,8 @@ public enum CLICommand: Equatable, Sendable {
     case status(json: Bool)
     case agents(json: Bool)
     case awake(on: Bool, always: Bool, json: Bool)
+    /// `awake idle on|off`: idle-sleep prevention while agents work.
+    case awakeIdle(on: Bool, json: Bool)
     case shutdownArm(grace: TimeInterval?, json: Bool)
     case shutdownDisarm(json: Bool)
     case shutdownCancel(json: Bool)
@@ -51,7 +53,19 @@ public enum CLIParser {
         case "awake":
             let json = reader.flag("--json")
             let always = reader.flag("--always")
-            let positionals = try reader.finish(positionals: 1, for: name)
+            let positionals = try reader.finish(positionals: 1...2, for: name)
+            if positionals[0] == "idle" {
+                if always { throw CLIUsageError("--always ne s'utilise pas avec « awake idle ».") }
+                guard positionals.count == 2 else { throw CLIUsageError("« awake idle » attend on ou off.") }
+                switch positionals[1] {
+                case "on": return .awakeIdle(on: true, json: json)
+                case "off": return .awakeIdle(on: false, json: json)
+                default: throw CLIUsageError("« awake idle » attend on ou off, pas « \(positionals[1]) ».")
+                }
+            }
+            guard positionals.count == 1 else {
+                throw CLIUsageError("Arguments en trop pour « \(name) » : \(positionals.dropFirst().joined(separator: " ")).")
+            }
             switch positionals[0] {
             case "on": return .awake(on: true, always: always, json: json)
             case "off":
@@ -143,12 +157,20 @@ private struct ArgumentReader {
     /// What is left must be exactly `positionals` plain words.
     @discardableResult
     mutating func finish(positionals count: Int, for command: String) throws -> [String] {
+        try finish(positionals: count...count, for: command)
+    }
+
+    /// What is left must be plain words, as many as `range` allows.
+    @discardableResult
+    mutating func finish(positionals range: ClosedRange<Int>, for command: String) throws -> [String] {
         if let option = tokens.first(where: { $0.hasPrefix("-") && $0 != "-" }) {
             throw CLIUsageError("Option inconnue pour « \(command) » : \(option).")
         }
-        guard tokens.count == count else {
+        guard range.contains(tokens.count) else {
             throw CLIUsageError(
-                tokens.count < count ? "« \(command) » attend un argument de plus." : "Arguments en trop pour « \(command) » : \(tokens.dropFirst(count).joined(separator: " ")).")
+                tokens.count < range.lowerBound
+                    ? "« \(command) » attend un argument de plus."
+                    : "Arguments en trop pour « \(command) » : \(tokens.dropFirst(range.upperBound).joined(separator: " ")).")
         }
         return tokens
     }

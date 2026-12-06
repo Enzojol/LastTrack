@@ -72,10 +72,22 @@ private struct Row {
     }
 }
 
+/// The effects a lid or shutdown timeline checks: no `.log`, and no `.holdIdleAssertion`, which
+/// follows its own setting (see the idle-awake tests and `idleEffects`).
 private func nonLog(_ effects: [PolicyEffect]) -> [PolicyEffect] {
     effects.filter {
-        if case .log = $0 { return false }
-        return true
+        switch $0 {
+        case .log, .holdIdleAssertion: false
+        default: true
+        }
+    }
+}
+
+/// The idle-assertion effects only.
+private func idleEffects(_ effects: [PolicyEffect]) -> [Bool] {
+    effects.compactMap {
+        if case .holdIdleAssertion(let held) = $0 { return held }
+        return nil
     }
 }
 
@@ -134,12 +146,12 @@ private func run(
         if let expected = row.effects {
             #expect(nonLog(step.effects) == expected, "\(label): effects \(nonLog(step.effects))", sourceLocation: sourceLocation)
         }
-        // Whatever the row, the held flags must mirror the lid state.
+        // Whatever the row, each held flag must mirror its own state.
         #expect(
             step.state.sleepDisabledRequested == (step.state.lidAwake == .holding), "\(label): requested flag",
             sourceLocation: sourceLocation)
         #expect(
-            step.state.idleAssertionHeld == step.state.sleepDisabledRequested, "\(label): assertion flag",
+            step.state.idleAssertionHeld == (step.state.idleAwake == .holding), "\(label): assertion flag",
             sourceLocation: sourceLocation)
         state = step.state
     }
@@ -156,8 +168,8 @@ private func battery(
 }
 
 private let lidOn = UserCommand.setLidAwake(on: true, scope: nil)
-private let hold: [PolicyEffect] = [.setSleepDisabled(true), .holdIdleAssertion(true)]
-private let release: [PolicyEffect] = [.setSleepDisabled(false), .holdIdleAssertion(false)]
+private let hold: [PolicyEffect] = [.setSleepDisabled(true)]
+private let release: [PolicyEffect] = [.setSleepDisabled(false)]
 
 private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Settings {
     Settings(lidAwake: true, lidAwakeScope: scope, batteryFloor: floor)
@@ -562,6 +574,174 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
         ], settings: lidSettings())
 }
 
+// MARK: - Idle-awake (correction D)
+
+/// One tick of an idle-awake timeline; filler ticks 2 s apart carry the previous row's inputs.
+private struct IdleRow {
+    var t: TimeInterval
+    var working = 0
+    var power = PowerReadings.unknown
+    var commands: [UserCommand] = []
+    var idle: IdleAwakeState?
+    /// Expected `.holdIdleAssertion` values over the filler ticks and the row.
+    var held: [Bool]?
+
+    init(
+        _ t: TimeInterval, working: Int = 0, power: PowerReadings = .unknown, commands: [UserCommand] = [],
+        idle: IdleAwakeState? = nil, held: [Bool]? = nil
+    ) {
+        self.t = t
+        self.working = working
+        self.power = power
+        self.commands = commands
+        self.idle = idle
+        self.held = held
+    }
+}
+
+@discardableResult
+private func runIdle(
+    _ rows: [IdleRow], settings initial: Settings = .defaults, privilege: PrivilegeStatus = .installed,
+    shutdownIssued: Bool = false, sourceLocation: SourceLocation = #_sourceLocation
+) -> [PolicyEffect] {
+    var state = PolicyState.initial
+    var settings = initial
+    var previous: IdleRow?
+    var all: [PolicyEffect] = []
+    for (index, row) in rows.enumerated() {
+        var effects: [PolicyEffect] = []
+        if let previous {
+            var t = previous.t + Tunables.tickInterval
+            while t < row.t {
+                let filler = Policy.step(
+                    state, input(t, working: previous.working, power: previous.power, settings: settings, privilege: privilege),
+                    shutdownIssued: shutdownIssued)
+                effects += filler.effects
+                state = filler.state
+                t += Tunables.tickInterval
+            }
+        }
+        previous = row
+        let step = Policy.step(
+            state,
+            input(row.t, working: row.working, power: row.power, settings: settings, privilege: privilege, commands: row.commands),
+            shutdownIssued: shutdownIssued)
+        effects += step.effects
+        for case .saveSettings(let saved) in effects { settings = saved }
+        let label = "row \(index) (t=\(row.t))"
+        if let expected = row.idle {
+            #expect(step.state.idleAwake == expected, "\(label): idle \(step.state.idleAwake)", sourceLocation: sourceLocation)
+        }
+        if let expected = row.held {
+            #expect(idleEffects(effects) == expected, "\(label): \(idleEffects(effects))", sourceLocation: sourceLocation)
+        }
+        #expect(step.state.idleAssertionHeld == (step.state.idleAwake == .holding), "\(label)", sourceLocation: sourceLocation)
+        all += effects
+        state = step.state
+    }
+    return all
+}
+
+private func sleepDisabledEffects(_ effects: [PolicyEffect]) -> [Bool] {
+    effects.compactMap {
+        if case .setSleepDisabled(let on) = $0 { return on }
+        return nil
+    }
+}
+
+@Test func workWithTheLidOffHoldsOnlyTheIdleAssertion() {
+    let effects = runIdle([
+        IdleRow(0, idle: .ready, held: []),
+        IdleRow(2, working: 1, idle: .holding, held: [true]),
+        IdleRow(4, working: 1, idle: .holding, held: []),
+    ])
+    #expect(sleepDisabledEffects(effects).isEmpty)
+    // Without the privilege too: the assertion needs none.
+    runIdle([IdleRow(0, working: 1, idle: .holding, held: [true])], privilege: .missing)
+}
+
+@Test func theIdleAssertionLingersSixtySecondsAfterTheWork() {
+    runIdle([
+        IdleRow(0, working: 1, idle: .holding, held: [true]),
+        IdleRow(2, idle: .holding, held: []),  // last work at t=0
+        IdleRow(59, idle: .holding, held: []),
+        IdleRow(60, idle: .ready, held: [false]),
+        IdleRow(62, working: 1, idle: .holding, held: [true]),
+    ])
+}
+
+@Test func theIdleAssertionFollowsTheBatteryGuardWithItsHysteresis() {
+    runIdle([
+        IdleRow(0, working: 1, power: battery(40), idle: .holding, held: [true]),
+        IdleRow(2, working: 1, power: battery(14), idle: .releasedBattery(percent: 14), held: [false]),
+        IdleRow(4, working: 1, power: battery(19), idle: .releasedBattery(percent: 19), held: []),
+        IdleRow(6, working: 1, power: battery(20), idle: .holding, held: [true]),
+        IdleRow(8, working: 1, power: battery(16), idle: .holding, held: []),
+    ])
+}
+
+@Test func theIdleAssertionIsReleasedWhenHot() {
+    runIdle([
+        IdleRow(0, working: 1, idle: .holding, held: [true]),
+        IdleRow(2, working: 1, power: battery(80, onBattery: false, thermal: .serious), idle: .releasedThermal, held: [false]),
+        IdleRow(4, working: 1, power: battery(80, onBattery: false, thermal: .fair), idle: .holding, held: [true]),
+    ])
+}
+
+@Test func theSettingOffReleasesAndNeverHolds() {
+    var off = Settings.defaults
+    off.keepAwakeWhileWorking = false
+    runIdle([
+        IdleRow(0, working: 1, idle: .holding, held: [true]),
+        IdleRow(2, working: 1, commands: [.setKeepAwakeWhileWorking(false)], idle: .off, held: [false]),
+        IdleRow(100, working: 1, idle: .off, held: []),
+    ])
+    runIdle([IdleRow(0, working: 1, idle: .off, held: []), IdleRow(50, working: 3, idle: .off, held: [])], settings: off)
+    let step = Policy.step(.initial, input(0, working: 1, settings: .defaults, commands: [.setKeepAwakeWhileWorking(false)]))
+    #expect(step.effects.contains(.saveSettings(off)))
+}
+
+@Test func theLidAndTheIdleHoldsAreIndependent() {
+    // Lid on with work: both effects.
+    let both = Policy.step(.initial, input(0, working: 1, settings: lidSettings()))
+    #expect(sleepDisabledEffects(both.effects) == [true])
+    #expect(idleEffects(both.effects) == [true])
+    // Lid off again: only SleepDisabled goes, the assertion stays while work is present.
+    let lidOff = Policy.step(both.state, input(2, working: 1, settings: lidSettings(), commands: [.setLidAwake(on: false, scope: nil)]))
+    #expect(sleepDisabledEffects(lidOff.effects) == [false])
+    #expect(idleEffects(lidOff.effects).isEmpty)
+    #expect(lidOff.state.idleAwake == .holding)
+    // Scope always without work: SleepDisabled only.
+    let always = Policy.step(.initial, input(0, settings: lidSettings(scope: .always)))
+    #expect(sleepDisabledEffects(always.effects) == [true])
+    #expect(idleEffects(always.effects).isEmpty)
+    // The idle setting off with the lid holding: SleepDisabled only.
+    var noIdle = lidSettings()
+    noIdle.keepAwakeWhileWorking = false
+    let lidOnly = Policy.step(PolicyState(idleAwake: .off), input(0, working: 1, settings: noIdle))
+    #expect(sleepDisabledEffects(lidOnly.effects) == [true])
+    #expect(idleEffects(lidOnly.effects).isEmpty)
+}
+
+@Test func nothingIsHeldOnceAShutdownWasIssued() {
+    let effects = runIdle(
+        [IdleRow(0, working: 1, idle: .ready, held: []), IdleRow(40, working: 2, idle: .ready, held: [])],
+        settings: lidSettings(scope: .always), shutdownIssued: true)
+    #expect(sleepDisabledEffects(effects).isEmpty)
+    // A held assertion is released in the step that fires the shutdown, before it.
+    var state = PolicyState(shutdown: .countdown(grace: 0, endsAt: at(60)), idleAssertionHeld: true, idleAwake: .holding)
+    state.lastWorkAt = at(30)
+    let fired = Policy.step(state, input(60, settings: .defaults))
+    #expect(fired.effects.filter { if case .log = $0 { false } else { true } } == [.holdIdleAssertion(false), .shutdown])
+}
+
+@Test func uncertainOrBlindWorkNeverHoldsTheIdleAssertion() {
+    let summary = SnapshotSummary(workingCount: 0, uncertainCount: 2, scanFailed: true)
+    let step = Policy.step(.initial, PolicyInput(now: at(0), work: summary, power: .unknown, settings: .defaults, privilege: .installed))
+    #expect(idleEffects(step.effects).isEmpty)
+    #expect(step.state.idleAwake == .ready)
+}
+
 // MARK: - Shutdown and lid together
 
 @Test func shutdownReleasesTheLidBeforeItFires() {
@@ -832,7 +1012,10 @@ private struct SeededGenerator {
                 settings: settings, privilege: rng.int(0...9) == 0 ? .missing : .installed, commands: commands)
             let step = Policy.step(state, value, shutdownIssued: issued)
             for case .saveSettings(let saved) in step.effects { settings = saved }
-            if issued { #expect(step.state.lidAwake != .holding && !step.effects.contains(.setSleepDisabled(true))) }
+            if issued {
+                #expect(step.state.lidAwake != .holding && !step.effects.contains(.setSleepDisabled(true)))
+                #expect(step.state.idleAwake != .holding && !step.effects.contains(.holdIdleAssertion(true)))
+            }
 
             let fired = step.effects.filter { $0 == .shutdown }.count
             #expect(fired <= 1)
@@ -845,6 +1028,7 @@ private struct SeededGenerator {
                 #expect(late >= 0 && late <= tolerance, "fired \(late) s after the deadline")
                 #expect(step.state.shutdown == .disarmed)
                 #expect(step.state.sleepDisabledRequested == false)
+                #expect(step.state.idleAssertionHeld == false)
                 // The release, when there is one, comes before the shutdown.
                 #expect(step.effects.last(where: { $0 != .shutdown && nonLogEffect($0) }) != .setSleepDisabled(true))
                 // Half of the runs model a real shutdown, the other half a dry run that carries on.
@@ -854,6 +1038,7 @@ private struct SeededGenerator {
                 #expect(endsAt.timeIntervalSince(value.now) <= Tunables.countdownDuration + tolerance)
             }
             #expect(step.state.sleepDisabledRequested == (step.state.lidAwake == .holding))
+            #expect(step.state.idleAssertionHeld == (step.state.idleAwake == .holding))
             if !settings.lidAwake || value.privilege != .installed {
                 #expect(step.state.lidAwake != .holding)
             }
@@ -870,7 +1055,7 @@ private func nonLogEffect(_ effect: PolicyEffect) -> Bool {
 // MARK: - Logging
 
 @Test func stateChangesLogOneLineAndNothingElseDoes() {
-    var state = PolicyState.initial
+    var state = PolicyState(idleAwake: .off)
     var logs: [[String]] = []
     let rows: [(TimeInterval, Int, [UserCommand])] = [
         (0, 1, [.armShutdown(grace: 0)]),  // logs: armed
@@ -879,8 +1064,10 @@ private func nonLogEffect(_ effect: PolicyEffect) -> Bool {
         (6, 0, []),  // steady
         (64, 0, []),  // fires
     ]
+    var settings = Settings.defaults
+    settings.keepAwakeWhileWorking = false
     for (t, working, commands) in rows {
-        let step = Policy.step(state, input(t, working: working, settings: .defaults, commands: commands))
+        let step = Policy.step(state, input(t, working: working, settings: settings, commands: commands))
         logs.append(step.effects.compactMap { if case .log(let line) = $0 { line } else { nil } })
         state = step.state
     }
@@ -892,8 +1079,9 @@ private func nonLogEffect(_ effect: PolicyEffect) -> Bool {
 }
 
 @Test func lidTransitionsLogAndPercentRefreshDoesNot() {
-    var state = PolicyState.initial
-    let settings = lidSettings()
+    var state = PolicyState(idleAwake: .off)
+    var settings = lidSettings()
+    settings.keepAwakeWhileWorking = false
     var counts: [Int] = []
     for (t, percent) in [(0.0, 50), (2, 14), (4, 13), (6, 12)] {
         let step = Policy.step(state, input(t, working: 1, power: battery(percent), settings: settings))

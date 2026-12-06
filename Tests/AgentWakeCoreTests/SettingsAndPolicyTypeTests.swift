@@ -27,9 +27,25 @@ func throwawaySuite() -> (name: String, folder: URL) {
 
         #expect(Settings.load(from: defaults) == .defaults)
 
-        let custom = Settings(lidAwake: true, lidAwakeScope: .always, batteryFloor: 25, grace: 300, waitingPatience: 120)
+        let custom = Settings(
+            lidAwake: true, lidAwakeScope: .always, batteryFloor: 25, grace: 300, waitingPatience: 120,
+            keepAwakeWhileWorking: false)
         custom.save(to: defaults)
         #expect(Settings.load(from: defaults) == custom)
+    }
+
+    @Test func keepAwakeWhileWorkingIsOnWhenTheKeyIsMissing() throws {
+        let suite = throwawaySuite()
+        let defaults = try #require(UserDefaults(suiteName: suite.name))
+        defer { try? FileManager.default.removeItem(at: suite.folder) }
+        // A settings file written before the key existed.
+        defaults.set(true, forKey: Settings.Key.lidAwake)
+        defaults.set(90.0, forKey: Settings.Key.grace)
+        #expect(Settings.load(from: defaults).keepAwakeWhileWorking)
+        defaults.set("yes", forKey: Settings.Key.keepAwakeWhileWorking)
+        #expect(Settings.load(from: defaults).keepAwakeWhileWorking, "malformed falls back to the default")
+        defaults.set(false, forKey: Settings.Key.keepAwakeWhileWorking)
+        #expect(!Settings.load(from: defaults).keepAwakeWhileWorking)
     }
 
     @Test func malformedValuesFallBackOrClamp() throws {

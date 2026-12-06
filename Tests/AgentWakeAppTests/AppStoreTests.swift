@@ -133,8 +133,61 @@ private struct Harness {
     let off = try #require(await h.store.respond(to: .setLidAwake(on: false, scope: nil)).status)
     #expect(off.lidAwake?.state == "off")
     #expect(off.power?.sleepDisabled == false)
-    #expect(!h.power.idleAssertionHeld)
+    // The switch only controls SleepDisabled: the idle assertion follows the work.
+    #expect(h.power.idleAssertionHeld)
+    #expect(off.idleSleep?.prevented == true)
     #expect(h.log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0"))
+}
+
+@MainActor
+@Test func workAloneKeepsTheMacFromIdleSleepAndSaysSo() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = h.store.start()
+
+    let status = try #require(await h.store.respond(to: .status).status)
+    #expect(status.idleSleep == StatusReport.IdleSleep(
+        setting: true, state: "holding", prevented: true, detail: IdleAwakeState.preventedLine))
+    #expect(status.lidAwake?.state == "off")
+    #expect(h.power.idleAssertionHeld)
+    #expect(!h.log.lines.contains { $0.contains("disablesleep") })
+    #expect(h.store.popover.idleSleepLine == "veille automatique empêchée : agents au travail")
+    let doctor = try #require(await h.store.respond(to: .doctor).doctor)
+    #expect(doctor.notes.contains("Veille automatique empêchée : agents au travail."))
+
+    h.store.stop()
+    #expect(!h.power.idleAssertionHeld, "stop releases the assertion")
+}
+
+@MainActor
+@Test func theIdleSettingIsPersistedAndTurnsTheAssertionOff() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    await h.store.tickNow()
+    #expect(h.power.idleAssertionHeld)
+
+    let off = try #require(await h.store.respond(to: .setKeepAwakeWhileWorking(on: false)).status)
+    #expect(off.idleSleep?.setting == false)
+    #expect(off.idleSleep?.prevented == false)
+    #expect(!h.power.idleAssertionHeld)
+    #expect(!Settings.load(from: try #require(UserDefaults(suiteName: h.suite))).keepAwakeWhileWorking)
+    #expect(h.store.popover.idleSleepLine == nil)
+    #expect(!h.store.popover.keepAwakeWhileWorking)
+
+    h.store.actions.setKeepAwakeWhileWorking(true)
+    await h.store.tickNow()
+    #expect(h.power.idleAssertionHeld)
+}
+
+@MainActor
+@Test func aRealInstanceRefusesAnIdleSettingMeantForADryRun() async throws {
+    let h = try Harness(dryRun: false)
+    defer { h.cleanUp() }
+    let response = await h.store.respond(to: ControlRequest.setKeepAwakeWhileWorking(on: false).requiringDryRun())
+    #expect(response.error?.code == .refused)
+    #expect(h.store.settings.keepAwakeWhileWorking)
 }
 
 @MainActor

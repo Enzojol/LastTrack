@@ -14,14 +14,17 @@ description: Read and drive AgentWake, the owner's menu-bar app that shows which
 
 Reading (`status`, `agents`, `wait`, `doctor`) is always safe.
 
+Separately from the lid switch, the app keeps the Mac from going to idle sleep whenever agents work (plus 60 s), on AC or on battery above the battery floor, unless the user turned that off. It needs no permission. Do not turn it off on your own; `agentwake awake idle off|on` is for when the user asks.
+
 ## Commands
 
 | Command | Does | Needs the app |
 |---|---|---|
 | `agentwake status [--json]` | App state, both switches, power readings, working agents | no (scans by itself, says `app: notRunning`) |
 | `agentwake agents [--json]` | Working agents and waiting sessions only | no |
-| `agentwake awake on [--always]` | Keep the Mac awake lid closed. Default scope: only while agents work (plus 60 s). `--always`: whenever the switch is on | yes |
-| `agentwake awake off` | Release it | yes |
+| `agentwake awake on [--always]` | Keep the Mac awake lid closed. Default scope: only while agents work (plus 60 s). `--always`: whenever the switch is on, until the next `off` | yes |
+| `agentwake awake off` | Release it. The scope goes back to "while agents work", so a later plain `awake on` never holds for ever | yes |
+| `agentwake awake idle on\|off` | Idle-sleep prevention while agents work (on by default, no permission needed). Independent of the lid switch | yes |
 | `agentwake shutdown arm [--grace <s>]` | Arm shutdown-when-done. After the last agent has been idle for the grace period (default 120 s, 0 to 3600) a 60 s countdown starts, then the Mac turns off. Arming with no agent working waits for work to start first | yes |
 | `agentwake shutdown disarm` | Disarm | yes |
 | `agentwake shutdown cancel` | Stop a running countdown and disarm | yes |
@@ -63,10 +66,12 @@ One line, keys always present, unknown values `null`:
   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1,
            "uncertainCount": 0, "scanFailed": false},
   "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "actif"},
+  "idleSleep": {"setting": true, "state": "holding", "prevented": true,
+                "detail": "veille automatique empêchée : agents au travail"},
   "shutdown": {"state": "armed", "detail": "armé, extinction 2 min après le dernier agent",
                "graceSeconds": 120, "secondsLeft": null, "pendingFallback": null},
   "power": {"onBattery": false, "batteryPercent": 82, "thermal": "nominal",
-            "lidClosed": false, "sleepDisabled": true},
+            "lidClosed": false, "sleepDisabled": true, "batteryUnreadable": false},
   "sessions": [
     {"id": "…", "pid": 11773, "name": "Application AgentWake", "status": "busy",
      "since": "2026-12-06T00:55:00Z", "elapsedSeconds": 3840, "cwd": "/Users/…/AgentWake",
@@ -79,9 +84,11 @@ One line, keys always present, unknown values `null`:
 }
 ```
 
-- `app`: `running` or `notRunning`. When `notRunning`, `dryRun`, `lidAwake`, `shutdown` and `power` are `null` and only the agents are real.
+- `app`: `running` or `notRunning`. When `notRunning`, `dryRun`, `lidAwake`, `idleSleep`, `shutdown` and `power` are `null` and only the agents are real.
 - `work.present` is the answer to "is anything still working": true when a session is busy or has running subagents or background shells, or when a session started waiting for the user less than 10 minutes ago. `agentCount` = working sessions + their running subagents. `uncertainCount` counts live Claude Code sessions whose state cannot be told (unknown status, or a session file in a format AgentWake does not know); `scanFailed` is true when the sessions could not be read. Either one holds the shutdown off (it never starts the grace period) without counting as work, so `present` can be false while the shutdown still waits.
-- `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`.
+- `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`. It controls SleepDisabled only.
+- `idleSleep`: idle-sleep prevention while agents work. `setting` is the user's choice (`awake idle on|off`), `prevented` is true while the Mac is being kept from idle sleep right now. `state`: `off` (setting off), `ready` (no work), `holding`, `releasedBattery` (on battery under the floor, or a battery that cannot be read), `releasedThermal`.
+- `power.batteryUnreadable`: a battery exists but its charge could not be read; after a few such readings both holds are released.
 - `shutdown.state`: `disarmed`, `waitingForAgent` (armed, no work seen yet), `armed`, `countdown` (`secondsLeft` is set). `graceSeconds` is set while armed or counting.
 - `shutdown.pendingFallback`: `{"pid": …, "firedAt": "…"}` right after a shutdown fired, while a helper may still put the Mac to sleep if an app refused the shutdown (`detail` then reads "veille dans N s si le Mac est encore allumé"). `agentwake shutdown cancel` stops it. Otherwise `null`.
 - `power.thermal`: `nominal`, `fair`, `serious`, `critical`.

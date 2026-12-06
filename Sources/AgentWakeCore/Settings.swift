@@ -17,11 +17,14 @@ public struct Settings: Codable, Equatable, Sendable {
     public var grace: TimeInterval
     /// Seconds a waiting session still counts as work.
     public var waitingPatience: TimeInterval
+    /// Correction D: hold the idle-sleep assertion whenever agents work. On unless turned off.
+    public var keepAwakeWhileWorking: Bool
 
     public init(
         lidAwake: Bool = false, lidAwakeScope: LidAwakeScope = .agents, batteryFloor: Int = 15,
-        grace: TimeInterval = 120, waitingPatience: TimeInterval = 600
+        grace: TimeInterval = 120, waitingPatience: TimeInterval = 600, keepAwakeWhileWorking: Bool = true
     ) {
+        self.keepAwakeWhileWorking = keepAwakeWhileWorking
         self.lidAwake = lidAwake
         self.lidAwakeScope = lidAwakeScope
         self.batteryFloor = batteryFloor
@@ -53,6 +56,7 @@ public struct Settings: Codable, Equatable, Sendable {
         public static let batteryFloor = "batteryFloor"
         public static let grace = "grace"
         public static let waitingPatience = "waitingPatience"
+        public static let keepAwakeWhileWorking = "keepAwakeWhileWorking"
     }
 
     /// Missing or malformed keys fall back to the defaults.
@@ -65,6 +69,7 @@ public struct Settings: Codable, Equatable, Sendable {
         if let value = defaults.object(forKey: Key.batteryFloor) as? Int { settings.batteryFloor = value }
         if let value = defaults.object(forKey: Key.grace) as? Double { settings.grace = value }
         if let value = defaults.object(forKey: Key.waitingPatience) as? Double { settings.waitingPatience = value }
+        if let value = defaults.object(forKey: Key.keepAwakeWhileWorking) as? Bool { settings.keepAwakeWhileWorking = value }
         return settings.clamped()
     }
 
@@ -74,5 +79,6 @@ public struct Settings: Codable, Equatable, Sendable {
         defaults.set(batteryFloor, forKey: Key.batteryFloor)
         defaults.set(grace, forKey: Key.grace)
         defaults.set(waitingPatience, forKey: Key.waitingPatience)
+        defaults.set(keepAwakeWhileWorking, forKey: Key.keepAwakeWhileWorking)
     }
 }

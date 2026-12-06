@@ -45,6 +45,47 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
     public var switchIsOn: Bool { self != .off }
 }
 
+/// Idle-sleep prevention while agents work (correction D): the `PreventUserIdleSystemSleep`
+/// assertion, held whenever hold-work is present (plus the 60 s tail) and the setting
+/// `keepAwakeWhileWorking` is on, under the same guards as the lid switch. Needs no privilege.
+public enum IdleAwakeState: Codable, Equatable, Sendable {
+    /// Setting off.
+    case off
+    /// Setting on, no work (and the 60 s tail is over).
+    case ready
+    /// Assertion held: idle sleep is prevented.
+    case holding
+    /// Released by the battery guard; nil when the battery exists but cannot be read.
+    case releasedBattery(percent: Int?)
+    /// Released by the thermal guard.
+    case releasedThermal
+
+    /// Stable identifier used in the status JSON.
+    public var code: String {
+        switch self {
+        case .off: "off"
+        case .ready: "ready"
+        case .holding: "holding"
+        case .releasedBattery: "releasedBattery"
+        case .releasedThermal: "releasedThermal"
+        }
+    }
+
+    /// French line for the status, doctor and the popover footer.
+    public var detail: String {
+        switch self {
+        case .off: "réglage coupé : la veille automatique reste possible pendant le travail"
+        case .ready: "veille automatique possible : aucun agent"
+        case .holding: Self.preventedLine
+        case .releasedBattery(let percent?): "veille automatique possible : batterie \(percent) %"
+        case .releasedBattery(nil): "veille automatique possible : batterie illisible"
+        case .releasedThermal: "veille automatique possible : température"
+        }
+    }
+
+    public static let preventedLine = "veille automatique empêchée : agents au travail"
+}
+
 /// Shutdown-when-done state. Never persisted: always `.disarmed` at launch.
 public enum ShutdownState: Codable, Equatable, Sendable {
     case disarmed
@@ -60,12 +101,13 @@ public enum ShutdownState: Codable, Equatable, Sendable {
 /// The whole policy memory between two ticks.
 public struct PolicyState: Codable, Equatable, Sendable {
     public var lidAwake: LidAwakeState
+    public var idleAwake: IdleAwakeState
     public var shutdown: ShutdownState
     /// Last value sent with `.setSleepDisabled`, so the effect is emitted only on change.
     public var sleepDisabledRequested: Bool
     /// Last value sent with `.holdIdleAssertion`.
     public var idleAssertionHeld: Bool
-    /// Last tick at which work was present, for the lid-awake 60 s tail.
+    /// Last tick at which hold-work was present, for the 60 s tail of both holds.
     public var lastWorkAt: Date?
     /// `now` of the previous step, set at the end of every step. A larger gap than
     /// `Tunables.clockGapThreshold` means the Mac slept (or the app was frozen).
@@ -78,8 +120,10 @@ public struct PolicyState: Codable, Equatable, Sendable {
     public init(
         lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
         sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil,
-        lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil, batteryUnreadableTicks: Int = 0
+        lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil, batteryUnreadableTicks: Int = 0,
+        idleAwake: IdleAwakeState = .ready
     ) {
+        self.idleAwake = idleAwake
         self.sleepDisabledReassertedAt = sleepDisabledReassertedAt
         self.batteryUnreadableTicks = batteryUnreadableTicks
         self.lidAwake = lidAwake
@@ -90,7 +134,8 @@ public struct PolicyState: Codable, Equatable, Sendable {
         self.lastTickAt = lastTickAt
     }
 
-    /// State at launch: nothing held, disarmed. The first step derives `lidAwake` from settings.
+    /// State at launch: nothing held, disarmed. The first step derives `lidAwake` and `idleAwake`
+    /// from settings (`.ready` matches the default `keepAwakeWhileWorking`).
     public static let initial = PolicyState()
 }
 
@@ -103,6 +148,8 @@ public enum UserCommand: Codable, Equatable, Sendable {
     case disarmShutdown
     /// Ends a countdown and disarms.
     case cancelCountdown
+    /// Correction D: hold the idle-sleep assertion while agents work (setting, persisted).
+    case setKeepAwakeWhileWorking(Bool)
 }
 
 /// Everything one policy step looks at. No clock or I/O inside the policy: `now` is given.
@@ -136,11 +183,11 @@ public struct PolicyInput: Equatable, Sendable {
 public enum PolicyEffect: Equatable, Sendable {
     /// `sudo -n pmset -a disablesleep 1|0`. Emitted only when the requested value changes.
     case setSleepDisabled(Bool)
-    /// IOPM `PreventUserIdleSystemSleep` assertion, under the same condition as above.
+    /// IOPM `PreventUserIdleSystemSleep` assertion. Emitted only when the held value changes.
     case holdIdleAssertion(Bool)
     /// Run the shutdown tiers (dry-run aware).
     case shutdown
-    /// Persist these settings (after `setLidAwake`).
+    /// Persist these settings (after `setLidAwake` or `setKeepAwakeWhileWorking`).
     case saveSettings(Settings)
     /// Show the countdown panel and play the sound.
     case countdownStarted(endsAt: Date)

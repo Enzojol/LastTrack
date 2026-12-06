@@ -79,7 +79,7 @@ public final class SystemPowerController: PowerControlling {
     /// take `state`.
     private let writeLock = Mutex(false)
 
-    public static let assertionName = "AgentWake : capot fermé"
+    public static let assertionName = "AgentWake : agents au travail"
 
     public convenience init(paths: AgentWakePaths, log: any EventLogging) {
         self.init(paths: paths, log: log, environment: .live)

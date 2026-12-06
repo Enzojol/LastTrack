@@ -6,6 +6,8 @@ A menu-bar app for one Mac (macOS 26) that answers three questions about the Cla
 2. **"Éteindre le Mac quand tout est fini"**: shut the Mac down once every agent has finished.
 3. **"Rester éveillé capot fermé"**: keep the Mac running with the lid closed while agents work (or always, if you choose).
 
+Besides the two switches, AgentWake keeps the Mac from going to idle sleep whenever agents are working, lid open or closed, because Claude Code's own `caffeinate` does not cover a session that only waits on background agents. This needs no permission and is on by default (see "Idle sleep while agents work" below).
+
 A command-line tool, `agentwake`, and a skill let Claude Code read the same state and flip the same switches.
 
 No hook is needed. AgentWake reads the files Claude Code already writes under `~/.claude` (session files, transcript titles, subagent metadata and workflow journals). It never reads `*.key` or `.credentials.json` and never stores or logs message contents.
@@ -53,7 +55,8 @@ Without the rule, the lid switch stays on but shows "autorisation requise" and h
 ```
 agentwake status [--json]                     app state, switches, power, working agents
 agentwake agents [--json]                     working agents and waiting sessions only
-agentwake awake on|off [--always]             lid-closed switch (--always: not only while agents work)
+agentwake awake on|off [--always]             lid-closed switch (--always: not only while agents work, until off)
+agentwake awake idle on|off                   idle-sleep prevention while agents work (on by default)
 agentwake shutdown arm [--grace <s>] | disarm | cancel
 agentwake wait [--timeout <s>]                exits 0 once no work is present
 agentwake doctor [--json]                     privilege rule, Apple-event permission, login item, versions
@@ -67,6 +70,10 @@ For development, the app binary takes `--dry-run`, and so does the environment v
 - `AGENTWAKE_SUPPORT_DIR`: the folder that holds the socket, the flags, the log and the settings (a `settings.plist` there instead of any preferences domain).
 
 Drive a dry-run instance with `agentwake --dry-run ...` (or `AGENTWAKE_DRY_RUN=1 agentwake ...`, with the same `AGENTWAKE_SUPPORT_DIR` if you set one). A dry-run CLI only talks to the dry-run socket, never starts the installed app, and exits 1 with "aucune instance dry-run lancée" when no dry-run instance answers. Its switching requests carry `"requireDryRun": true`, which a real instance refuses. A plain `agentwake` that gets an answer from a dry-run instance warns on stderr. `--render-preview <png>` draws the popover from sample data and exits.
+
+## Idle sleep while agents work
+
+Whenever work is present (a busy session, running subagents, an active background command, or a session waiting for an answer for less than 10 minutes) and for 60 s after it ends, the app holds a `PreventUserIdleSystemSleep` power assertion, so macOS does not go to idle sleep under a running workflow. It is released on battery under the battery floor (15 %, back at 20 % or on AC), when the battery cannot be read, and when the Mac is hot, like the lid switch. Sessions in an unknown state do not count. It needs no permission and does not touch SleepDisabled: closing the lid still puts the Mac to sleep unless "Rester éveillé capot fermé" is on. While it is held, the popover footer, `agentwake status` and `agentwake doctor` say "veille automatique empêchée : agents au travail". Turn it off with the footer menu's "Empêcher la veille pendant le travail" or `agentwake awake idle off` (saved, `keepAwakeWhileWorking` in the settings).
 
 ## Safety rules
 

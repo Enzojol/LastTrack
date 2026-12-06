@@ -118,6 +118,8 @@ private struct Runner {
         case .awake(let on, let always, let json):
             let request = ControlRequest.setLidAwake(on: on, scope: on ? (always ? .always : .agents) : nil)
             return change(request, json: json, confirmation: CLIRender.lidAwakeConfirmation)
+        case .awakeIdle(let on, let json):
+            return change(.setKeepAwakeWhileWorking(on: on), json: json, confirmation: CLIRender.idleSleepConfirmation)
         case .shutdownArm(let grace, let json):
             return change(.armShutdown(grace: grace), json: json, confirmation: CLIRender.shutdownConfirmation)
         case .shutdownDisarm(let json):

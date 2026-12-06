@@ -131,7 +131,46 @@ import Testing
         #expect(capture.out == "Rester éveillé capot fermé : actif (pendant le travail des agents)\n")
     }
 
-    @Test func awakeOffKeepsTheScope() async throws {
+    @Test func awakeIdleOffSendsTheSettingAndPrintsTheResult() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let server = try startServer(on: socket, log: log) { _ in
+            var report = sampleReport(policy: PolicyState(idleAwake: .off))
+            report.idleSleep?.setting = false
+            return .success(report)
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["awake", "idle", "off"], environment: env) }
+
+        #expect(code == 0)
+        #expect(log.requests == [.setKeepAwakeWhileWorking(on: false)])
+        #expect(capture.out.hasPrefix("Empêcher la veille pendant le travail : désactivé · réglage coupé"))
+    }
+
+    @Test func aDryRunAwakeIdleIsWrappedForTheDryRunInstance() {
+        #expect(ControlRequest.setKeepAwakeWhileWorking(on: true).requiringDryRun()
+            == .requiringDryRun(.setKeepAwakeWhileWorking(on: true)))
+    }
+
+    @Test func statusSaysWhenIdleSleepIsPrevented() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket) { _ in
+            .success(sampleReport(policy: PolicyState(idleAssertionHeld: true, idleAwake: .holding)))
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["status"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.out.contains("Veille auto  veille automatique empêchée : agents au travail"))
+    }
+
+    @Test func awakeOffSendsNoScope() async throws {
         let socket = TempSocket()
         let log = RequestLog()
         let server = try startServer(on: socket, log: log)

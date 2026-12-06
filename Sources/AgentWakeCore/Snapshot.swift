@@ -161,9 +161,17 @@ public struct SnapshotSummary: Codable, Equatable, Sendable {
     public var uncertainCount: Int
     /// See `Snapshot.scanFailed`.
     public var scanFailed: Bool
+    /// Working sessions whose work may keep the Mac awake (see `AgentSession.countsForHolds`);
+    /// at most `workingCount`.
+    public var holdWorkingCount: Int
 
-    public init(workingCount: Int, waiting: [WaitingSession] = [], uncertainCount: Int = 0, scanFailed: Bool = false) {
+    /// `holdWorkingCount` nil means every working session counts for the holds.
+    public init(
+        workingCount: Int, waiting: [WaitingSession] = [], uncertainCount: Int = 0, scanFailed: Bool = false,
+        holdWorkingCount: Int? = nil
+    ) {
         self.workingCount = workingCount
+        self.holdWorkingCount = min(holdWorkingCount ?? workingCount, workingCount)
         self.waiting = waiting
         self.uncertainCount = uncertainCount
         self.scanFailed = scanFailed
@@ -179,6 +187,16 @@ public enum WorkRule {
         _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
     ) -> Bool {
         if summary.workingCount > 0 { return true }
+        return summary.waiting.contains { now.timeIntervalSince($0.since) < waitingPatience }
+    }
+
+    /// What may keep the Mac awake (both holds): a working session that counts for the holds, or
+    /// a session that started waiting less than `waitingPatience` ago. Uncertain sessions and a
+    /// blind scan never count.
+    public static func isHoldWorkPresent(
+        _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
+    ) -> Bool {
+        if summary.holdWorkingCount > 0 { return true }
         return summary.waiting.contains { now.timeIntervalSince($0.since) < waitingPatience }
     }
 

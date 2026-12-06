@@ -20,6 +20,8 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///   "lidAwake": {"enabled": true, "scope": "agents" | "always",
 ///                "state": "off" | "needsPermission" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
 ///                "detail": "actif"} | null,
+///   "idleSleep": {"setting": true, "state": "off" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
+///                 "prevented": true, "detail": "veille automatique empêchée : agents au travail"} | null,
 ///   "shutdown": {"state": "disarmed" | "waitingForAgent" | "armed" | "countdown",
 ///                "detail": "armé, extinction 2 min après le dernier agent",
 ///                "graceSeconds": 120 | null, "secondsLeft": 43 | null,
@@ -46,6 +48,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
     public var dryRun: Bool?
     public var work: Work
     public var lidAwake: LidAwake?
+    /// Correction D: idle sleep prevented while agents work. Null when the app is not running.
+    public var idleSleep: IdleSleep?
     public var shutdown: Shutdown?
     public var power: PowerReadings?
     public var sessions: [Session]
@@ -85,6 +89,24 @@ public struct StatusReport: Codable, Equatable, Sendable {
             self.enabled = enabled
             self.scope = scope
             self.state = state
+            self.detail = detail
+        }
+    }
+
+    public struct IdleSleep: Codable, Equatable, Sendable {
+        /// `keepAwakeWhileWorking`.
+        public var setting: Bool
+        /// `IdleAwakeState.code`.
+        public var state: String
+        /// The assertion is held right now.
+        public var prevented: Bool
+        /// `IdleAwakeState.detail`, French.
+        public var detail: String
+
+        public init(setting: Bool, state: String, prevented: Bool, detail: String) {
+            self.setting = setting
+            self.state = state
+            self.prevented = prevented
             self.detail = detail
         }
     }
@@ -190,7 +212,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schema, app, generatedAt, dryRun, work, lidAwake, shutdown, power, sessions, waiting
+        case schema, app, generatedAt, dryRun, work, lidAwake, idleSleep, shutdown, power, sessions, waiting
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -201,6 +223,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
         try c.encode(dryRun, forKey: .dryRun)
         try c.encode(work, forKey: .work)
         try c.encode(lidAwake, forKey: .lidAwake)
+        try c.encode(idleSleep, forKey: .idleSleep)
         try c.encode(shutdown, forKey: .shutdown)
         try c.encode(power.map(NullablePower.init), forKey: .power)
         try c.encode(sessions, forKey: .sessions)
@@ -251,6 +274,9 @@ public struct StatusReport: Codable, Equatable, Sendable {
             lidAwake = LidAwake(
                 enabled: policy.lidAwake.switchIsOn, scope: settings.lidAwakeScope,
                 state: policy.lidAwake.code, detail: policy.lidAwake.detail)
+            idleSleep = IdleSleep(
+                setting: settings.keepAwakeWhileWorking, state: policy.idleAwake.code,
+                prevented: policy.idleAwake == .holding, detail: policy.idleAwake.detail)
             let display = ShutdownDisplay(policy.shutdown, now: now)
             var grace: Int?
             switch policy.shutdown {
@@ -266,6 +292,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
             }
         } else {
             lidAwake = nil
+            idleSleep = nil
             shutdown = nil
         }
         self.power = power

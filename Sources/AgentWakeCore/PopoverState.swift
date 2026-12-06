@@ -111,13 +111,19 @@ public struct PopoverState: Equatable, Sendable {
     public var pendingShutdownDetail: String?
     /// Under the shutdown switch while it is on and the Automation consent is missing or refused.
     public var automationConsentLine: String?
+    /// In the footer while the idle-sleep assertion is held (correction D).
+    public var idleSleepLine: String?
+    /// The footer menu's "Empêcher la veille pendant le travail" toggle.
+    public var keepAwakeWhileWorking: Bool
 
     public init(
         agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil,
-        automationConsentLine: String? = nil
+        automationConsentLine: String? = nil, idleSleepLine: String? = nil, keepAwakeWhileWorking: Bool = true
     ) {
+        self.idleSleepLine = idleSleepLine
+        self.keepAwakeWhileWorking = keepAwakeWhileWorking
         self.pendingShutdownDetail = pendingShutdownDetail
         self.automationConsentLine = automationConsentLine
         self.agentCount = agentCount
@@ -155,7 +161,9 @@ public struct PopoverState: Equatable, Sendable {
             pendingShutdownDetail: policy.shutdown == .disarmed && pendingShutdown?.helper != nil
                 ? pendingShutdown?.detail(now: now) : nil,
             automationConsentLine: policy.shutdown == .disarmed || dryRun
-                ? nil : Self.consentLine(automationPermission))
+                ? nil : Self.consentLine(automationPermission),
+            idleSleepLine: policy.idleAwake == .holding ? IdleAwakeState.preventedLine : nil,
+            keepAwakeWhileWorking: settings.keepAwakeWhileWorking)
     }
 
     static func consentLine(_ permission: AppleEventPermission) -> String? {
@@ -208,6 +216,7 @@ public enum Wording {
     public static let shutdownSwitchTitle = "Éteindre le Mac quand tout est fini"
     public static let lidAwakeSwitchTitle = "Rester éveillé capot fermé"
     public static let launchAtLogin = "Lancer au démarrage"
+    public static let keepAwakeWhileWorking = "Empêcher la veille pendant le travail"
     public static let quit = "Quitter"
     public static let cancel = "Annuler"
     public static let agentsSection = "AU TRAVAIL"

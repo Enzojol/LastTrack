@@ -13,6 +13,8 @@ public struct PopoverActions: Sendable {
     public var cancelCountdown: @MainActor @Sendable () -> Void
     /// "Lancer au démarrage" toggled.
     public var setLaunchAtLogin: @MainActor @Sendable (Bool) -> Void
+    /// "Empêcher la veille pendant le travail" toggled.
+    public var setKeepAwakeWhileWorking: @MainActor @Sendable (Bool) -> Void
     /// "Quitter".
     public var quit: @MainActor @Sendable () -> Void
 
@@ -22,8 +24,10 @@ public struct PopoverActions: Sendable {
         requestPermission: @escaping @MainActor @Sendable () -> Void,
         cancelCountdown: @escaping @MainActor @Sendable () -> Void,
         setLaunchAtLogin: @escaping @MainActor @Sendable (Bool) -> Void,
+        setKeepAwakeWhileWorking: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
         quit: @escaping @MainActor @Sendable () -> Void
     ) {
+        self.setKeepAwakeWhileWorking = setKeepAwakeWhileWorking
         self.setShutdownArmed = setShutdownArmed
         self.setLidAwake = setLidAwake
         self.requestPermission = requestPermission
@@ -47,7 +51,8 @@ public struct PopoverActions: Sendable {
 /// `ElapsedFormatter`, monospaced tabular digits; the two large custom slider switches titled
 /// `Wording.shutdownSwitchTitle` / `Wording.lidAwakeSwitchTitle` with `state.shutdown.detail` /
 /// `state.lidAwake.detail` under them (tapping `.needsPermission` calls `requestPermission`);
-/// the footer with `state.power.frenchSummary` and a menu (`Wording.launchAtLogin`, `Wording.quit`).
+/// the footer with `state.idleSleepLine` when set, `state.power.frenchSummary` and a menu
+/// (`Wording.keepAwakeWhileWorking`, `Wording.launchAtLogin`, `Wording.quit`).
 /// Look: night-shift time clock, native macOS 26 material, one sodium-amber accent on dark,
 /// small stamped uppercase section labels (`Wording.*Section`).
 public struct PopoverView: View {

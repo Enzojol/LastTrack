@@ -3,31 +3,38 @@ import Foundation
 
 /// The decision state machine. Pure: no clock, no I/O, no globals.
 ///
-/// One step runs four stages in a fixed order: commands, then work, then lid, then shutdown.
+/// One step runs five stages in a fixed order: commands, then work, then lid, then idle, then
+/// shutdown.
 ///
-/// - Commands (`input.commands`, in order). `setLidAwake` updates a copy of the settings, emits
-///   `.saveSettings`, and that copy is used for the rest of the step; "on" with a nil scope keeps
-///   the scope, "off" resets it to `agents` whatever it carries. `armShutdown(grace)` ->
-///   `.armed(grace: grace ?? settings.grace, workSeen: <work present now>, idleSince: nil)`;
-///   `disarmShutdown` and `cancelCountdown` -> `.disarmed` (+ `.countdownStopped` if a countdown
-///   was running). Arming while armed or counting keeps the current state.
-/// - Work present = `WorkRule.isWorkPresent(input.work, now:, waitingPatience: settings.waitingPatience)`;
-///   `lastWorkAt = now` is recorded when present.
-/// - Lid-awake: `.off` when the switch is off; `.needsPermission` when on and
-///   `input.privilege != .installed`; guards (battery: on battery and percent < batteryFloor;
-///   thermal: `isHot`; a battery that exists but cannot be read for `Tunables.batteryUnreadableTicks`
-///   steps in a row, counted in `batteryUnreadableTicks`) move to `.releasedBattery(percent)` /
-///   `.releasedThermal` and leave only when
+/// - Commands (`input.commands`, in order). `setLidAwake` and `setKeepAwakeWhileWorking` update a
+///   copy of the settings, emit `.saveSettings`, and that copy is used for the rest of the step;
+///   lid "on" with a nil scope keeps the scope, "off" resets it to `agents` whatever it carries.
+///   `armShutdown(grace)` -> `.armed(grace: grace ?? settings.grace, workSeen: <work present now>,
+///   idleSince: nil)`; `disarmShutdown` and `cancelCountdown` -> `.disarmed` (+ `.countdownStopped`
+///   if a countdown was running). Arming while armed or counting keeps the current state.
+/// - Work present = `WorkRule.isWorkPresent(input.work, now:, waitingPatience: settings.waitingPatience)`:
+///   what the shutdown waits for. Hold-work = `WorkRule.isHoldWorkPresent`, its narrower part that
+///   may keep the Mac awake (no suspended session, no idle background command); `lastWorkAt = now`
+///   is recorded when hold-work is present, for the 60 s tail of both holds.
+/// - Guards, shared by both holds (`guardRelease`, each hold with its own previous state): battery
+///   (on battery and percent < batteryFloor; or a battery that exists but cannot be read for
+///   `Tunables.batteryUnreadableTicks` steps in a row, counted in `batteryUnreadableTicks`) and
+///   thermal (`isHot`) move to `.releasedBattery(percent)` / `.releasedThermal` and leave only when
 ///   the guard clears with hysteresis (on AC or percent >= floor + `Tunables.batteryHysteresis`;
-///   thermal `hasCooledDown`); otherwise `.holding` when scope is `always`, or work is present, or
-///   `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`. Hold <=> state is `.holding`.
-///   `.setSleepDisabled(hold)` and `.holdIdleAssertion(hold)` are emitted only when hold differs
-///   from `sleepDisabledRequested` / `idleAssertionHeld`, which are then updated.
+///   thermal `hasCooledDown`).
+/// - Lid-awake (SleepDisabled only): `.off` when the switch is off; `.needsPermission` when on and
+///   `input.privilege != .installed`; then the guards; otherwise `.holding` when scope is `always`,
+///   or hold-work is present, or `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`.
+///   `.setSleepDisabled(hold)` is emitted only when hold differs from `sleepDisabledRequested`.
+/// - Idle-awake (correction D, the `PreventUserIdleSystemSleep` assertion, no privilege needed):
+///   `.off` when `keepAwakeWhileWorking` is off; then the guards; otherwise `.holding` when
+///   hold-work is present or within the same tail, else `.ready`. `.holdIdleAssertion(hold)` is
+///   emitted only when hold differs from `idleAssertionHeld`. Independent of the lid switch.
 /// - Shutdown: armed and work present -> `workSeen = true`, `idleSince = nil`; armed, workSeen,
 ///   no work -> `idleSince = idleSince ?? now`; when `now - idleSince >= grace` ->
 ///   `.countdown(endsAt: now + Tunables.countdownDuration)` + `.countdownStarted`; countdown and
 ///   work present -> back to `.armed(workSeen: true, idleSince: nil)` + `.countdownStopped`;
-///   countdown reaching `endsAt` -> `.setSleepDisabled(false)` (and `.holdIdleAssertion(false)`) if
+///   countdown reaching `endsAt` -> `.setSleepDisabled(false)` and `.holdIdleAssertion(false)` if
 ///   held, then `.shutdown`, state `.disarmed`. No `.countdownStopped` is emitted at zero: the
 ///   panel stays up until the Mac goes down.
 /// - Blocked = `WorkRule.blocksShutdown` (work, or an uncertain session, or a blind scan). While
@@ -45,9 +52,9 @@ import Foundation
 /// - One `.log` line per state change (English, no transcript contents).
 ///
 /// After a `.shutdown` effect the state is disarmed and nothing in `PolicyState` remembers the
-/// shutdown, so a later step with the switch on (scope `always`, or work present) would hold again
-/// while the shutdown tiers are still running. The app must therefore call
-/// `step(_:_:shutdownIssued: true)` from the moment it executes a real shutdown until it exits.
+/// shutdown, so a later step with work present (or scope `always`) would hold again while the
+/// shutdown tiers are still running. The app must therefore call `step(_:_:shutdownIssued: true)`
+/// from the moment it executes a real shutdown until it exits.
 ///
 /// Same input, same output: the app's correctness rests on this being deterministic.
 public enum Policy {
@@ -56,13 +63,15 @@ public enum Policy {
     }
 
     /// `shutdownIssued`: the app has executed a real `.shutdown`. Nothing is held then, whatever the
-    /// switch says, because SleepDisabled would survive the reboot; everything else is unchanged.
+    /// switches say, because SleepDisabled would survive the reboot and the assertion would block
+    /// the follow-up sleep; everything else is unchanged.
     public static func step(_ previous: PolicyState, _ input: PolicyInput, shutdownIssued: Bool) -> PolicyStep {
         let now = input.now
         var state = previous
         var settings = input.settings.clamped()
         var effects: [PolicyEffect] = []
         let work = WorkRule.isWorkPresent(input.work, now: now, waitingPatience: settings.waitingPatience)
+        let holdWork = WorkRule.isHoldWorkPresent(input.work, now: now, waitingPatience: settings.waitingPatience)
 
         for command in input.commands {
             apply(command, work: work, state: &state, settings: &settings, effects: &effects)
@@ -70,16 +79,16 @@ public enum Policy {
 
         state.batteryUnreadableTicks = input.power.batteryUnreadable ? previous.batteryUnreadableTicks + 1 : 0
         if let last = state.lastWorkAt, last > now { state.lastWorkAt = now }
-        if work { state.lastWorkAt = now }
+        if holdWork { state.lastWorkAt = now }
 
-        // The shutdown outcome is computed first so the lid stage can release before a shutdown,
-        // but its effects are appended after the lid effects.
+        // The shutdown outcome is computed first so the holds can release before a shutdown,
+        // but its effects are appended after theirs.
         let blocked = WorkRule.blocksShutdown(input.work, now: now, waitingPatience: settings.waitingPatience)
         let shutdown = advanceShutdown(
             state.shutdown, work: work, blocked: blocked, now: now, lastTickAt: previous.lastTickAt)
-        advanceLid(
-            &state, settings: settings, input: input, work: work,
-            forbidHold: shutdown.fires || shutdownIssued, effects: &effects)
+        let forbidHold = shutdown.fires || shutdownIssued
+        advanceLid(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
+        advanceIdle(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
         state.shutdown = shutdown.state
         effects += shutdown.effects
         state.lastTickAt = now
@@ -105,6 +114,11 @@ public enum Policy {
             }
             effects.append(.saveSettings(settings))
             effects.append(.log("command: lid-awake \(on ? "on" : "off"), scope \(settings.lidAwakeScope.rawValue)"))
+
+        case .setKeepAwakeWhileWorking(let on):
+            settings.keepAwakeWhileWorking = on
+            effects.append(.saveSettings(settings))
+            effects.append(.log("command: keep awake while working \(on ? "on" : "off")"))
 
         case .armShutdown(let requested):
             guard !state.shutdown.isArmedOrCounting else {
@@ -137,7 +151,7 @@ public enum Policy {
     // MARK: Lid
 
     private static func advanceLid(
-        _ state: inout PolicyState, settings: Settings, input: PolicyInput, work: Bool,
+        _ state: inout PolicyState, settings: Settings, input: PolicyInput, holdWork: Bool,
         forbidHold: Bool, effects: inout [PolicyEffect]
     ) {
         let previous = state.lidAwake
@@ -148,10 +162,11 @@ public enum Policy {
         } else if input.privilege != .installed {
             next = .needsPermission
         } else if let released = guardRelease(
-            previous: previous, settings: settings, power: input.power, unreadableTicks: state.batteryUnreadableTicks
+            previous: previous.guardRelease, settings: settings, power: input.power,
+            unreadableTicks: state.batteryUnreadableTicks
         ) {
-            next = released
-        } else if settings.lidAwakeScope == .always || work || withinTail(state.lastWorkAt, now: input.now) {
+            next = released.lid
+        } else if settings.lidAwakeScope == .always || holdWork || withinTail(state.lastWorkAt, now: input.now) {
             next = .holding
         } else {
             next = .ready
@@ -165,14 +180,10 @@ public enum Policy {
             effects.append(.setSleepDisabled(hold))
             state.sleepDisabledRequested = hold
         }
-        if hold != state.idleAssertionHeld {
-            effects.append(.holdIdleAssertion(hold))
-            state.idleAssertionHeld = hold
-        }
         reassertLostHold(&state, input: input, holding: hold && previous == .holding, effects: &effects)
 
         if next.code != previous.code {
-            effects.append(.log("lid-awake: \(previous.code) -> \(next.code)\(detail(of: next))"))
+            effects.append(.log("lid-awake: \(previous.code) -> \(next.code)\(detail(of: next.guardRelease))"))
         }
         state.lidAwake = next
     }
@@ -195,50 +206,90 @@ public enum Policy {
     /// Shortest spacing between two re-assertions of a lost hold.
     public static let reassertInterval: TimeInterval = 30
 
+    // MARK: Idle
+
+    /// Correction D: Claude Code's own caffeinate does not cover a session that only waits on
+    /// background agents, so the idle-sleep assertion follows hold-work, whatever the lid switch says.
+    private static func advanceIdle(
+        _ state: inout PolicyState, settings: Settings, input: PolicyInput, holdWork: Bool,
+        forbidHold: Bool, effects: inout [PolicyEffect]
+    ) {
+        let previous = state.idleAwake
+        var next: IdleAwakeState
+
+        if !settings.keepAwakeWhileWorking {
+            next = .off
+        } else if let released = guardRelease(
+            previous: previous.guardRelease, settings: settings, power: input.power,
+            unreadableTicks: state.batteryUnreadableTicks
+        ) {
+            next = released.idle
+        } else if holdWork || withinTail(state.lastWorkAt, now: input.now) {
+            next = .holding
+        } else {
+            next = .ready
+        }
+
+        // An assertion held into a shutdown would keep the follow-up from putting the Mac to sleep.
+        if forbidHold && next == .holding { next = .ready }
+
+        let hold = next == .holding
+        if hold != state.idleAssertionHeld {
+            effects.append(.holdIdleAssertion(hold))
+            state.idleAssertionHeld = hold
+        }
+        if next.code != previous.code {
+            effects.append(.log("idle-awake: \(previous.code) -> \(next.code)\(detail(of: next.guardRelease))"))
+        }
+        state.idleAwake = next
+    }
+
+    // MARK: Guards
+
     private static func withinTail(_ lastWorkAt: Date?, now: Date) -> Bool {
         guard let lastWorkAt else { return false }
         return now.timeIntervalSince(lastWorkAt) < Tunables.lidAwakeTail
     }
 
-    private static func detail(of state: LidAwakeState) -> String {
-        if case .releasedBattery(let percent) = state {
+    private static func detail(of release: GuardRelease?) -> String {
+        if case .battery(let percent) = release {
             return percent.map { " (battery \($0) %)" } ?? " (battery unreadable)"
         }
         return ""
     }
 
-    /// The guard state to show, or nil when no guard is active. A guard that was already
-    /// releasing needs its hysteresis to clear; thermal hysteresis is the hot/cool split itself.
+    /// The guard to show, or nil when no guard is active. A guard that was already releasing
+    /// (`previous`) needs its hysteresis to clear; thermal hysteresis is the hot/cool split itself.
     /// A battery that exists but cannot be read for `Tunables.batteryUnreadableTicks` steps in a
     /// row counts as low: nothing proves the charge is above the floor.
     private static func guardRelease(
-        previous: LidAwakeState, settings: Settings, power: PowerReadings, unreadableTicks: Int
-    ) -> LidAwakeState? {
+        previous: GuardRelease?, settings: Settings, power: PowerReadings, unreadableTicks: Int
+    ) -> GuardRelease? {
         let unreadable = power.batteryUnreadable && unreadableTicks >= Tunables.batteryUnreadableTicks
-        var batteryRelease: LidAwakeState?
+        var batteryRelease: GuardRelease?
         if unreadable {
-            batteryRelease = .releasedBattery(percent: nil)
-        } else if case .releasedBattery(let shown) = previous {
+            batteryRelease = .battery(percent: nil)
+        } else if case .battery(let shown) = previous {
             if power.onBattery {
                 if let percent = power.batteryPercent {
                     if percent < settings.batteryFloor + Tunables.batteryHysteresis {
-                        batteryRelease = .releasedBattery(percent: percent)
+                        batteryRelease = .battery(percent: percent)
                     }
                 } else {
                     // Cannot prove the charge recovered: stay released.
-                    batteryRelease = .releasedBattery(percent: shown)
+                    batteryRelease = .battery(percent: shown)
                 }
             }
         } else if power.onBattery, let percent = power.batteryPercent, percent < settings.batteryFloor {
-            batteryRelease = .releasedBattery(percent: percent)
+            batteryRelease = .battery(percent: percent)
         }
 
-        let thermalRelease: LidAwakeState? = power.thermal.isHot ? .releasedThermal : nil
+        let thermalRelease: GuardRelease? = power.thermal.isHot ? .thermal : nil
 
         switch (batteryRelease, thermalRelease) {
         case (let battery?, let thermal?):
             // Keep the reason already shown so the label does not flap.
-            return previous == .releasedThermal ? thermal : battery
+            return previous == .thermal ? thermal : battery
         case (let battery?, nil): return battery
         case (nil, let thermal?): return thermal
         case (nil, nil): return nil
@@ -334,5 +385,45 @@ public enum Policy {
         return ShutdownOutcome(
             state: .countdown(grace: grace, endsAt: endsAt),
             effects: [.countdownStarted(endsAt: endsAt), .log("shutdown: \(why), countdown restarted")])
+    }
+}
+
+/// Why a hold is released by a guard; the same for both holds.
+private enum GuardRelease: Equatable {
+    case battery(percent: Int?)
+    case thermal
+
+    var lid: LidAwakeState {
+        switch self {
+        case .battery(let percent): .releasedBattery(percent: percent)
+        case .thermal: .releasedThermal
+        }
+    }
+
+    var idle: IdleAwakeState {
+        switch self {
+        case .battery(let percent): .releasedBattery(percent: percent)
+        case .thermal: .releasedThermal
+        }
+    }
+}
+
+extension LidAwakeState {
+    fileprivate var guardRelease: GuardRelease? {
+        switch self {
+        case .releasedBattery(let percent): .battery(percent: percent)
+        case .releasedThermal: .thermal
+        case .off, .needsPermission, .ready, .holding: nil
+        }
+    }
+}
+
+extension IdleAwakeState {
+    fileprivate var guardRelease: GuardRelease? {
+        switch self {
+        case .releasedBattery(let percent): .battery(percent: percent)
+        case .releasedThermal: .thermal
+        case .off, .ready, .holding: nil
+        }
     }
 }

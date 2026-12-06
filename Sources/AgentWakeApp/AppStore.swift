@@ -536,7 +536,7 @@ final class AppStore {
                 return .failure(.refused, Self.dryRunRequiredMessage)
             }
             return await respond(to: inner.unwrapped)
-        case .setLidAwake, .armShutdown, .disarmShutdown, .cancelCountdown:
+        case .setLidAwake, .setKeepAwakeWhileWorking, .armShutdown, .disarmShutdown, .cancelCountdown:
             if case .setLidAwake(true, _) = request {
                 if privilege != .installed { await refreshPrivilege() }
                 guard privilege == .installed else {
@@ -593,6 +593,11 @@ final class AppStore {
         }
         if snapshot.uncertainCount > 0 {
             notes.append("Format de session non reconnu ou état inconnu pour \(snapshot.uncertainCount) session(s) Claude Code : l’extinction attend, ces sessions ne sont pas comptées comme agents.")
+        }
+        switch policy.idleAwake {
+        case .holding: notes.append("Veille automatique empêchée : agents au travail.")
+        case .off: notes.append("La veille automatique n’est pas empêchée pendant le travail (réglage coupé : agentwake awake idle on).")
+        default: break
         }
         if probed.privilege == .missing {
             notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
@@ -664,6 +669,7 @@ final class AppStore {
             requestPermission: { [weak self] in self?.installPrivilege() },
             cancelCountdown: { [weak self] in self?.perform(.cancelCountdown) },
             setLaunchAtLogin: { [weak self] on in self?.setLaunchAtLogin(on) },
+            setKeepAwakeWhileWorking: { [weak self] on in self?.perform(.setKeepAwakeWhileWorking(on)) },
             quit: { [weak self] in self?.onQuit() })
     }
 }

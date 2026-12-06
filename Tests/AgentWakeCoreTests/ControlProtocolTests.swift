@@ -11,6 +11,8 @@ func line<T: Encodable>(_ value: T) throws -> String {
         (ControlRequest.status, #"{"cmd":"status"}"#),
         (.setLidAwake(on: true, scope: nil), #"{"cmd":"setLidAwake","on":true}"#),
         (.setLidAwake(on: false, scope: .always), #"{"cmd":"setLidAwake","on":false,"scope":"always"}"#),
+        (.setKeepAwakeWhileWorking(on: false), #"{"cmd":"setKeepAwakeWhileWorking","on":false}"#),
+        (.setKeepAwakeWhileWorking(on: true), #"{"cmd":"setKeepAwakeWhileWorking","on":true}"#),
         (.armShutdown(grace: nil), #"{"cmd":"armShutdown"}"#),
         (.armShutdown(grace: 300), #"{"cmd":"armShutdown","grace":300}"#),
         (.disarmShutdown, #"{"cmd":"disarmShutdown"}"#),
@@ -22,7 +24,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
         #expect(try ControlWire.decodeLine(ControlRequest.self, from: Data((json + "\r\n").utf8)) == request)
     }
 
-    @Test(arguments: [#"{"cmd":"reboot"}"#, #"{"on":true}"#, #"{"cmd":"setLidAwake"}"#, #"{"cmd":"armShutdown","grace":-1}"#, "not json"])
+    @Test(arguments: [#"{"cmd":"reboot"}"#, #"{"on":true}"#, #"{"cmd":"setLidAwake"}"#, #"{"cmd":"setKeepAwakeWhileWorking"}"#, #"{"cmd":"armShutdown","grace":-1}"#, "not json"])
     func rejectsBadLines(json: String) {
         #expect(throws: (any Error).self) {
             try ControlWire.decodeLine(ControlRequest.self, from: Data(json.utf8))
@@ -95,7 +97,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
     @Test func appNotRunningHasNullSwitches() throws {
         let report = StatusReport(app: .notRunning, snapshot: .empty(at: t0), now: t0)
         #expect(try line(report) == #"""
-            {"app":"notRunning","dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","lidAwake":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"scanFailed":false,"sessionCount":0,"uncertainCount":0,"waitingCount":0}}
+            {"app":"notRunning","dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","idleSleep":null,"lidAwake":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"scanFailed":false,"sessionCount":0,"uncertainCount":0,"waitingCount":0}}
             """# + "\n")
     }
 
@@ -112,11 +114,14 @@ func line<T: Encodable>(_ value: T) throws -> String {
         ])
         let report = StatusReport(
             app: .running, snapshot: snapshot, now: t0, settings: Settings(lidAwake: true),
-            policy: PolicyState(lidAwake: .holding, shutdown: .armed(grace: 120, workSeen: true, idleSince: nil)),
+            policy: PolicyState(
+                lidAwake: .holding, shutdown: .armed(grace: 120, workSeen: true, idleSince: nil), idleAssertionHeld: true,
+                idleAwake: .holding),
             power: PowerReadings(onBattery: true, batteryPercent: nil, thermal: .fair, lidClosed: true, sleepDisabled: true),
             dryRun: false)
         let expected = #"""
             {"app":"running","dryRun":false,"generatedAt":"2026-12-06T02:32:20Z",\#
+            "idleSleep":{"detail":"veille automatique empêchée : agents au travail","prevented":true,"setting":true,"state":"holding"},\#
             "lidAwake":{"detail":"actif","enabled":true,"scope":"agents","state":"holding"},\#
             "power":{"batteryPercent":null,"batteryUnreadable":false,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
             "schema":1,\#

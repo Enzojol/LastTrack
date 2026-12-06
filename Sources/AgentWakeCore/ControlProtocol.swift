@@ -8,6 +8,7 @@ import Foundation
 /// {"cmd":"setLidAwake","on":true}                  scope kept (it is "agents" after any "off")
 /// {"cmd":"setLidAwake","on":true,"scope":"always"} scope "agents" | "always"
 /// {"cmd":"setLidAwake","on":false}                 scope reset to "agents"
+/// {"cmd":"setKeepAwakeWhileWorking","on":false}    idle-sleep prevention while agents work
 /// {"cmd":"armShutdown"}                            grace from settings
 /// {"cmd":"armShutdown","grace":300}                seconds
 /// {"cmd":"disarmShutdown"}
@@ -18,6 +19,7 @@ import Foundation
 public indirect enum ControlRequest: Codable, Equatable, Sendable {
     case status
     case setLidAwake(on: Bool, scope: LidAwakeScope?)
+    case setKeepAwakeWhileWorking(on: Bool)
     case armShutdown(grace: TimeInterval?)
     case disarmShutdown
     case cancelCountdown
@@ -64,6 +66,8 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
             return .setLidAwake(
                 on: try c.decode(Bool.self, forKey: .on),
                 scope: try c.decodeIfPresent(LidAwakeScope.self, forKey: .scope))
+        case "setKeepAwakeWhileWorking":
+            return .setKeepAwakeWhileWorking(on: try c.decode(Bool.self, forKey: .on))
         case "armShutdown":
             let grace = try c.decodeIfPresent(TimeInterval.self, forKey: .grace)
             if let grace, !Settings.graceRange.contains(grace) {
@@ -87,6 +91,9 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
             try c.encode("setLidAwake", forKey: .cmd)
             try c.encode(on, forKey: .on)
             try c.encodeIfPresent(scope, forKey: .scope)
+        case .setKeepAwakeWhileWorking(let on):
+            try c.encode("setKeepAwakeWhileWorking", forKey: .cmd)
+            try c.encode(on, forKey: .on)
         case .armShutdown(let grace):
             try c.encode("armShutdown", forKey: .cmd)
             try c.encodeIfPresent(grace, forKey: .grace)
@@ -104,6 +111,7 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
         switch self {
         case .status, .doctor: nil
         case .setLidAwake(let on, let scope): .setLidAwake(on: on, scope: scope)
+        case .setKeepAwakeWhileWorking(let on): .setKeepAwakeWhileWorking(on)
         case .armShutdown(let grace): .armShutdown(grace: grace)
         case .disarmShutdown: .disarmShutdown
         case .cancelCountdown: .cancelCountdown

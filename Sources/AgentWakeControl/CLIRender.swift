@@ -11,6 +11,9 @@ enum CLIRender {
           agentwake agents [--json]        seulement les agents au travail (et les sessions en attente)
           agentwake awake on|off [--always]
                                            rester éveillé capot fermé ; --always : même sans agent
+                                           (off remet la portée à « pendant le travail »)
+          agentwake awake idle on|off      empêcher la veille automatique pendant le travail des
+                                           agents (activé par défaut, sans autorisation)
           agentwake shutdown arm [--grace <secondes>]
                                            éteindre le Mac quand le dernier agent a fini
           agentwake shutdown disarm        désarmer l'extinction
@@ -51,6 +54,7 @@ enum CLIRender {
 
     static let shortUsage = """
         usage : agentwake status [--json] | agents [--json] | awake on|off [--always]
+                          | awake idle on|off
                           | shutdown arm [--grace <s>] | disarm | cancel
                           | wait [--timeout <s>] | doctor [--json] | --version | --help
                           [--dry-run]
@@ -76,6 +80,7 @@ enum CLIRender {
         if let lid = report.lidAwake {
             rows.append(("Capot fermé", lid.enabled ? "\(lid.detail) · \(scopeLabel(lid.scope))" : lid.detail))
         }
+        if let idle = report.idleSleep { rows.append(("Veille auto", idleSleepLine(idle))) }
         if let power = report.power { rows.append(("Énergie", power.frenchSummary)) }
         lines += aligned(rows)
 
@@ -116,6 +121,11 @@ enum CLIRender {
         }
         guard !parts.isEmpty else { return nil }
         return parts.joined(separator: " · ") + " : l'extinction attend"
+    }
+
+    /// The French line for the idle-sleep state of a report.
+    static func idleSleepLine(_ idle: StatusReport.IdleSleep) -> String {
+        idle.prevented ? IdleAwakeState.preventedLine : idle.detail
     }
 
     private static func scopeLabel(_ scope: LidAwakeScope) -> String {
@@ -183,6 +193,12 @@ enum CLIRender {
         var line = "\(Wording.lidAwakeSwitchTitle) : \(lid.detail)"
         if lid.enabled { line += " (\(scopeLabel(lid.scope)))" }
         return line + simulationSuffix(report) + "\n"
+    }
+
+    static func idleSleepConfirmation(_ report: StatusReport) -> String {
+        guard let idle = report.idleSleep else { return "\(Wording.keepAwakeWhileWorking) : état inconnu.\n" }
+        return "\(Wording.keepAwakeWhileWorking) : \(idle.setting ? "activé" : "désactivé") · \(idleSleepLine(idle))"
+            + simulationSuffix(report) + "\n"
     }
 
     static func shutdownConfirmation(_ report: StatusReport) -> String {
