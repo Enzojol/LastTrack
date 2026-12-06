@@ -959,8 +959,7 @@ private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: Shutd
     #expect(json.contains(#""waitingHoldSeconds":null"#))
 }
 
-/// The help documents the commands of features F1, F2 and F11 in both languages, and the commands
-/// a lane has not filled yet say so without touching the app.
+/// The help documents the commands of features F1, F2 and F11 in both languages.
 @Suite struct NewCommandHelp {
     @Test(arguments: Language.allCases)
     func helpListsTheNewGrammar(language: Language) async {
@@ -975,15 +974,5 @@ private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: Shutd
         ] {
             #expect(capture.out.contains(needle), "\(language) help is missing \(needle)")
         }
-    }
-
-    @Test(arguments: [["hold", "on"], ["hold", "for", "2h"], ["config", "list"], ["config", "set", "grace", "30"]])
-    func unfilledCommandsSayNotImplementedYet(arguments: [String]) async {
-        let capture = Capture()
-        let code = await offThePool {
-            CLI.run(arguments: arguments, environment: makeEnvironment(socket: TempSocket().path, capture: capture))
-        }
-        #expect(code == CLIExitCode.appUnreachable.rawValue)
-        #expect(capture.err.contains("not implemented yet"))
     }
 }

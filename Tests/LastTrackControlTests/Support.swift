@@ -65,10 +65,11 @@ func makeEnvironment(
     now: @escaping @Sendable () -> Date = { referenceDate },
     sleep: @escaping @Sendable (TimeInterval) -> Void = { _ in },
     launchApp: @escaping @Sendable () -> Bool = { false },
-    language: Language = .english
+    language: Language = .english,
+    settings: @escaping @Sendable () -> Settings = { .defaults }
 ) -> CLIEnvironment {
     CLIEnvironment(
-        client: ControlClient(socketPath: socket), localSnapshot: snapshot, now: now, sleep: sleep,
+        client: ControlClient(socketPath: socket), localSnapshot: snapshot, settings: settings, now: now, sleep: sleep,
         launchApp: launchApp, write: { capture.write($0) }, writeError: { capture.writeError($0) },
         macOSVersion: "26.6.1", launchAttempts: 3, launchRetryInterval: 0, requestTimeout: 2, language: language)
 }
