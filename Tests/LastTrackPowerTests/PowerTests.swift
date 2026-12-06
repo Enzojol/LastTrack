@@ -49,6 +49,35 @@ import Testing
     #expect(power.privilegeStatus() == .installed)
 }
 
+@Test func dryRunSimulatedReadingsReplaceOnlyTheKeysTheFileNames() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "simulated-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "simulated-power.json")
+    let probe = FakeProbe(.init(sleepDisabled: false, lidClosed: false, battery: BatteryReading(onBattery: false, percent: 90), thermal: .nominal))
+    let power = DryRunPowerController(
+        log: MemoryEventLog(), reader: ProbePowerReader(probe: probe, privilege: .installed), simulatedReadings: file)
+
+    // No file yet: the live readings.
+    #expect(power.readings().lidClosed == false)
+
+    try Data(#"{"lidClosed": true, "onBattery": true, "batteryPercent": 12, "thermal": "serious", "externalDisplayConnected": true}"#.utf8).write(to: file)
+    let simulated = power.readings()
+    #expect(simulated == PowerReadings(
+        onBattery: true, batteryPercent: 12, thermal: .serious, lidClosed: true, sleepDisabled: false,
+        externalDisplayConnected: true))
+
+    // A malformed file changes nothing.
+    try Data("not json".utf8).write(to: file)
+    #expect(power.readings().lidClosed == false)
+}
+
+@Test func onlyADryRunHasASimulatedReadingsFile() {
+    let home = URL(filePath: "/tmp/home", directoryHint: .isDirectory)
+    #expect(LastTrackPaths(home: home).simulatedPowerFile == nil)
+    #expect(LastTrackPaths(home: home, dryRun: true).simulatedPowerFile?.lastPathComponent == "simulated-power.json")
+}
+
 /// A probe with a fixed battery answer and a fixed presence answer.
 private struct BatteryProbe: PowerProbing {
     var reading: BatteryReading?

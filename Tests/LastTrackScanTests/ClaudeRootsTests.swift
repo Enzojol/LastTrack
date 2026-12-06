@@ -111,6 +111,36 @@ import Testing
         #expect(snapshot.unrecognizedSessionCount == 1)
         #expect(snapshot.session(pid: 100) == nil)
     }
+
+    @Test func aDryRunOnAnotherFolderLeavesTheRealFoldersClaudesAlone() throws {
+        defer { home.remove() }
+        // The dry run scans `dry/` instead of `~/.claude`: 100 (no variable) and a Claude naming
+        // `~/.claude` explicitly use the folder it replaces; 200 and 300 name folders of their own.
+        let dry = home.root.appending(path: "dry", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dry.appending(path: "sessions"), withIntermediateDirectories: true)
+        let table = ProviderProcesses(FakeProcessInspector(
+            alive: [100, 101, 200, 300, 400],
+            processes: [
+                ProcessEntry(pid: 100, parentPID: 1, commandLine: "claude"),
+                ProcessEntry(pid: 101, parentPID: 1, commandLine: "claude"),
+                ProcessEntry(pid: 200, parentPID: 1, commandLine: "claude"),
+                ProcessEntry(pid: 300, parentPID: 1, commandLine: "claude"),
+                ProcessEntry(pid: 400, parentPID: 100, commandLine: "gemini"),
+            ],
+            cpu: [100: 1, 101: 1, 200: 1, 300: 1, 400: 1],
+            environment: [101: [ClaudeRootsProvider.configDirectoryKey: "~/.claude/"],
+                          200: [ClaudeRootsProvider.configDirectoryKey: "~/.claude-work"],
+                          300: [ClaudeRootsProvider.configDirectoryKey: home.root.path(percentEncoded: false) + "cfg/empty"]]))
+        let paths = LastTrackPaths(home: home.root, claudeDirectory: dry, dryRun: true)
+        let snapshot = AgentScan(paths: paths, processes: table, clock: clock).scan(ScanSettings())
+
+        #expect(snapshot.sessions.map(\.pid).sorted() == [200, 300])
+        #expect(!snapshot.claudeRoots.contains(root + "/.claude"))
+
+        // The same table in real mode: 100 is ~/.claude's own session.
+        let real = AgentScan(paths: home.paths, processes: table, clock: clock).scan(ScanSettings())
+        #expect(real.session(pid: 100)?.source == .sessionFile)
+    }
 }
 
 /// The whole composition with every provider, against one fake process table.

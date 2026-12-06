@@ -15,8 +15,14 @@ import Foundation
 /// - A Claude process whose folder is beyond the cap, or that has no session file in any folder,
 ///   is left to the process-only watcher.
 /// - Each folder's unreadable session files and blind scans count as they do for the default one.
+/// - A dry run pointed at another folder (`LASTTRACK_CLAUDE_ROOT`) leaves alone the Claude
+///   processes that use the real `~/.claude`: that folder is the one the dry run replaces, so those
+///   processes and everything below them are claimed without a row, never shown as process-only
+///   agents of the dry run's world.
 public final class ClaudeRootsProvider: AgentProviding {
     let defaultRoot: String
+    /// The real `~/.claude` in a dry run whose folder is overridden; nil otherwise.
+    let replacedRoot: String?
     let home: String
     let table: ProcessTableSource
     let clock: any WallClock
@@ -31,6 +37,8 @@ public final class ClaudeRootsProvider: AgentProviding {
     init(paths: LastTrackPaths, table: ProcessTableSource, clock: any WallClock) {
         defaultRoot = SessionScanner.directoryPath(paths.claudeDirectory)
         home = SessionScanner.directoryPath(paths.home)
+        let realDefault = SessionScanner.directoryPath(paths.home.appending(path: ".claude", directoryHint: .isDirectory))
+        replacedRoot = paths.dryRun && realDefault != defaultRoot ? realDefault : nil
         self.table = table
         self.clock = clock
     }
@@ -39,10 +47,11 @@ public final class ClaudeRootsProvider: AgentProviding {
 
     public func scan(_ context: AgentScanContext) -> AgentProviderResult {
         let (entries, tree) = table.pass(at: context.now)
+        var replaced: Set<Int32> = []
         let roots: [(path: String, scanner: SessionScanner)] = state.withLock { state in
-            self.roots(context: context, entries: entries, tree: tree, state: &state)
+            self.roots(context: context, entries: entries, tree: tree, replaced: &replaced, state: &state)
         }
-        var result = AgentProviderResult(claudeRoots: roots.map { $0.path })
+        var result = AgentProviderResult(claimedPIDs: replaced, claudeRoots: roots.map { $0.path })
         for root in roots {
             let snapshot = root.scanner.scan()
             result.sessions += snapshot.sessions
@@ -57,7 +66,8 @@ public final class ClaudeRootsProvider: AgentProviding {
 
     /// The folders to scan this pass, each with its scanner (kept across passes for its caches).
     private func roots(
-        context: AgentScanContext, entries: [ProcessEntry], tree: ProcessTree, state: inout RootsState
+        context: AgentScanContext, entries: [ProcessEntry], tree: ProcessTree, replaced: inout Set<Int32>,
+        state: inout RootsState
     ) -> [(path: String, scanner: SessionScanner)] {
         var seenPIDs: Set<Int32> = []
         var discovered: [String] = []
@@ -71,7 +81,11 @@ public final class ClaudeRootsProvider: AgentProviding {
                 value = processes.environmentValue(Self.configDirectoryKey, pid: process.pid)
                 state.environment[process.pid] = EnvironmentEntry(value: value)
             }
-            if let value { discovered.append(value) }
+            if let replacedRoot, (value.flatMap(normalized) ?? replacedRoot) == replacedRoot {
+                replaced.insert(process.pid)
+            } else if let value {
+                discovered.append(value)
+            }
         }
         state.environment = state.environment.filter { seenPIDs.contains($0.key) }
 

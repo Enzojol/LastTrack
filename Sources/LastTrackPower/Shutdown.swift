@@ -212,7 +212,8 @@ public enum PowerModule {
         guard dryRun else { return SystemPowerController(paths: paths, log: log) }
         // Real, read-only readings; the privilege is assumed rather than probed because the probe
         // runs sudo, which a dry run must not.
-        return DryRunPowerController(log: log, reader: ProbePowerReader(privilege: .installed))
+        return DryRunPowerController(
+            log: log, reader: ProbePowerReader(privilege: .installed), simulatedReadings: paths.simulatedPowerFile)
     }
 
     /// In dry-run mode a non-dry-run controller is wrapped, so tier 1 can never write for real.

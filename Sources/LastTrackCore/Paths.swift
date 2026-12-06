@@ -142,6 +142,14 @@ public struct LastTrackPaths: Equatable, Sendable {
         guard dryRun, let folder = supportDirectoryOverride else { return nil }
         return folder.appending(path: "settings", directoryHint: .notDirectory).path(percentEncoded: false)
     }
+    /// Dry run only: a small JSON object whose keys (`lidClosed`, `onBattery`, `batteryPercent`,
+    /// `thermal`, `externalDisplayConnected`, `batteryUnreadable`) replace the live readings, so the
+    /// lid, battery and heat rules can be walked through without closing the lid or draining the
+    /// battery. Nil in real mode: a real instance always reads the hardware.
+    public var simulatedPowerFile: URL? {
+        guard dryRun else { return nil }
+        return applicationSupport.appending(path: "simulated-power.json", directoryHint: .notDirectory)
+    }
     public var logsDirectory: URL {
         supportDirectoryOverride ?? home.appending(path: "Library/Logs/LastTrack", directoryHint: .isDirectory)
     }

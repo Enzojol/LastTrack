@@ -19,23 +19,40 @@ public final class DryRunPowerController: PowerControlling {
     public let log: any EventLogging
     public let privilege: PrivilegeStatus
     public let reader: (any PowerReading)?
+    /// `LastTrackPaths.simulatedPowerFile`: read on every reading when it exists.
+    public let simulatedReadings: URL?
     private let state: Locked<State>
 
     public init(
         log: any EventLogging, base: PowerReadings = .unknown, privilege: PrivilegeStatus = .installed,
-        reader: (any PowerReading)? = nil
+        reader: (any PowerReading)? = nil, simulatedReadings: URL? = nil
     ) {
         self.log = log
         self.privilege = privilege
         self.reader = reader
+        self.simulatedReadings = simulatedReadings
         state = Locked(State(readings: base))
     }
 
     public func readings() -> PowerReadings {
         let requested = state.withLock { $0.readings }
-        guard var live = reader?.readings() else { return requested }
+        var live = reader?.readings() ?? requested
         live.sleepDisabled = requested.sleepDisabled
+        if let simulatedReadings { Self.apply(simulatedFile: simulatedReadings, to: &live) }
         return live
+    }
+
+    /// Replaces the readings named in the file; a missing or malformed file changes nothing.
+    static func apply(simulatedFile url: URL, to readings: inout PowerReadings) {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        if let value = object["lidClosed"] as? Bool { readings.lidClosed = value }
+        if let value = object["onBattery"] as? Bool { readings.onBattery = value }
+        if let value = object["batteryPercent"] as? Int { readings.batteryPercent = value }
+        if let raw = object["thermal"] as? String, let value = ThermalLevel(rawValue: raw) { readings.thermal = value }
+        if let value = object["externalDisplayConnected"] as? Bool { readings.externalDisplayConnected = value }
+        if let value = object["batteryUnreadable"] as? Bool { readings.batteryUnreadable = value }
     }
 
     public func privilegeStatus() -> PrivilegeStatus { reader?.privilegeStatus() ?? privilege }
