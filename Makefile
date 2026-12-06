@@ -1,0 +1,41 @@
+# Thin wrappers over the scripts in scripts/. `make help` lists the targets.
+
+.PHONY: help build test app install uninstall preview check-version release-zip clean
+
+help:
+	@echo "make build          debug build of every target (swift build)"
+	@echo "make test           run the test suite (swift test)"
+	@echo "make app            build/AgentWake.app, ad hoc signed (see scripts/build-app.sh for CODESIGN_IDENTITY, NOTARIZE)"
+	@echo "make install        install for the current user (scripts/install.sh)"
+	@echo "make uninstall      remove it again (scripts/uninstall.sh; ARGS=--purge and the like)"
+	@echo "make preview        render the popover from sample data to build/preview.png"
+	@echo "make check-version  fail when the source, the bundle and the CLI disagree on the version"
+	@echo "make release-zip    dist/<name>-<version>.zip and dist/SHA256SUMS (never tags or uploads)"
+	@echo "make clean          remove build/, dist/ and .build/"
+
+build:
+	swift build
+
+test:
+	swift test
+
+app:
+	scripts/build-app.sh
+
+install:
+	scripts/install.sh $(ARGS)
+
+uninstall:
+	scripts/uninstall.sh $(ARGS)
+
+preview:
+	scripts/preview.sh
+
+check-version:
+	scripts/check-version.sh
+
+release-zip:
+	scripts/release.sh
+
+clean:
+	rm -rf build dist .build

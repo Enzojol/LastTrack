@@ -1,6 +1,10 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// Version metadata: the app version lives in AgentWakeVersion.current (Sources/AgentWakeCore/Basics.swift)
+// and nowhere else; scripts/version.sh and scripts/check-version.sh read it from there. The minimum
+// macOS below is copied into the app bundle by scripts/build-app.sh.
+
 let package = Package(
     name: "AgentWake",
     platforms: [.macOS("26.0")],

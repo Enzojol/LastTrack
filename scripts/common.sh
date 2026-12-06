@@ -1,0 +1,38 @@
+# Shared by the scripts in this folder. Sourced, never run.
+#
+# The names and the version are read from the Swift sources and Package.swift, so that there is
+# one place to change each of them: AgentWakeVersion in Sources/AgentWakeCore/Basics.swift for the
+# version and the bundle identifier, the platform line of Package.swift for the minimum macOS.
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Display name of the product, name of the bundle and of its zip. Change it here when the project
+# is renamed (the Swift product names are in Package.swift).
+PRODUCT_NAME="AgentWake"
+APP_EXECUTABLE="AgentWakeApp"
+CLI_NAME="agentwake"
+
+BASICS_SWIFT="$ROOT/Sources/AgentWakeCore/Basics.swift"
+BUILD_DIR="$ROOT/build"
+DIST_DIR="$ROOT/dist"
+APP_BUNDLE="$BUILD_DIR/$PRODUCT_NAME.app"
+ENTITLEMENTS="$ROOT/scripts/app.entitlements"
+
+# Prints the value of `static let <name> = "..."` from AgentWakeVersion.
+swift_constant() {
+    local value
+    value="$(sed -n "s/^[[:space:]]*public static let $1 = \"\\([^\"]*\\)\".*/\\1/p" "$BASICS_SWIFT" | head -n 1)"
+    [[ -n "$value" ]] || { echo "cannot read $1 from $BASICS_SWIFT" >&2; return 1; }
+    printf '%s\n' "$value"
+}
+
+app_version() { swift_constant current; }
+bundle_identifier() { swift_constant bundleIdentifier; }
+
+# Minimum macOS from the platforms line of Package.swift, e.g. `.macOS("26.0")` gives 26.0.
+min_system_version() {
+    local value
+    value="$(sed -n 's/.*\.macOS("\([0-9][0-9.]*\)").*/\1/p' "$ROOT/Package.swift" | head -n 1)"
+    [[ -n "$value" ]] || { echo "cannot read the macOS platform from Package.swift" >&2; return 1; }
+    printf '%s\n' "$value"
+}
