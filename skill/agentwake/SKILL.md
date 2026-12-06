@@ -50,6 +50,7 @@ To try a switch without any real effect, use a dry-run instance, never the insta
 | 1 | app unreachable (switch commands, `doctor`), or `wait` timed out |
 | 2 | usage mistake (message and usage on stderr) |
 | 3 | refused, for example `awake on` while the privilege rule is not installed. The reason is on stderr in French. Tell the user: the rule is installed from the app's popover (one administrator prompt); do not try to work around it |
+| 4 | a switch command timed out, and the request may have been applied ("la requête a peut-être été appliquée" on stderr). The switch state read afterwards is on stdout (with `--json`, the status JSON), or stderr says "état inconnu". Do not resend blindly: check `agentwake status --json` first |
 
 On failure nothing is printed on stdout; read stderr.
 

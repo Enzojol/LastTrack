@@ -202,10 +202,28 @@ private struct Runner {
                 return emit(json ? .json(status) : .text(text))
             }
             return refuse(response)
+        case .failure(let failure) where failure.timedOut:
+            return reportAfterTimeout(json: json, confirmation: confirmation)
         case .failure(let failure):
             env.writeError(failure.message)
             return .appUnreachable
         }
+    }
+
+    static let maybeApplied = "la requête a peut-être été appliquée"
+
+    /// A switching request that timed out may still have been applied by the app's next tick, so
+    /// the CLI never reports a plain failure: it reads the state once and prints it, or says it is
+    /// unknown, and exits with `maybeApplied`.
+    private func reportAfterTimeout(json: Bool, confirmation: (StatusReport) -> String) -> CLIExitCode {
+        if let response = try? env.client.send(.status, timeout: env.requestTimeout), response.ok,
+           let status = response.status {
+            env.writeError("agentwake : délai dépassé, \(Self.maybeApplied). État actuel :\n")
+            _ = emit(json ? .json(status) : .text(confirmation(status)))
+        } else {
+            env.writeError("agentwake : délai dépassé, état inconnu, \(Self.maybeApplied).\n")
+        }
+        return .maybeApplied
     }
 
     private func doctor(json: Bool) -> CLIExitCode {
@@ -227,7 +245,11 @@ private struct Runner {
         }
     }
 
-    private struct Unreachable: Error { var message: String }
+    private struct Unreachable: Error {
+        var message: String
+        /// The request was sent, or may have been, and no answer came in time.
+        var timedOut = false
+    }
 
     static let noDryRunInstance = "agentwake : aucune instance dry-run lancée (AgentWakeApp --dry-run).\n"
 
@@ -248,13 +270,17 @@ private struct Runner {
                 } catch ControlClientError.appUnreachable {
                     continue
                 } catch {
-                    return .failure(Unreachable(message: describe(error)))
+                    return .failure(unreachable(error))
                 }
             }
             return .failure(Unreachable(message: "agentwake : l'app a été lancée mais ne répond pas.\n"))
         } catch {
-            return .failure(Unreachable(message: describe(error)))
+            return .failure(unreachable(error))
         }
+    }
+
+    private func unreachable(_ error: any Error) -> Unreachable {
+        Unreachable(message: describe(error), timedOut: error as? ControlClientError == .timeout)
     }
 
     private func describe(_ error: any Error) -> String {

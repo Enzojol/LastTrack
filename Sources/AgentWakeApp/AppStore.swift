@@ -11,7 +11,8 @@ import Observation
 /// Every `Tunables.tickInterval` it scans and reads the power state off the main actor, steps the
 /// policy, executes the effects in order and publishes `popover`. Ticks never overlap: a tick
 /// requested while one runs (a switch moved, a control request) runs right after it, and the
-/// commands queued meanwhile are all handed to that next step.
+/// commands queued meanwhile are all handed to that next step. A switching control request is
+/// answered by the tick that applied its command, whichever that is.
 @MainActor
 @Observable
 final class AppStore {
@@ -55,6 +56,9 @@ final class AppStore {
     @ObservationIgnored private var tickRunning = false
     @ObservationIgnored private var tickRequested = false
     @ObservationIgnored private var tickWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Control requests waiting for the tick that applies their command: resumed by the tick that
+    /// read `pendingCommands` after appending them, once its effects have run.
+    @ObservationIgnored private var commandWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var privilegeCheckedAt: Date?
     /// True while the Automation consent dialog is open (its call has not returned).
     @ObservationIgnored private(set) var consentRequestInFlight = false
@@ -177,6 +181,7 @@ final class AppStore {
         watchActivity = nil
         server?.stop()
         server = nil
+        releaseCommandWaiters()
         countdown.hide()
         // Unconditional: it latches the controller so an acquire still in flight on a detached
         // task is refused or undone, and it is a no-op when nothing is owned. It blocks the main
@@ -224,6 +229,13 @@ final class AppStore {
         // A stop during a tick leaves waiters behind; release them so no request hangs.
         let leftovers = tickWaiters
         tickWaiters = []
+        leftovers.forEach { $0.resume() }
+        if stopped { releaseCommandWaiters() }
+    }
+
+    private func releaseCommandWaiters() {
+        let leftovers = commandWaiters
+        commandWaiters = []
         leftovers.forEach { $0.resume() }
     }
 
@@ -276,6 +288,10 @@ final class AppStore {
 
         let commands = pendingCommands
         pendingCommands = []
+        // The requests whose commands this step applies are answered once it is done.
+        let answered = commandWaiters
+        commandWaiters = []
+        defer { answered.forEach { $0.resume() } }
         let input = PolicyInput(
             now: now, work: snapshot.summary, power: readings, settings: settings, privilege: privilege,
             commands: commands, ownsSleepDisabled: gathered.ownsSleepDisabled)
@@ -648,10 +664,21 @@ final class AppStore {
                 return .failure(.badRequest, "Requête inconnue.")
             }
             cancelPendingShutdown(reason: "control request")
-            pendingCommands.append(command)
-            var consent: AutomationConsent?
-            if case .armShutdown = command { consent = await askAutomationConsentIfNeeded() }
-            await tickNow()
+            // The consent check only probes (its dialog runs detached and is never awaited), and
+            // runs alongside the tick rather than before it.
+            let consentCheck: Task<AutomationConsent, Never>? = if case .armShutdown = command {
+                Task { await askAutomationConsentIfNeeded() }
+            } else {
+                nil
+            }
+            await withCheckedContinuation { continuation in
+                guard !stopped else { return continuation.resume() }
+                pendingCommands.append(command)
+                commandWaiters.append(continuation)
+                kick()
+            }
+            let consent = await consentCheck?.value
+            guard !stopped else { return .failure(.refused, "AgentWake est en train de quitter.") }
             var response = ControlResponse.success(statusReport())
             response.automationConsent = consent
             response.warning = consent?.warning

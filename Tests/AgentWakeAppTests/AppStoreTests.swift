@@ -44,6 +44,43 @@ private final class CountdownRecorder: CountdownPresenting {
     }
 }
 
+/// Counts scans and holds each of the first `held` scans until it is released, to land a request
+/// mid-tick and to tell which tick answered it.
+private final class ScanGate: Sendable {
+    private let scans = Mutex(0)
+    private let entered: [DispatchSemaphore]
+    private let gates: [DispatchSemaphore]
+    var count: Int { scans.withLock { $0 } }
+
+    init(held: Int = 1) {
+        entered = (0..<held).map { _ in DispatchSemaphore(value: 0) }
+        gates = (0..<held).map { _ in DispatchSemaphore(value: 0) }
+    }
+
+    func pass() {
+        let index = scans.withLock { count in
+            count += 1
+            return count - 1
+        }
+        guard index < gates.count else { return }
+        entered[index].signal()
+        gates[index].wait()
+    }
+
+    /// Returns once scan number `scan` (from 1) is being held.
+    func waitUntilEntered(_ scan: Int = 1) async {
+        let semaphore = entered[scan - 1]
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                semaphore.wait()
+                continuation.resume()
+            }
+        }
+    }
+
+    func release(_ scan: Int = 1) { gates[scan - 1].signal() }
+}
+
 @MainActor
 private struct Harness {
     let home: URL
@@ -61,6 +98,7 @@ private struct Harness {
         privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil, dryRun: Bool = true,
         supportDirectory: URL? = nil, shutdown: (any ShutdownExecuting)? = nil,
         consent: any AutomationConsentRequesting = NoAutomationConsent(),
+        scanGate: ScanGate? = nil,
         prepare: (AgentWakePaths, UserDefaults) throws -> Void = { _, _ in },
         controller: ((AgentWakePaths, ManualWallClock) -> any PowerControlling)? = nil
     ) throws {
@@ -79,7 +117,7 @@ private struct Harness {
         try prepare(paths, try #require(UserDefaults(suiteName: suite)))
         let dependencies = AppDependencies(
             paths: paths,
-            scan: { snapshots.get() }, power: controller?(paths, clock) ?? power,
+            scan: { scanGate?.pass(); return snapshots.get() }, power: controller?(paths, clock) ?? power,
             shutdown: shutdown ?? DryRunShutdownExecutor(power: power, log: log), helpers: helpers, consent: consent,
             log: log, clock: clock,
             dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false)
@@ -507,6 +545,56 @@ private func shortSupportFolder() throws -> URL {
     await first.store.tickNow()
     #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailable)
     #expect(second.store.start() == .anotherInstanceRunning)
+}
+
+@MainActor
+@Test func aCommandArrivingMidTickIsAnsweredByThatTick() async throws {
+    // The second scan is held too: a reply that waited for a second tick would never come.
+    let gate = ScanGate(held: 2)
+    let h = try Harness(scanGate: gate)
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+
+    h.store.kick()
+    await gate.waitUntilEntered(1)
+    let reply = Task { await h.store.respond(to: .armShutdown(grace: 30)) }
+    for _ in 0..<200 where h.store.pendingCommands.isEmpty {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(h.store.pendingCommands.count == 1)
+    gate.release(1)
+
+    let answered = Mutex<ControlResponse?>(nil)
+    let waiter = Task { @MainActor in
+        let response = await reply.value
+        answered.withLock { $0 = response }
+    }
+    for _ in 0..<300 where answered.withLock({ $0 == nil }) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let response = answered.withLock { $0 }
+    #expect(response?.status?.shutdown?.state == "armed", "answered after the tick that applied it, not after a second one")
+    gate.release(2)
+    await waiter.value
+}
+
+@MainActor
+@Test func aCommandWaitingWhenTheAppStopsIsReleased() async throws {
+    let gate = ScanGate()
+    let h = try Harness(scanGate: gate)
+    defer { h.cleanUp() }
+    #expect(h.store.start() == .started)
+
+    await gate.waitUntilEntered()
+    let reply = Task { await h.store.respond(to: .disarmShutdown) }
+    for _ in 0..<200 where h.store.pendingCommands.isEmpty {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    h.store.stop()
+    gate.release()
+
+    let response = await reply.value
+    #expect(response.error?.code == .refused)
 }
 
 @MainActor

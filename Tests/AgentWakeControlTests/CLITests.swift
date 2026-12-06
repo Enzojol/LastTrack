@@ -309,8 +309,37 @@ import Testing
 
         let code = await offThePool { [env] in CLI.run(arguments: ["awake", "on"], environment: env) }
 
-        #expect(code == 1)
-        #expect(capture.err.contains("délai dépassé"))
+        // The request may have been applied, and the status asked afterwards hangs too.
+        #expect(code == CLIExitCode.maybeApplied.rawValue)
+        #expect(capture.err.contains("délai dépassé, état inconnu, la requête a peut-être été appliquée"))
+        #expect(capture.out.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func anArmThatTimesOutPrintsTheStateReadAfterwards(json: Bool) async throws {
+        let socket = TempSocket()
+        let armed = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
+        let server = try startServer(on: socket) { request in
+            if case .armShutdown = request { try? await Task.sleep(for: .seconds(2)) }
+            return .success(sampleReport(policy: armed))
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        var env = makeEnvironment(socket: socket.path, capture: capture)
+        env.requestTimeout = 0.3
+
+        let arguments = ["shutdown", "arm"] + (json ? ["--json"] : [])
+        let code = await offThePool { [env] in CLI.run(arguments: arguments, environment: env) }
+
+        #expect(code == CLIExitCode.maybeApplied.rawValue)
+        #expect(code != CLIExitCode.appUnreachable.rawValue)
+        #expect(capture.err.contains("délai dépassé, la requête a peut-être été appliquée"))
+        if json {
+            let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+            #expect((object["shutdown"] as? [String: Any])?["state"] as? String == "armed")
+        } else {
+            #expect(capture.out.hasPrefix(Wording.shutdownSwitchTitle + " : armé"))
+        }
     }
 
     // MARK: Wait

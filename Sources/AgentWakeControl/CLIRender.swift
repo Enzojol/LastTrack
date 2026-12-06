@@ -49,6 +49,8 @@ enum CLIRender {
           1  app injoignable (interrupteurs, doctor), ou délai dépassé pour wait
           2  usage incorrect
           3  refusé (par exemple autorisation manquante)
+          4  interrupteur : délai dépassé, la requête a peut-être été appliquée (l'état lu
+             ensuite est affiché, ou « état inconnu »)
 
         """
 

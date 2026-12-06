@@ -22,6 +22,9 @@ public enum CLIExitCode: Int32, Sendable {
     case appUnreachable = 1
     case usage = 2
     case refused = 3
+    /// A switching request timed out after it was sent: it may have been applied. The CLI prints
+    /// the switch state read afterwards, or says it is unknown.
+    case maybeApplied = 4
 }
 
 /// Values the policy, scanner and UI agree on. Not user settings.
