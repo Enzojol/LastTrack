@@ -32,7 +32,7 @@ To build without installing: `scripts/build-app.sh` produces `build/AgentWake.ap
 
 ## The one administrator prompt
 
-Lid-closed mode and the last-resort shutdown need root. AgentWake asks once. Turn "Rester éveillé capot fermé" on, and the line under it reads "autorisation requise". Tap it, and macOS shows one standard administrator dialog. When you accept, the app installs this single file, `/etc/sudoers.d/agentwake`, mode `0440`, owner `root:wheel`, after checking it with `visudo -cf`:
+Lid-closed mode and the last-resort shutdown need root. AgentWake asks once. Turn "Rester éveillé capot fermé" on, and the line under it reads "autorisation requise". Tap it, and macOS shows one standard administrator dialog. When you accept, the app installs the rule file `/etc/sudoers.d/agentwake`, mode `0440`, owner `root:wheel`, after checking it with `visudo -cf`:
 
 ```
 <your user> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now
