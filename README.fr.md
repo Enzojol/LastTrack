@@ -5,14 +5,8 @@
 **Une app de barre de menus pour macOS qui montre quels agents Claude Code travaillent en ce moment, garde le Mac éveillé pendant qu'ils travaillent, et peut l'éteindre quand le dernier a fini.**
 
 <p align="center">
-  <img src="docs/images/banner.png" alt="AgentWake : le menu de la barre de menus avec la liste des agents Claude Code au travail et les deux interrupteurs" width="720">
+  <img src="docs/images/popover.png" alt="Le menu : une liste de sessions au travail avec leurs sous-agents et leurs durées, et deux interrupteurs" width="360">
 </p>
-
-## Captures d'écran
-
-| Le menu | Le compte à rebours d'extinction | La ligne de commande |
-|---|---|---|
-| <img src="docs/images/popover.png" alt="Le menu : une liste de sessions au travail avec leurs sous-agents et leurs durées, et deux interrupteurs" width="260"> | <img src="docs/images/countdown.png" alt="Le panneau de compte à rebours au milieu de l'écran, avec un grand bouton d'annulation" width="260"> | <img src="docs/images/cli.png" alt="Résultat de la commande agentwake status dans un terminal" width="260"> |
 
 ## Ce que ça fait
 

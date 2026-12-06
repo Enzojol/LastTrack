@@ -1,6 +1,6 @@
 # Images
 
-The README refers to these files. `popover.png` is rendered from sample data with `make preview` (English); the others are not committed yet and are added with the release.
+`popover.png` is rendered from sample data with `make preview` (English) and is the only image the README shows today. The other files below are planned: when one is committed, add it to both READMEs (`README.md` and `README.fr.md`) in the same commit, never before, so the READMEs never point to a missing file.
 
 | File | What it shows |
 |---|---|

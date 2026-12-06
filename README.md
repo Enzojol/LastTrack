@@ -5,14 +5,8 @@
 **A macOS menu-bar app that shows which Claude Code agents are working right now, keeps the Mac awake while they do, and can shut it down once the last one is done.**
 
 <p align="center">
-  <img src="docs/images/banner.png" alt="AgentWake: the menu-bar popover listing working Claude Code agents, with the two switches underneath" width="720">
+  <img src="docs/images/popover.png" alt="The popover: a list of working sessions with their subagents and elapsed times, and two switches" width="360">
 </p>
-
-## Screenshots
-
-| The popover | The shutdown countdown | The command line |
-|---|---|---|
-| <img src="docs/images/popover.png" alt="The popover: a list of working sessions with their subagents and elapsed times, and two switches" width="260"> | <img src="docs/images/countdown.png" alt="The countdown panel in the middle of the screen with a large cancel button" width="260"> | <img src="docs/images/cli.png" alt="Output of the agentwake status command in a terminal" width="260"> |
 
 ## What it does
 
