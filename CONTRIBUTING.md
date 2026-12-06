@@ -92,7 +92,7 @@ Mention in the pull request who reviewed the translation, if it was not you.
 
 ## Releasing
 
-`make release-zip` builds the app and writes `dist/AgentWake-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `AgentWakeVersion.current` runs `.github/workflows/release.yml`, which tests, packs, attests the zip and opens a draft release; a maintainer publishes it by hand. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
+`make release-zip` builds the app and writes `dist/AgentWake-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `AgentWakeVersion.current` runs `.github/workflows/release.yml`, which tests and packs in a job with read-only permissions, then, in a separate job that holds the write permissions, attests the zip and opens a draft release; a maintainer publishes it by hand. The draft stays private until then, but the provenance attestation does not wait: in a public repository it is recorded in the public Sigstore transparency log (zip digest, repository, tag, workflow) as soon as the tag is pushed, so push a tag only for a build you mean to release. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
 
 ## Commit style
 

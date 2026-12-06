@@ -1,8 +1,17 @@
 name: Release
 
 # Runs when a version tag is pushed. It builds and tests the tagged commit, packs the app, writes
-# the checksums, attests the zip, and creates a DRAFT release with the files: nothing is public
-# until a person looks at the draft and publishes it. The tag must match the version in the source.
+# the checksums, attests the zip, and creates a DRAFT release with the files. The draft and its
+# files stay private until a person looks at the draft and publishes it. The attestation does not:
+# in a public repository it is signed through the public Sigstore instance as soon as this
+# workflow runs, so the zip's digest, the repository, the tag and the workflow identity go to the
+# public Rekor transparency log and to the repository's attestations at tag push, before anyone
+# reviews the draft. Push a tag only for a build you mean to release. The tag must match the
+# version in the source.
+#
+# Two jobs: `build` tests and packs with read-only permissions and hands the files over as a
+# workflow artifact; `release` holds the write and OIDC permissions, runs no project code, and
+# only attests the zip and creates the draft.
 #
 # Without secrets the app is ad hoc signed. To ship a notarized build later, add the repository
 # secrets listed in the "Signing" step below; the same workflow then signs and notarizes.
@@ -18,14 +27,12 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build:
     # Same runner and Xcode note as ci.yml: macOS 26 SDK from the default Xcode of `macos-26`.
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
-      contents: write       # create the draft release and upload the files
-      id-token: write       # sign the build provenance attestation
-      attestations: write   # store the attestation
+      contents: read
     env:
       # Set to "true" when the Developer ID secrets exist; empty otherwise.
       HAVE_SIGNING_SECRETS: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.NOTARY_APPLE_ID != '' && secrets.NOTARY_TEAM_ID != '' && secrets.NOTARY_PASSWORD != '' }}
@@ -88,6 +95,39 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
 
+      - name: Remove the temporary keychain
+        if: always() && env.KEYCHAIN_TO_DELETE != ''
+        run: security delete-keychain "$KEYCHAIN_TO_DELETE" || true
+
+      - name: Hand the files to the release job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write       # create the draft release and upload the files
+      id-token: write       # sign the build provenance attestation (public Sigstore, see the top)
+      attestations: write   # store the attestation
+    steps:
+      - name: Fetch the files built and tested by the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+
+      - name: Check the checksums
+        working-directory: dist
+        run: sha256sum --check SHA256SUMS
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -102,7 +142,3 @@ jobs:
           files: |
             dist/*.zip
             dist/SHA256SUMS
-
-      - name: Remove the temporary keychain
-        if: always() && env.KEYCHAIN_TO_DELETE != ''
-        run: security delete-keychain "$KEYCHAIN_TO_DELETE" || true
