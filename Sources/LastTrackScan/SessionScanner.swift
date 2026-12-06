@@ -37,6 +37,14 @@ import Foundation
 ///   by more than `Tunables.shellActivityCPU` within `Tunables.shellActivityWindow` for `staleAfter`,
 ///   while the session is not busy. Idle shells keep the session listed and hold off the shutdown,
 ///   but do not keep the Mac awake (an idle `npm run dev` would otherwise hold it for ever).
+/// - `stalled` (busy backstop): the session says busy, but for `busyBackstopAfter` its process
+///   tree (the session process, its shells and helpers, by the same CPU rule as the shells) has
+///   not been active and its transcript has not changed size. Counted from when this scanner first
+///   saw the busy stretch, so a fresh launch never calls an old session stalled at once. A CPU that
+///   cannot be read never makes a session stalled. A stalled session is uncertain: it keeps nothing
+///   awake and holds the end action off (`AgentSession.isUncertain`).
+/// - `profile`: the scanned folder's last path component (".claude"); `Snapshot.claudeRoots`
+///   names the folder.
 ///
 /// Thread safe: scans are serialized on an internal lock that also guards the caches.
 public final class SessionScanner: Sendable {
@@ -44,6 +52,7 @@ public final class SessionScanner: Sendable {
     public let processes: any ProcessInspecting
     public let clock: any WallClock
     public let staleAfter: TimeInterval
+    public let busyBackstopAfter: TimeInterval
 
     private let state = Locked(ScanState())
 
@@ -51,12 +60,14 @@ public final class SessionScanner: Sendable {
         paths: LastTrackPaths,
         processes: any ProcessInspecting,
         clock: any WallClock = SystemWallClock(),
-        staleAfter: TimeInterval = Tunables.staleSubagentAge
+        staleAfter: TimeInterval = Tunables.staleSubagentAge,
+        busyBackstopAfter: TimeInterval = Tunables.busyBackstopAge
     ) {
         self.paths = paths
         self.processes = processes
         self.clock = clock
         self.staleAfter = staleAfter
+        self.busyBackstopAfter = busyBackstopAfter
     }
 
     public func scan() -> Snapshot {
@@ -74,6 +85,8 @@ public final class SessionScanner: Sendable {
     // MARK: Sessions
 
     private var claudeDirectoryPath: String { Self.directoryPath(paths.claudeDirectory) }
+    /// What a row shows when sessions from several Claude folders are present.
+    var profile: String { Self.profileName(claudeDirectoryPath) }
     private var sessionsPath: String { Self.directoryPath(paths.claudeSessions) }
     private var projectsPath: String { Self.directoryPath(paths.claudeProjects) }
 
@@ -81,7 +94,9 @@ public final class SessionScanner: Sendable {
         let live = liveSessionFiles()
         let files = live.files
         guard !files.isEmpty else {
-            return Snapshot(takenAt: now, sessions: [], unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed)
+            return Snapshot(
+                takenAt: now, sessions: [], unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed,
+                claudeRoots: [claudeDirectoryPath])
         }
 
         // argv only under the live sessions: the shells counted below are all there.
@@ -120,6 +135,11 @@ public final class SessionScanner: Sendable {
                     shell, commandLine: commandLines[shell] ?? "", children: processChildren, now: now, state: &state)
             }.count
 
+            let stalled = file.status == .busy && isStalled(
+                sessionID: file.sessionID, pids: members.map(\.file.pid).sorted(), statusSince: file.statusUpdatedAt,
+                transcriptSize: transcript.flatMap { FileProbe.info($0)?.size }, children: processChildren,
+                now: now, state: &state)
+
             var since = file.statusUpdatedAt ?? file.updatedAt ?? file.startedAt ?? fileStat.modified
             if file.status == .idle || file.status == .unknown, let earliest = children.first?.since {
                 // Idle but working through children: the stretch of work began with the oldest one.
@@ -138,12 +158,17 @@ public final class SessionScanner: Sendable {
                 backgroundShellCount: shellPIDs.count,
                 children: children,
                 suspended: processes.isStopped(pid: file.pid),
-                idleShellCount: file.status == .busy ? 0 : shellPIDs.count - activeShells
+                idleShellCount: file.status == .busy ? 0 : shellPIDs.count - activeShells,
+                kind: .claudeCode,
+                source: .sessionFile,
+                profile: profile,
+                stalled: stalled
             ))
         }
         return Snapshot(
             takenAt: now, sessions: sessions.sorted { ($0.since, $0.pid) < ($1.since, $1.pid) },
-            unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed || blindToShells)
+            unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed || blindToShells,
+            claudeRoots: [claudeDirectoryPath])
     }
 
     /// Every live session file, several per sessionId possibly; the live Claude processes whose
@@ -209,27 +234,44 @@ public final class SessionScanner: Sendable {
         let key = "shell:\(shell)"
         state.seen.insert(key)
         guard let cpu = ShellCounter.subtreeCPU(of: shell, children: children, cpu: processes.cpuTime(pid:)) else {
-            state.shellActivity[key] = ShellActivity(commandLine: commandLine, baselineAt: now, baselineCPU: 0, lastActiveAt: now)
+            state.shellActivity[key] = ShellActivity(commandLine: commandLine, activity: CPUActivity(cpu: 0, at: now))
             return true
         }
         var activity = state.shellActivity[key]
         if activity?.commandLine != commandLine { activity = nil }  // a reused pid is another shell
-        var record = activity ?? ShellActivity(commandLine: commandLine, baselineAt: now, baselineCPU: cpu, lastActiveAt: now)
-        if now < record.baselineAt || cpu < record.baselineCPU {
-            // The clock went back, or a descendant exited and took its CPU time with it.
-            record.baselineAt = now
-            record.baselineCPU = cpu
-            record.lastActiveAt = min(record.lastActiveAt, now)
-        } else if cpu - record.baselineCPU > Tunables.shellActivityCPU {
-            record.lastActiveAt = now
-            record.baselineAt = now
-            record.baselineCPU = cpu
-        } else if now.timeIntervalSince(record.baselineAt) >= Tunables.shellActivityWindow {
-            record.baselineAt = now
-            record.baselineCPU = cpu
-        }
+        var record = activity ?? ShellActivity(commandLine: commandLine, activity: CPUActivity(cpu: cpu, at: now))
+        record.activity.observe(cpu: cpu, at: now)
         state.shellActivity[key] = record
-        return now.timeIntervalSince(record.lastActiveAt) < staleAfter
+        return record.activity.isActive(at: now, within: staleAfter)
+    }
+
+    // MARK: Busy backstop
+
+    /// Records the busy stretch's activity and answers whether it has gone quiet for
+    /// `busyBackstopAfter` (see the type's documentation).
+    private func isStalled(
+        sessionID: String, pids: [Int32], statusSince: Date?, transcriptSize: Int64?, children: [Int32: [Int32]],
+        now: Date, state: inout ScanState
+    ) -> Bool {
+        let key = "busy:\(sessionID)"
+        let readings = pids.compactMap { ShellCounter.subtreeCPU(of: $0, children: children, cpu: processes.cpuTime(pid:)) }
+        guard !readings.isEmpty else { return false }
+        state.seen.insert(key)
+        let cpu = readings.reduce(0, +)
+        var record: BusyWatch
+        if let previous = state.busyWatch[key], previous.pids == pids, previous.statusSince == statusSince {
+            record = previous
+            record.activity.observe(cpu: cpu, at: now)
+            if record.transcriptSize != transcriptSize {
+                record.transcriptSize = transcriptSize
+                record.activity.lastActiveAt = max(record.activity.lastActiveAt, now)
+            }
+        } else {
+            // A new busy stretch, or other processes: start counting now.
+            record = BusyWatch(pids: pids, statusSince: statusSince, transcriptSize: transcriptSize, activity: CPUActivity(cpu: cpu, at: now))
+        }
+        state.busyWatch[key] = record
+        return !record.activity.isActive(at: now, within: busyBackstopAfter)
     }
 
     // MARK: Transcript and title
@@ -457,6 +499,12 @@ public final class SessionScanner: Sendable {
         components.reduce(base) { $0.hasSuffix("/") ? $0 + $1 : $0 + "/" + $1 }
     }
 
+    /// The last path component of a Claude folder (".claude", ".claude-work").
+    static func profileName(_ directory: String) -> String {
+        let last = (directory as NSString).lastPathComponent
+        return last.isEmpty ? directory : last
+    }
+
     static func fallbackName(cwd: String, sessionID: String) -> String {
         let last = (cwd as NSString).lastPathComponent
         if !last.isEmpty, last != "/" { return last }
@@ -620,15 +668,22 @@ struct JournalCacheEntry: Equatable, Sendable {
 struct ShellActivity: Equatable, Sendable {
     /// Guards against a reused pid.
     var commandLine: String
-    /// Start of the current measuring window and the subtree CPU then.
-    var baselineAt: Date
-    var baselineCPU: TimeInterval
-    /// Last time the subtree grew by more than `Tunables.shellActivityCPU` within one window.
-    var lastActiveAt: Date
+    var activity: CPUActivity
+}
+
+/// Busy backstop record of one session, keyed `busy:<sessionId>`.
+struct BusyWatch: Equatable, Sendable {
+    /// The processes measured; another set is another stretch.
+    var pids: [Int32]
+    /// `statusUpdatedAt` of the busy stretch being watched.
+    var statusSince: Date?
+    var transcriptSize: Int64?
+    var activity: CPUActivity
 }
 
 struct ScanState: Sendable {
     var shellActivity: [String: ShellActivity] = [:]
+    var busyWatch: [String: BusyWatch] = [:]
     var titles: [String: TitleCacheEntry] = [:]
     var metas: [String: MetaCacheEntry] = [:]
     var journals: [String: JournalCacheEntry] = [:]
@@ -650,5 +705,6 @@ struct ScanState: Sendable {
         firstTimestamps = firstTimestamps.filter { seen.contains($0.key) }
         transcriptPaths = transcriptPaths.filter { seen.contains("session:\($0.key)") }
         shellActivity = shellActivity.filter { seen.contains($0.key) }
+        busyWatch = busyWatch.filter { seen.contains($0.key) }
     }
 }
