@@ -1,0 +1,1 @@
+{"pid": 303, "sessionId": "cccc3333-0000-4000-8000-000000000303", "cwd": "/Users/test/Code/gamma", "startedAt": 1796522400000, "procStart": "Sun Dec  6 01:00:00 2026", "version": "2.1.337", "kind": "interactive", "entrypoint": "cli", "pidDomain": "darwin", "status": "waiting", "updatedAt": 1796525820000, "statusUpdatedAt": 1796525820000, "waitingFor": "input needed"}

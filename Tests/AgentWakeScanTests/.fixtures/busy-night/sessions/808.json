@@ -1,0 +1,1 @@
+{"pid": 808, "sessionId": "88888888-0000-4000-8000-000000000808", "cwd": "/Users/test/Code/delta", "startedAt": 1796524200000, "procStart": "Sun Dec  6 01:00:00 2026", "version": "2.1.337", "kind": "interactive", "entrypoint": "cli", "pidDomain": "darwin", "status": "idle", "updatedAt": 1796524800000, "statusUpdatedAt": 1796524800000, "name": "delta-2"}

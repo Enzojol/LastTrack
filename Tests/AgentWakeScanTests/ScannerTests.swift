@@ -1,5 +1,5 @@
 import AgentWakeCore
-import AgentWakeScan
+@testable import AgentWakeScan
 import Foundation
 import Testing
 
@@ -14,4 +14,268 @@ import Testing
 
     #expect(snapshot.sessions.isEmpty)
     #expect(snapshot.takenAt == now)
+}
+
+@Test func missingClaudeFolderGivesEmptySnapshot() {
+    let home = FileManager.default.temporaryDirectory.appending(path: "agentwake-missing-\(UUID().uuidString)")
+    let scanner = SessionScanner(
+        paths: AgentWakePaths(home: home), processes: FakeProcessInspector(alive: [1]), clock: ManualWallClock(FixtureHome.now))
+
+    #expect(scanner.scan().sessions.isEmpty)
+}
+
+/// The busy-night fixture, scanned once. See `.fixtures/busy-night` and `FixtureHome.busyNightAges`.
+@Suite struct BusyNightFixture {
+    let snapshot: Snapshot
+
+    init() throws {
+        let home = try FixtureHome.busyNight()
+        defer { home.remove() }
+        let scanner = SessionScanner(
+            paths: home.paths, processes: FixtureProcesses.busyNight, clock: ManualWallClock(FixtureHome.now))
+        snapshot = scanner.scan()
+    }
+
+    @Test func keepsOnlyLiveClaudeSessions() {
+        // 404: dead pid (crash leftover). 505: pid alive but not Claude (reused). 606: malformed.
+        // 707: no sessionId. 999.json: a FIFO, never opened.
+        #expect(snapshot.sessions.map(\.pid).sorted() == [101, 202, 303, 808, 909])
+        #expect(snapshot.takenAt == FixtureHome.now)
+    }
+
+    @Test func busySessionFieldsComeFromTheSessionFile() throws {
+        let alpha = try #require(snapshot.session(pid: 101))
+        #expect(alpha.id == "aaaa1111-0000-4000-8000-000000000101")
+        #expect(alpha.status == .busy)
+        #expect(alpha.since == FixtureHome.now.addingTimeInterval(-900))
+        #expect(alpha.cwd == "/Users/test/Code/alpha")
+        #expect(alpha.entrypoint == "cli")
+        #expect(alpha.waitingFor == nil)
+    }
+
+    @Test func nameIsTheLatestAiTitleWithWhitespaceCollapsed() throws {
+        #expect(try #require(snapshot.session(pid: 101)).name == "Refonte du scanner")
+        #expect(try #require(snapshot.session(pid: 808)).name == "Tâche de fond")
+    }
+
+    @Test func nameFallsBackToNameFieldThenCwd() throws {
+        // 202's transcript has no ai-title and lives in another project folder than its cwd.
+        #expect(try #require(snapshot.session(pid: 202)).name == "beta-3")
+        #expect(try #require(snapshot.session(pid: 303)).name == "gamma")
+    }
+
+    @Test func runningAgentToolSubagents() throws {
+        let alpha = try #require(snapshot.session(pid: 101))
+        let agents = alpha.children.filter { $0.kind == .agent }
+        // 01: no finished key. 03: finished false. 04: silent 45 min but the parent is busy.
+        // Not 02 (finished), 05 (malformed meta), 06 (written before the session process started).
+        #expect(agents.map(\.id) == ["a0000000000000004", "a0000000000000001", "a0000000000000003"])
+        #expect(agents.map(\.name) == ["long build", "probe child", "Fetch docs"])
+        #expect(agents.map(\.since) == [
+            .iso("2026-12-06T02:10:00Z"), .iso("2026-12-06T02:50:00Z"), .iso("2026-12-06T02:55:00Z"),
+        ])
+        #expect(agents.allSatisfy { $0.phase == nil })
+    }
+
+    @Test func runningWorkflowAgents() throws {
+        let alpha = try #require(snapshot.session(pid: 101))
+        let workflow = alpha.children.filter { $0.kind == .workflow }
+        // wf_run1: 01 has a result, 03 has a result matched by key only; 02 is silent 40 min under a
+        // busy parent; 04 has no transcript yet; 05 has no label in the journal.
+        // wf_done has a summary: its started-without-result agent was cancelled. wf_old predates the process.
+        #expect(workflow.map(\.id) == ["a1000000000000002", "a1000000000000005", "a1000000000000004"])
+        #expect(workflow.map(\.name) == ["build:policy", "build:control", "build:power"])
+        #expect(workflow.allSatisfy { $0.phase == "Build" })
+        #expect(workflow.map(\.since) == [
+            .iso("2026-12-06T02:31:00Z"), .iso("2026-12-06T02:33:00Z"),
+            // No transcript: creation time of the meta file.
+            FixtureHome.now.addingTimeInterval(-20),
+        ])
+    }
+
+    @Test func childrenAreSortedByStart() throws {
+        let alpha = try #require(snapshot.session(pid: 101))
+        #expect(alpha.children.map(\.since) == alpha.children.map(\.since).sorted())
+        #expect(alpha.children.count == 6)
+    }
+
+    @Test func idleSessionWorksThroughFreshChildrenAndDropsStaleOnes() throws {
+        let beta = try #require(snapshot.session(pid: 202))
+        #expect(beta.status == .idle)
+        #expect(beta.isWorking)
+        // b0..02 and b1..02 have been silent 40 and 50 min under an idle parent.
+        #expect(beta.children.map(\.id) == ["b1000000000000001", "b0000000000000001"])
+        #expect(beta.children.map(\.name) == ["verify:fresh", "idle child"])
+        #expect(beta.children.map(\.phase) == ["Verify", nil])
+        // Idle: the stretch of work starts with the oldest running child.
+        #expect(beta.since == .iso("2026-12-06T02:40:00Z"))
+    }
+
+    @Test func waitingSession() throws {
+        let gamma = try #require(snapshot.session(pid: 303))
+        #expect(gamma.status == .waiting)
+        #expect(gamma.waitingFor == "input needed")
+        #expect(gamma.since == FixtureHome.now.addingTimeInterval(-180))
+        #expect(gamma.isWaiting)
+        #expect(snapshot.summary.waiting == [WaitingSession(sessionID: gamma.id, since: gamma.since)])
+    }
+
+    @Test func idleSessionWithBackgroundShellIsWorking() throws {
+        let delta = try #require(snapshot.session(pid: 808))
+        #expect(delta.status == .idle)
+        #expect(delta.children.isEmpty)
+        // 9001 counts once: 9003 is its pipeline fork; 9100, 9200 and 9300 never reach a session.
+        #expect(delta.backgroundShellCount == 1)
+        #expect(delta.isWorking)
+        #expect(delta.since == FixtureHome.now.addingTimeInterval(-1200))
+        #expect(try #require(snapshot.session(pid: 101)).backgroundShellCount == 1)
+    }
+
+    @Test func unknownStatusIsTolerated() throws {
+        let epsilon = try #require(snapshot.session(pid: 909))
+        #expect(epsilon.status == .unknown)
+        #expect(epsilon.name == "epsilon")
+        #expect(!epsilon.isWorking)
+    }
+
+    @Test func summaryCounts() {
+        #expect(Set(snapshot.workingSessions.map(\.pid)) == [101, 202, 808])
+        #expect(snapshot.summary.workingCount == 3)
+        #expect(snapshot.agentCount == 3 + 6 + 2)
+    }
+}
+
+@Test func deadSessionDisappearsAndItsChildrenWithIt() throws {
+    let home = try FixtureHome.busyNight()
+    defer { home.remove() }
+    let processes = SwitchableProcesses(FixtureProcesses.busyNight)
+    let scanner = SessionScanner(paths: home.paths, processes: processes, clock: ManualWallClock(FixtureHome.now))
+    #expect(scanner.scan().session(pid: 101) != nil)
+
+    var table = FixtureProcesses.busyNight
+    table.alive.remove(101)
+    processes.set(table)
+
+    let snapshot = scanner.scan()
+    #expect(snapshot.session(pid: 101) == nil)
+    #expect(!snapshot.sessions.flatMap(\.children).contains { $0.id.hasPrefix("a") })
+}
+
+@Test func completedRunSummaryEndsItsAgents() throws {
+    let home = try FixtureHome.busyNight()
+    defer { home.remove() }
+    let scanner = SessionScanner(
+        paths: home.paths, processes: FixtureProcesses.busyNight, clock: ManualWallClock(FixtureHome.now))
+    let alpha = "projects/-Users-test-Code-alpha/aaaa1111-0000-4000-8000-000000000101"
+    #expect(try #require(scanner.scan().session(pid: 101)).children.count == 6)
+
+    try home.write("\(alpha)/workflows/wf_run1.json", #"{"runId":"wf_run1","status":"completed"}"#)
+
+    let children = try #require(scanner.scan().session(pid: 101)).children
+    #expect(children.allSatisfy { $0.kind == .agent })
+    #expect(children.count == 3)
+}
+
+@Test func resultAppendedToJournalEndsThatAgent() throws {
+    let home = try FixtureHome.busyNight()
+    defer { home.remove() }
+    let scanner = SessionScanner(
+        paths: home.paths, processes: FixtureProcesses.busyNight, clock: ManualWallClock(FixtureHome.now))
+    let journal = "projects/-Users-test-Code-alpha/aaaa1111-0000-4000-8000-000000000101/subagents/workflows/wf_run1/journal.jsonl"
+    _ = scanner.scan()
+
+    try home.append(journal, #"{"type":"result","key":"v2:k2","agentId":"a1000000000000002","result":{"ok":true}}"# + "\n")
+
+    let ids = try #require(scanner.scan().session(pid: 101)).children.map(\.id)
+    #expect(!ids.contains("a1000000000000002"))
+    #expect(ids.contains("a1000000000000005"))
+}
+
+@Test func staleRuleFollowsTheClockAndTheParentStatus() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    let session = "11111111-0000-4000-8000-000000000001"
+    let sessionFile = { (status: String) in
+        #"{"pid":42,"sessionId":"\#(session)","cwd":"/w/p","status":"\#(status)","statusUpdatedAt":1796520000000,"startedAt":1796510000000}"#
+    }
+    try home.write("sessions/42.json", sessionFile("idle"))
+    let subagents = "projects/-w-p/\(session)/subagents"
+    try home.write("\(subagents)/agent-c0000000000000001.meta.json", #"{"description":"quiet"}"#)
+    try home.write("\(subagents)/agent-c0000000000000001.jsonl",
+                   #"{"type":"user","timestamp":"2026-12-06T02:00:00.000Z"}"# + "\n", age: 29 * 60)
+    let clock = ManualWallClock(FixtureHome.now)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [42]), clock: clock)
+
+    #expect(try #require(scanner.scan().session(pid: 42)).children.count == 1)
+
+    clock.advance(by: 2 * 60)
+    #expect(try #require(scanner.scan().session(pid: 42)).children.isEmpty)
+
+    try home.write("sessions/42.json", sessionFile("busy"))
+    #expect(try #require(scanner.scan().session(pid: 42)).children.count == 1)
+}
+
+@Test func customStaleAge() throws {
+    let home = try FixtureHome.busyNight()
+    defer { home.remove() }
+    let scanner = SessionScanner(
+        paths: home.paths, processes: FixtureProcesses.busyNight, clock: ManualWallClock(FixtureHome.now),
+        staleAfter: 2 * 60)
+    // Under the idle parent only the agent written 60 s ago survives a 2 min limit.
+    #expect(try #require(scanner.scan().session(pid: 202)).children.map(\.id) == ["b0000000000000001"])
+}
+
+@Test func sessionFileFieldsAreParsedDefensively() {
+    let full = Data(#"{"pid":7,"sessionId":"s","cwd":"/a/b","name":"n","status":"waiting","waitingFor":"dialog open","statusUpdatedAt":1796526000000,"startedAt":"1796500000000","entrypoint":"sdk-cli","extra":[1,{"x":null}]}"#.utf8)
+    let file = SessionFile.parse(full, fallbackPID: nil)
+    #expect(file?.pid == 7)
+    #expect(file?.status == .waiting)
+    #expect(file?.waitingFor == "dialog open")
+    #expect(file?.statusUpdatedAt == FixtureHome.now)
+    #expect(file?.startedAt == Date(timeIntervalSince1970: 1_796_500_000))
+    #expect(file?.entrypoint == "sdk-cli")
+
+    #expect(SessionFile.parse(Data(#"{"sessionId":"s"}"#.utf8), fallbackPID: 12)?.pid == 12)
+    #expect(SessionFile.parse(Data(#"{"sessionId":"s","pid":"x"}"#.utf8), fallbackPID: nil) == nil)
+    #expect(SessionFile.parse(Data(#"{"pid":7,"sessionId":""}"#.utf8), fallbackPID: nil) == nil)
+    #expect(SessionFile.parse(Data(#"[1,2]"#.utf8), fallbackPID: 1) == nil)
+    #expect(SessionFile.parse(Data(#"{"pid":true,"sessionId":"s"}"#.utf8), fallbackPID: nil) == nil)
+    #expect(SessionFile.parse(Data(#"{"pid":7,"sessionId":"s","status":42}"#.utf8), fallbackPID: nil)?.status == .unknown)
+}
+
+@Test func garbageAnywhereNeverCrashes() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    let session = "22222222-0000-4000-8000-000000000002"
+    try home.write("sessions/43.json", #"{"pid":43,"sessionId":"\#(session)","cwd":"/w/q","status":"busy"}"#)
+    let base = "projects/-w-q/\(session)"
+    try home.write("projects/-w-q/\(session).jsonl", "\u{0}\u{1}garbage\n{\"type\":\"ai-title\",\"aiTitle\":42}\n{")
+    try home.write("\(base)/subagents/agent-.meta.json", "{}")
+    try home.write("\(base)/subagents/agent-x1.meta.json", "[]")
+    try home.write("\(base)/subagents/agent-x2.meta.json", #"{"description":7,"finished":"maybe"}"#)
+    try home.write("\(base)/subagents/agent-x2.jsonl", "\n\n{\"timestamp\":\"yesterday\"}\n")
+    try home.write("\(base)/subagents/workflows/wf_x/journal.jsonl", "\u{FF}\u{FE}\n{\"type\":\"started\"}\n{\"type\":\"started\",\"agentId\":\"x3\"}\n")
+    try home.write("\(base)/subagents/workflows/not-a-run/journal.jsonl", #"{"type":"started","agentId":"x4"}"#)
+    try FileManager.default.createDirectory(at: home.url("\(base)/subagents/workflows/wf_empty"), withIntermediateDirectories: true)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [43]), clock: ManualWallClock(FixtureHome.now))
+
+    let session43 = try #require(scanner.scan().session(pid: 43))
+
+    #expect(session43.name == "q")
+    // x2: unreadable fields ignored, timestamps unusable, so the jsonl creation time is used.
+    // x3: started, no transcript, no meta: the journal's creation time.
+    #expect(session43.children.map(\.id).sorted() == ["x2", "x3"])
+    #expect(session43.children.first { $0.id == "x2" }?.name == "x2")
+    #expect(session43.children.first { $0.id == "x2" }?.since == FixtureHome.now.addingTimeInterval(-FixtureHome.defaultAge))
+}
+
+@Test func duplicateSessionIDKeepsTheNewestFile() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/50.json", #"{"pid":50,"sessionId":"dup","cwd":"/w/a","status":"idle","statusUpdatedAt":1796520000000}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"busy","statusUpdatedAt":1796525000000}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [50, 51]), clock: ManualWallClock(FixtureHome.now))
+
+    let sessions = scanner.scan().sessions
+    #expect(sessions.map(\.pid) == [51])
 }

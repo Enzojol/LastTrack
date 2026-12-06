@@ -1,0 +1,3 @@
+{"type": "launched"}
+{"type": "started", "key": "v2:i1", "agentId": "b1000000000000001", "phase": "Verify", "label": "verify:fresh"}
+{"type": "started", "key": "v2:i2", "agentId": "b1000000000000002", "phase": "Verify", "label": "verify:stale"}

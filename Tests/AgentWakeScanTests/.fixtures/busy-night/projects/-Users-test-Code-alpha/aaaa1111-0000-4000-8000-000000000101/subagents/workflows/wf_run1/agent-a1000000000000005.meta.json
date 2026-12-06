@@ -1,0 +1,1 @@
+{"agentType": "workflow-subagent", "isBuiltIn": true, "description": "build:control", "workflowPhase": "Build", "spawnDepth": 1, "requestShape": "foreground", "requestNonInteractive": true, "model": "synthetic", "inWorkflowRun": true}

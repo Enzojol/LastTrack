@@ -1,0 +1,1 @@
+{"pid": 505, "sessionId": "eeee5555-0000-4000-8000-000000000505", "cwd": "/Users/test/Code/reused", "startedAt": 1796522400000, "procStart": "Sun Dec  6 01:00:00 2026", "version": "2.1.337", "kind": "interactive", "entrypoint": "cli", "pidDomain": "darwin", "status": "busy", "updatedAt": 1796525400000, "statusUpdatedAt": 1796525400000, "name": "reused-1"}

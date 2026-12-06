@@ -1,0 +1,1 @@
+{"agentType": "web-fetch", "isBuiltIn": true, "description": "Fetch docs", "toolUseId": "toolu_synthetic", "spawnDepth": 1, "requestShape": "foreground", "requestNonInteractive": true, "model": "synthetic", "finished": false}

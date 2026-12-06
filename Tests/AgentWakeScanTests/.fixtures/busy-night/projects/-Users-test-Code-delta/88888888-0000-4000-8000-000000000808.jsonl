@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-12-06T02:30:00.000Z", "sessionId": "88888888-0000-4000-8000-000000000808", "isSidechain": false, "message": {"role": "user", "content": "synthetic prompt"}}
+{"type": "ai-title", "sessionId": "88888888-0000-4000-8000-000000000808", "aiTitle": "Tâche de fond"}
