@@ -362,6 +362,7 @@ public enum PreviewRenderer {
         case waiting
         case armedLid = "armed-lid"
         case warning
+        case manualHold = "manual-hold"
         case countdown = "countdown-panel"
         case sleepCountdown = "sleep-countdown-panel"
         case settings
@@ -381,7 +382,7 @@ public enum PreviewRenderer {
 
         public var window: Window {
             switch self {
-            case .busy, .empty, .waiting, .armedLid, .warning: .menuBarPanel
+            case .busy, .empty, .waiting, .armedLid, .warning, .manualHold: .menuBarPanel
             case .countdown, .sleepCountdown: .alert
             case .settings, .clockChooser: .titled
             }
@@ -406,6 +407,7 @@ public enum PreviewRenderer {
             case .waiting: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .waiting, now: stateTime), now: instant)
             case .armedLid: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .armedLid, now: stateTime), now: instant)
             case .warning: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .warning, now: stateTime), now: instant)
+            case .manualHold: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .manualHold, now: stateTime), now: instant)
             case .countdown:
                 AnyView(
                     CountdownPanelView(secondsLeft: 43, kind: .endAction(.shutdown), onCancel: {})
