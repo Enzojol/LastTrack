@@ -3,32 +3,277 @@ import Foundation
 
 /// The decision state machine. Pure: no clock, no I/O, no globals.
 ///
-/// Owner of AgentWakePolicy must make `step` implement SPEC.md "Decisions":
-/// - apply `input.commands` in order first. `setLidAwake` updates a copy of the settings,
-///   emits `.saveSettings`, and that copy is used for the rest of the step;
-///   `armShutdown(grace)` -> `.armed(grace: grace ?? settings.grace, workSeen: <work present now>,
-///   idleSince: nil)`; `disarmShutdown` and `cancelCountdown` -> `.disarmed` (+ `.countdownStopped`
-///   if a countdown was running). Arming while armed or counting keeps the current state.
-/// - work present = `WorkRule.isWorkPresent(input.work, now:, waitingPatience: settings.waitingPatience)`;
-///   record `lastWorkAt = now` when present.
-/// - lid-awake: `.off` when the switch is off; `.needsPermission` when on and
+/// One step runs four stages in a fixed order: commands, then work, then lid, then shutdown.
+///
+/// - Commands (`input.commands`, in order). `setLidAwake` updates a copy of the settings, emits
+///   `.saveSettings`, and that copy is used for the rest of the step. `armShutdown(grace)` ->
+///   `.armed(grace: grace ?? settings.grace, workSeen: <work present now>, idleSince: nil)`;
+///   `disarmShutdown` and `cancelCountdown` -> `.disarmed` (+ `.countdownStopped` if a countdown
+///   was running). Arming while armed or counting keeps the current state.
+/// - Work present = `WorkRule.isWorkPresent(input.work, now:, waitingPatience: settings.waitingPatience)`;
+///   `lastWorkAt = now` is recorded when present.
+/// - Lid-awake: `.off` when the switch is off; `.needsPermission` when on and
 ///   `input.privilege != .installed`; guards (battery: on battery and percent < batteryFloor;
 ///   thermal: `isHot`) move to `.releasedBattery(percent)` / `.releasedThermal` and leave only when
 ///   the guard clears with hysteresis (on AC or percent >= floor + `Tunables.batteryHysteresis`;
 ///   thermal `hasCooledDown`); otherwise `.holding` when scope is `always`, or work is present, or
-///   `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`.
-///   Hold <=> state is `.holding`. Emit `.setSleepDisabled(hold)` and `.holdIdleAssertion(hold)`
-///   only when hold differs from `sleepDisabledRequested` / `idleAssertionHeld`, then update those.
-/// - shutdown: armed and work present -> `workSeen = true`, `idleSince = nil`; armed, workSeen,
-///   no work -> `idleSince = idleSince ?? now`; when `now - idleSince >= grace` -> `.countdown(endsAt:
-///   now + Tunables.countdownDuration)` + `.countdownStarted`; countdown and work present -> back to
-///   `.armed(workSeen: true, idleSince: nil)` + `.countdownStopped`; countdown reaching `endsAt` ->
-///   `.setSleepDisabled(false)` if requested, then `.shutdown`, state `.disarmed`.
-/// - emit one `.log` line per state change (English, no transcript contents).
+///   `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`. Hold <=> state is `.holding`.
+///   `.setSleepDisabled(hold)` and `.holdIdleAssertion(hold)` are emitted only when hold differs
+///   from `sleepDisabledRequested` / `idleAssertionHeld`, which are then updated.
+/// - Shutdown: armed and work present -> `workSeen = true`, `idleSince = nil`; armed, workSeen,
+///   no work -> `idleSince = idleSince ?? now`; when `now - idleSince >= grace` ->
+///   `.countdown(endsAt: now + Tunables.countdownDuration)` + `.countdownStarted`; countdown and
+///   work present -> back to `.armed(workSeen: true, idleSince: nil)` + `.countdownStopped`;
+///   countdown reaching `endsAt` -> `.setSleepDisabled(false)` (and `.holdIdleAssertion(false)`) if
+///   held, then `.shutdown`, state `.disarmed`. No `.countdownStopped` is emitted at zero: the
+///   panel stays up until the Mac goes down.
+/// - Odd clocks. The state keeps no tick time, so a gap is recognised from the deadlines
+///   themselves: a deadline that was passed by more than `clockGapTolerance` means ticks were
+///   missed (the Mac slept), so the grace period or countdown restarts from `now` instead of
+///   firing. A deadline further away than it can be means the clock went back, and is re-anchored.
+///   A shutdown therefore only fires on a tick that is within tolerance of its deadline.
+/// - One `.log` line per state change (English, no transcript contents).
+///
+/// After a `.shutdown` effect the state is disarmed and nothing in `PolicyState` remembers the
+/// shutdown, so a later step with the switch on (scope `always`, or work present) would hold again
+/// while the shutdown tiers are still running. The app must therefore call
+/// `step(_:_:shutdownIssued: true)` from the moment it executes a real shutdown until it exits.
+///
 /// Same input, same output: the app's correctness rests on this being deterministic.
 public enum Policy {
-    public static func step(_ state: PolicyState, _ input: PolicyInput) -> PolicyStep {
-        // Stub: holds nothing, changes nothing.
-        PolicyStep(state: state, effects: [])
+    /// Longest plausible delay between two ticks (they are `Tunables.tickInterval` apart).
+    /// Erring small only costs a restarted grace period or countdown, never a missed one.
+    static let clockGapTolerance: TimeInterval = Tunables.tickInterval * 5
+
+    public static func step(_ previous: PolicyState, _ input: PolicyInput) -> PolicyStep {
+        step(previous, input, shutdownIssued: false)
+    }
+
+    /// `shutdownIssued`: the app has executed a real `.shutdown`. Nothing is held then, whatever the
+    /// switch says, because SleepDisabled would survive the reboot; everything else is unchanged.
+    public static func step(_ previous: PolicyState, _ input: PolicyInput, shutdownIssued: Bool) -> PolicyStep {
+        let now = input.now
+        var state = previous
+        var settings = input.settings.clamped()
+        var effects: [PolicyEffect] = []
+        let work = WorkRule.isWorkPresent(input.work, now: now, waitingPatience: settings.waitingPatience)
+
+        for command in input.commands {
+            apply(command, work: work, state: &state, settings: &settings, effects: &effects)
+        }
+
+        if let last = state.lastWorkAt, last > now { state.lastWorkAt = now }
+        if work { state.lastWorkAt = now }
+
+        // The shutdown outcome is computed first so the lid stage can release before a shutdown,
+        // but its effects are appended after the lid effects.
+        let shutdown = advanceShutdown(state.shutdown, work: work, now: now)
+        advanceLid(
+            &state, settings: settings, input: input, work: work,
+            forbidHold: shutdown.fires || shutdownIssued, effects: &effects)
+        state.shutdown = shutdown.state
+        effects += shutdown.effects
+
+        return PolicyStep(state: state, effects: effects)
+    }
+
+    // MARK: Commands
+
+    private static func apply(
+        _ command: UserCommand, work: Bool, state: inout PolicyState, settings: inout Settings,
+        effects: inout [PolicyEffect]
+    ) {
+        switch command {
+        case .setLidAwake(let on, let scope):
+            settings.lidAwake = on
+            if let scope { settings.lidAwakeScope = scope }
+            effects.append(.saveSettings(settings))
+            effects.append(.log("command: lid-awake \(on ? "on" : "off"), scope \(settings.lidAwakeScope.rawValue)"))
+
+        case .armShutdown(let requested):
+            guard !state.shutdown.isArmedOrCounting else {
+                effects.append(.log("command: arm ignored, already armed"))
+                return
+            }
+            var grace = requested ?? settings.grace
+            grace = grace.isFinite
+                ? min(max(grace, Settings.graceRange.lowerBound), Settings.graceRange.upperBound)
+                : settings.grace
+            state.shutdown = .armed(grace: grace, workSeen: work, idleSince: nil)
+            effects.append(
+                .log("shutdown: armed, grace \(Int(grace)) s, work \(work ? "present" : "absent")"))
+
+        case .disarmShutdown, .cancelCountdown:
+            switch state.shutdown {
+            case .disarmed:
+                return
+            case .armed:
+                state.shutdown = .disarmed
+                effects.append(.log("shutdown: disarmed by user"))
+            case .countdown:
+                state.shutdown = .disarmed
+                effects.append(.countdownStopped)
+                effects.append(.log("shutdown: countdown cancelled by user"))
+            }
+        }
+    }
+
+    // MARK: Lid
+
+    private static func advanceLid(
+        _ state: inout PolicyState, settings: Settings, input: PolicyInput, work: Bool,
+        forbidHold: Bool, effects: inout [PolicyEffect]
+    ) {
+        let previous = state.lidAwake
+        var next: LidAwakeState
+
+        if !settings.lidAwake {
+            next = .off
+        } else if input.privilege != .installed {
+            next = .needsPermission
+        } else if let released = guardRelease(previous: previous, settings: settings, power: input.power) {
+            next = released
+        } else if settings.lidAwakeScope == .always || work || withinTail(state.lastWorkAt, now: input.now) {
+            next = .holding
+        } else {
+            next = .ready
+        }
+
+        // Nothing may be held into a shutdown (SleepDisabled would survive the reboot).
+        if forbidHold && next == .holding { next = .ready }
+
+        let hold = next == .holding
+        if hold != state.sleepDisabledRequested {
+            effects.append(.setSleepDisabled(hold))
+            state.sleepDisabledRequested = hold
+        }
+        if hold != state.idleAssertionHeld {
+            effects.append(.holdIdleAssertion(hold))
+            state.idleAssertionHeld = hold
+        }
+
+        if next.code != previous.code {
+            effects.append(.log("lid-awake: \(previous.code) -> \(next.code)\(detail(of: next))"))
+        }
+        state.lidAwake = next
+    }
+
+    private static func withinTail(_ lastWorkAt: Date?, now: Date) -> Bool {
+        guard let lastWorkAt else { return false }
+        return now.timeIntervalSince(lastWorkAt) < Tunables.lidAwakeTail
+    }
+
+    private static func detail(of state: LidAwakeState) -> String {
+        if case .releasedBattery(let percent) = state { return " (battery \(percent) %)" }
+        return ""
+    }
+
+    /// The guard state to show, or nil when no guard is active. A guard that was already
+    /// releasing needs its hysteresis to clear; thermal hysteresis is the hot/cool split itself.
+    private static func guardRelease(
+        previous: LidAwakeState, settings: Settings, power: PowerReadings
+    ) -> LidAwakeState? {
+        var batteryRelease: LidAwakeState?
+        if case .releasedBattery(let shown) = previous {
+            if power.onBattery {
+                if let percent = power.batteryPercent {
+                    if percent < settings.batteryFloor + Tunables.batteryHysteresis {
+                        batteryRelease = .releasedBattery(percent: percent)
+                    }
+                } else {
+                    // Cannot prove the charge recovered: stay released.
+                    batteryRelease = .releasedBattery(percent: shown)
+                }
+            }
+        } else if power.onBattery, let percent = power.batteryPercent, percent < settings.batteryFloor {
+            batteryRelease = .releasedBattery(percent: percent)
+        }
+
+        let thermalRelease: LidAwakeState? = power.thermal.isHot ? .releasedThermal : nil
+
+        switch (batteryRelease, thermalRelease) {
+        case (let battery?, let thermal?):
+            // Keep the reason already shown so the label does not flap.
+            return previous == .releasedThermal ? thermal : battery
+        case (let battery?, nil): return battery
+        case (nil, let thermal?): return thermal
+        case (nil, nil): return nil
+        }
+    }
+
+    // MARK: Shutdown
+
+    private struct ShutdownOutcome {
+        var state: ShutdownState
+        var effects: [PolicyEffect] = []
+        var fires = false
+    }
+
+    private static func advanceShutdown(_ current: ShutdownState, work: Bool, now: Date) -> ShutdownOutcome {
+        switch current {
+        case .disarmed:
+            return ShutdownOutcome(state: current)
+
+        case .armed(let grace, let workSeen, let idleSince):
+            if work {
+                var outcome = ShutdownOutcome(state: .armed(grace: grace, workSeen: true, idleSince: nil))
+                if !workSeen || idleSince != nil {
+                    outcome.effects.append(.log("shutdown: work present, waiting for it to finish"))
+                }
+                return outcome
+            }
+            // Armed with no work yet seen: wait for work to start first.
+            guard workSeen else { return ShutdownOutcome(state: current) }
+
+            var outcome = ShutdownOutcome(state: current)
+            var idle = idleSince ?? now
+            if idle > now {
+                idle = now
+                outcome.effects.append(.log("shutdown: clock went back, grace period restarted"))
+            } else if now.timeIntervalSince(idle) >= grace + clockGapTolerance {
+                idle = now
+                outcome.effects.append(.log("shutdown: time gap detected, grace period restarted"))
+            } else if idleSince == nil {
+                outcome.effects.append(.log("shutdown: no work, grace period started"))
+            }
+
+            if now.timeIntervalSince(idle) >= grace {
+                let endsAt = now.addingTimeInterval(Tunables.countdownDuration)
+                outcome.state = .countdown(grace: grace, endsAt: endsAt)
+                outcome.effects.append(.countdownStarted(endsAt: endsAt))
+                outcome.effects.append(.log("shutdown: countdown started"))
+            } else {
+                outcome.state = .armed(grace: grace, workSeen: true, idleSince: idle)
+            }
+            return outcome
+
+        case .countdown(let grace, let endsAt):
+            if work {
+                return ShutdownOutcome(
+                    state: .armed(grace: grace, workSeen: true, idleSince: nil),
+                    effects: [.countdownStopped, .log("shutdown: countdown cancelled, work resumed")])
+            }
+            let remaining = endsAt.timeIntervalSince(now)
+            if remaining > Tunables.countdownDuration + clockGapTolerance {
+                return restartCountdown(grace: grace, now: now, why: "clock went back")
+            }
+            if remaining <= 0 {
+                if -remaining > clockGapTolerance {
+                    return restartCountdown(grace: grace, now: now, why: "time gap detected")
+                }
+                return ShutdownOutcome(
+                    state: .disarmed,
+                    effects: [.shutdown, .log("shutdown: countdown elapsed, shutting down")],
+                    fires: true)
+            }
+            return ShutdownOutcome(state: current)
+        }
+    }
+
+    private static func restartCountdown(grace: TimeInterval, now: Date, why: String) -> ShutdownOutcome {
+        let endsAt = now.addingTimeInterval(Tunables.countdownDuration)
+        return ShutdownOutcome(
+            state: .countdown(grace: grace, endsAt: endsAt),
+            effects: [.countdownStarted(endsAt: endsAt), .log("shutdown: \(why), countdown restarted")])
     }
 }
