@@ -68,7 +68,7 @@ The owner-application lookup for a click on a row walks up the parent processes 
 
 ## The policy
 
-`Policy.step` runs five stages in a fixed order: commands, work, lid-awake, idle-awake, shutdown. The same input always gives the same output.
+`Policy.step` runs its stages in a fixed order: commands, work, lid-awake, idle-awake, display, lock on lid close, end action, notifications. The same input always gives the same output.
 
 - **Commands** update a copy of the settings (and emit `saveSettings`), arm or disarm the shutdown, or cancel a countdown. Turning the lid switch off resets its scope to "while agents work", so "always" never outlives the request that asked for it.
 - **Lid-awake** (controls `SleepDisabled` only): off, needs permission (switch on, no rule), ready, holding, released by the battery guard, released by the thermal guard. It holds when the scope is "always", or hold-work is present, or hold-work ended less than 60 seconds ago.
@@ -76,6 +76,11 @@ The owner-application lookup for a click on a row walks up the parent processes 
 - **Guards**, shared by both holds: on battery under the floor (15 % by default), a battery that exists but cannot be read for three ticks in a row, a serious or critical thermal state. A released hold is taken again only when the guard clears with hysteresis (battery 5 points above the floor or on AC; thermal back to nominal or fair).
 - **Shutdown**: `disarmed`, `armed(grace, workSeen, idleSince)`, `countdown(grace, endsAt)`. Arming records whether work is present. The countdown starts only when work has been seen at or after arming and then none has been present, and nothing has blocked the shutdown, for the whole grace period. A countdown lasts 60 seconds and goes back to armed if work reappears, or to disarmed if you cancel. More than 10 seconds of real sleep restarts a running grace period or countdown in full. At zero the policy emits a final reset of `SleepDisabled`, releases the assertion if held, then `shutdown`, and becomes disarmed. The shutdown state is never persisted, so a launch is always disarmed.
 - After a real shutdown the app steps the policy with `shutdownIssued`, so nothing is held again while the tiers run.
+- **End action.** The switch's countdown ends in `shutdown` or, with `endAction` set to `sleep`, in `sleep`: the same arming, grace, countdown, cancel paths and guards, the same releases first. A per-arm action becomes the setting; the action cannot change during a countdown. After `sleep`, nothing is held again until the Mac is seen asleep, a command arrives or 60 seconds pass, so a hold taken on the next tick cannot stop `pmset sleepnow`.
+- **Manual hold.** Held in the policy state only, so a launch never has one. While active it counts as work for both holds, the display and the end action; the guards and the lid time limit apply as usual. A clock going back moves its end back by the same amount.
+- **Lid time limit.** A lid hold continuous for `lidHoldCapHours` (0: none) becomes `releasedTimeLimit`; it stays released, switch on, until a new "on". The count restarts whenever the hold breaks.
+- **Display and lock.** The display assertion follows hold-work and its tail while the lid is open, under the guards. A lid that reads closed after a step that read it open, during a lid hold, with no external display and `lockOnLidClose` on, emits `lockScreen`.
+- **Notifications.** The policy decides each event once (every agent finished after a run of work, with nothing uncertain left; a waiting stretch reaching 30 seconds, not repeated at launch; a lid hold released by a guard or the limit; a countdown stopped by an uncertain session or a blind scan) and emits it whatever the settings say; the app filters.
 
 ### Effects
 

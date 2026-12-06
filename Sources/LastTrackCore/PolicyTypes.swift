@@ -138,19 +138,27 @@ public struct PolicyState: Codable, Equatable, Sendable {
     public var lidHoldSince: Date?
     /// Last value sent with `.holdDisplayAssertion` (`Settings.keepDisplayOn`).
     public var displayAssertionHeld: Bool
-    /// `PowerReadings.lidClosed` of the previous step, to see the lid close (`Settings.lockOnLidClose`);
-    /// nil before the first step, which never counts as a closing.
+    /// `PowerReadings.lidClosed` of the previous step, to see the lid close (`Settings.lockOnLidClose`).
+    /// The policy stores true for closed and nil for open, so a quiet step with the lid open leaves
+    /// the state as it was; false reads as open too. The first step (`lastTickAt` nil) never counts
+    /// as a closing.
     public var lidWasClosed: Bool?
     /// What was already notified (`PolicyEffect.notify`).
     public var notifications: NotificationMemory
+    /// When the end action `sleep` fired. Until the Mac is seen asleep (`PolicyInput.sleptFor`), a
+    /// command arrives or `Policy.sleepQuietPeriod` passes, nothing is held again, so a hold taken
+    /// on the next tick (a scope of `always`) cannot stop `pmset sleepnow`. Nil otherwise.
+    public var endActionSleepAt: Date?
 
     public init(
         lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
         sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil,
         lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil, batteryUnreadableTicks: Int = 0,
         idleAwake: IdleAwakeState = .ready, manualHold: ManualHold? = nil, lidHoldSince: Date? = nil,
-        displayAssertionHeld: Bool = false, lidWasClosed: Bool? = nil, notifications: NotificationMemory = NotificationMemory()
+        displayAssertionHeld: Bool = false, lidWasClosed: Bool? = nil, notifications: NotificationMemory = NotificationMemory(),
+        endActionSleepAt: Date? = nil
     ) {
+        self.endActionSleepAt = endActionSleepAt
         self.manualHold = manualHold
         self.lidHoldSince = lidHoldSince
         self.displayAssertionHeld = displayAssertionHeld

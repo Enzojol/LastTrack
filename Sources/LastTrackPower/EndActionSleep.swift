@@ -2,18 +2,26 @@ import LastTrackCore
 import Foundation
 
 /// The end action `sleep` (F1): `pmset sleepnow`, no sudo, no Automation consent. The policy has
-/// already released every hold this app owns (`pmset sleepnow` obeys SleepDisabled).
-///
-/// Not written yet: the power lane fills `sleepNow()` (run `PowerCommands.sleepNow` through the
-/// command runner and report the outcome). Until then it refuses, so nothing sleeps by surprise.
+/// already released every hold this app owns (`pmset sleepnow` obeys SleepDisabled), and the app
+/// runs those releases before this.
 public struct SystemSleepExecutor: SystemSleeping {
     public let log: any EventLogging
+    public let runner: any CommandRunning
 
-    public init(log: any EventLogging) { self.log = log }
+    public init(log: any EventLogging, runner: any CommandRunning = SystemCommandRunner()) {
+        self.log = log
+        self.runner = runner
+    }
 
     public func sleepNow() async -> ShutdownTierResult {
-        log.log("sleep: \(LastTrackError.notImplemented("SystemSleepExecutor.sleepNow"))")
-        return ShutdownTierResult(tier: .sleepNow, outcome: .failed("not implemented"))
+        log.log("end action sleep: \(PowerCommands.sleepNow.commandLine)")
+        let result = runner.run(PowerCommands.sleepNow)
+        let outcome: ShutdownTierResult.Outcome =
+            if result.succeeded { .performed }
+            else if result.timedOut { .failed("timed out") }
+            else { .failed("exit \(result.status)") }
+        if case .failed(let why) = outcome { log.log("end action sleep failed: \(why)") }
+        return ShutdownTierResult(tier: .sleepNow, outcome: outcome)
     }
 }
 
