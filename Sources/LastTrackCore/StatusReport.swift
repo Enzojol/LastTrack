@@ -7,7 +7,7 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 }
 
 /// The documented `status` JSON (schema 1), returned by the socket and printed by
-/// `agentwake status --json`. Keys are always present; unknown values are `null`.
+/// `lasttrack status --json`. Keys are always present; unknown values are `null`.
 ///
 /// ```
 /// {

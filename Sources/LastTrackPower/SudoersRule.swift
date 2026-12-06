@@ -1,9 +1,9 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
 /// The NOPASSWD rule and the root scripts that install or remove it.
 public enum SudoersRule {
-    public static let path = AgentWakePaths.sudoersFile.path(percentEncoded: false)
+    public static let path = LastTrackPaths.sudoersFile.path(percentEncoded: false)
 
     /// Commands the rule allows, verbatim. sudoers matches the argument list exactly, so any other
     /// pmset or shutdown invocation still asks for a password.
@@ -40,12 +40,12 @@ public enum SudoersRule {
         let plist = try BootResetDaemon.plist(for: user)
         return [
             "umask 077",
-            "t=$(/usr/bin/mktemp /tmp/agentwake-sudoers.XXXXXX) || exit 1",
+            "t=$(/usr/bin/mktemp /tmp/lasttrack-sudoers.XXXXXX) || exit 1",
             "/usr/bin/printf '%s\\n' '\(line)' > \"$t\" && /usr/sbin/visudo -cf \"$t\" && /usr/bin/install -m 0440 -o root -g wheel \"$t\" \(path)",
             "s=$?",
             "/bin/rm -f \"$t\"",
             "[ $s -eq 0 ] || exit $s",
-            "t=$(/usr/bin/mktemp /tmp/agentwake-boot-reset.XXXXXX) || exit 1",
+            "t=$(/usr/bin/mktemp /tmp/lasttrack-boot-reset.XXXXXX) || exit 1",
             "/usr/bin/printf '%s\\n' '\(plist)' > \"$t\" && /usr/bin/plutil -lint -s \"$t\" && /usr/bin/install -m 0644 -o root -g wheel \"$t\" \(BootResetDaemon.path)",
             "s=$?",
             "/bin/rm -f \"$t\"",
@@ -53,7 +53,7 @@ public enum SudoersRule {
         ].joined(separator: "; ")
     }
 
-    /// Root script that removes the rule and the boot-reset daemon. When AgentWake still owns
+    /// Root script that removes the rule and the boot-reset daemon. When Last Track still owns
     /// `SleepDisabled = 1` it resets it in the same prompt, since without the rule the app could no
     /// longer do it.
     public static func removeScript(resetSleepDisabled: Bool) -> String {
@@ -65,15 +65,15 @@ public enum SudoersRule {
     }
 }
 
-/// `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` (root:wheel, 0644, RunAtLoad, no
+/// `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` (root:wheel, 0644, RunAtLoad, no
 /// KeepAlive): at boot, when one of the real-mode ownership flags (`sleep-disabled-owned.*` or the
 /// legacy `sleep-disabled-owned`) is left in the owner's support folder, a crash or a power cut
 /// left our SleepDisabled = 1 behind; it runs `pmset -a disablesleep 0`, then removes the flags.
 /// Without one of our flags it never touches SleepDisabled. The dry-run flags
 /// (`sleep-disabled-owned-dry-run.*`) never match. The folder is a positional argument, checked
-/// again by the fixed script to be `/Users/<valid name>/Library/Application Support/AgentWake`.
+/// again by the fixed script to be `/Users/<valid name>/Library/Application Support/LastTrack`.
 public enum BootResetDaemon {
-    public static let label = "com.agentwake.boot-reset"
+    public static let label = "dev.lasttrack.boot-reset"
     public static let path = "/Library/LaunchDaemons/\(label).plist"
 
     /// The fixed `/bin/sh -c` program; `$1` is the support folder. No single quote, no
@@ -83,7 +83,7 @@ public enum BootResetDaemon {
         "u=${d#/Users/}",
         "u=${u%%/*}",
         "case $u in \"\"|[!a-z_]*|*[!a-z0-9_-]*) exit 0;; esac",
-        "[ \"$d\" = \"/Users/$u/Library/Application Support/AgentWake\" ] || exit 0",
+        "[ \"$d\" = \"/Users/$u/Library/Application Support/LastTrack\" ] || exit 0",
         "found=",
         "for f in \"$d\"/sleep-disabled-owned \"$d\"/sleep-disabled-owned.*; do [ -f \"$f\" ] && found=1; done",
         "[ -n \"$found\" ] || exit 0",
@@ -95,13 +95,13 @@ public enum BootResetDaemon {
     /// The real-mode support folder of `user`.
     public static func supportFolder(for user: String) throws -> String {
         guard SudoersRule.isValidUserName(user) else { throw PowerControlError.invalidUserName(user) }
-        return "/Users/\(user)/Library/Application Support/AgentWake"
+        return "/Users/\(user)/Library/Application Support/LastTrack"
     }
 
     /// The plist, one line of XML.
     public static func plist(for user: String) throws -> String {
         let folder = try supportFolder(for: user)
-        let arguments = ["/bin/sh", "-c", script, "agentwake-boot-reset", folder]
+        let arguments = ["/bin/sh", "-c", script, "lasttrack-boot-reset", folder]
             .map { "<string>\(xmlEscaped($0))</string>" }.joined()
         return #"<?xml version="1.0" encoding="UTF-8"?>"#
             + #"<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">"#

@@ -1,13 +1,13 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
 /// Human output of the CLI, in the current language (`Language.current`). Pure: takes reports,
 /// returns text. The column layout is computed, so a translation only supplies the words.
 enum CLIRender {
     private static var t: any Localization { L10n.current }
-    private static let cli = AgentWakeVersion.cliName
+    private static let cli = LastTrackVersion.cliName
 
-    /// `agentwake --help`.
+    /// `lasttrack --help`.
     static var help: String {
         var lines = [t.colon(cli) + t.helpSummary, "", t.helpUsageTitle]
         // Descriptions start in one column; a usage too long for it puts them on the next lines.

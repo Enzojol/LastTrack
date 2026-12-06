@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Darwin
 import Foundation
 
@@ -42,7 +42,7 @@ public enum ProcessTable {
         }
     }
 
-    /// Alive (`kill(pid, 0)`), its argv names `name` (the `$0` AgentWake gives its helper
+    /// Alive (`kill(pid, 0)`), its argv names `name` (the `$0` Last Track gives its helper
     /// shells), and, when given, it started at `startTime` (to the second). Guards against pid reuse.
     public static func isRunning(pid: Int32, named name: String, startTime expected: Double? = nil) -> Bool {
         guard pid > 0, kill(pid, 0) == 0 || errno == EPERM else { return false }

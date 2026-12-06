@@ -1,4 +1,4 @@
-# AgentWake
+# Last Track
 
 [README in French](README.fr.md)
 
@@ -16,7 +16,7 @@
 
 **Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save.
 
-A command-line client, `agentwake`, and a Claude Code skill let an agent read the same state and flip the same switches.
+A command-line client, `lasttrack`, and a Claude Code skill let an agent read the same state and flip the same switches.
 
 No hook is needed. The app reads the files Claude Code already writes under `~/.claude`.
 
@@ -29,26 +29,26 @@ No hook is needed. The app reads the files Claude Code already writes under `~/.
 ## Install from source
 
 ```sh
-git clone <repository-url> agentwake
-cd agentwake
+git clone <repository-url> lasttrack
+cd lasttrack
 scripts/install.sh
-agentwake doctor
+lasttrack doctor
 ```
 
 `scripts/install.sh` builds a release bundle if there is none (`--rebuild` forces a new build) and never uses `sudo`. It:
 
-- copies the bundle to `~/Applications/AgentWake.app`, ad hoc signed;
-- writes `~/Library/LaunchAgents/com.agentwake.app.plist`, which starts the app at login, restarts it after a crash but not after you quit it, and loads it, so the app starts now;
-- links `~/.local/bin/agentwake` to the command-line client (add `~/.local/bin` to your `PATH` if it is not there);
-- links `~/.claude/skills/agentwake` to `skill/agentwake` in the clone, so keep the clone where it is.
+- copies the bundle to `~/Applications/Last Track.app`, ad hoc signed;
+- writes `~/Library/LaunchAgents/dev.lasttrack.app.plist`, which starts the app at login, restarts it after a crash but not after you quit it, and loads it, so the app starts now;
+- links `~/.local/bin/lasttrack` to the command-line client (add `~/.local/bin` to your `PATH` if it is not there);
+- links `~/.claude/skills/lasttrack` to `skill/lasttrack` in the clone, so keep the clone where it is.
 
-To build without installing, run `scripts/build-app.sh`, which produces `build/AgentWake.app`. To remove everything, run `scripts/uninstall.sh` (see [SECURITY.md](SECURITY.md#removing-everything)).
+To build without installing, run `scripts/build-app.sh`, which produces `build/Last Track.app`. To remove everything, run `scripts/uninstall.sh` (see [SECURITY.md](SECURITY.md#removing-everything)).
 
 The same steps are available through `make`, which only wraps the scripts (`make help` lists every target):
 
 ```sh
 make install                  # scripts/install.sh (pass flags with ARGS=--rebuild)
-make app                      # scripts/build-app.sh: build/AgentWake.app, ad hoc signed
+make app                      # scripts/build-app.sh: build/Last Track.app, ad hoc signed
 make uninstall ARGS=--purge   # scripts/uninstall.sh with its flags
 ```
 
@@ -62,8 +62,8 @@ Two things can ask for your attention, each at most once:
 
    | File | Mode and owner | What it is |
    |---|---|---|
-   | `/etc/sudoers.d/agentwake` | `0440`, `root:wheel` | One line that lets your user run three exact commands without a password |
-   | `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` | `0644`, `root:wheel` | A boot-time safety net that undoes a stuck lid-closed hold; run once at boot, never kept alive, not loaded until the next boot |
+   | `/etc/sudoers.d/lasttrack` | `0440`, `root:wheel` | One line that lets your user run three exact commands without a password |
+   | `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` | `0644`, `root:wheel` | A boot-time safety net that undoes a stuck lid-closed hold; run once at boot, never kept alive, not loaded until the next boot |
 
    The sudoers line, with your user name in front:
 
@@ -73,16 +73,16 @@ Two things can ask for your attention, each at most once:
 
    Nothing else is installed, and nothing else runs as root. [SECURITY.md](SECURITY.md) explains each command and what the rule means for your Mac. Without the rule, everything still works except the lid-closed switch and the forced-shutdown fallback.
 
-2. **The Automation dialog.** The first time you arm the shutdown switch, macOS asks whether AgentWake may control the login window. That is how the app sends the normal, save-friendly shutdown request. It is asked when you arm, while you are at the Mac, never at shutdown time. If you refuse, the Mac goes to sleep instead of shutting down (or is powered off by force if the sudoers rule is installed; see the FAQ).
+2. **The Automation dialog.** The first time you arm the shutdown switch, macOS asks whether Last Track may control the login window. That is how the app sends the normal, save-friendly shutdown request. It is asked when you arm, while you are at the Mac, never at shutdown time. If you refuse, the Mac goes to sleep instead of shutting down (or is powered off by force if the sudoers rule is installed; see the FAQ).
 
-`agentwake doctor` reports the state of both.
+`lasttrack doctor` reports the state of both.
 
 ## Language
 
 The app and the client speak English and French. The first of these that names one of them wins:
 
-1. `AGENTWAKE_LANGUAGE=en` or `fr` in the environment, for one command or one launch;
-2. `defaults write com.agentwake.app language fr` (or `en`), shared by the app and the client; `defaults delete com.agentwake.app language` goes back to the system choice;
+1. `LASTTRACK_LANGUAGE=en` or `fr` in the environment, for one command or one launch;
+2. `defaults write dev.lasttrack.app language fr` (or `en`), shared by the app and the client; `defaults delete dev.lasttrack.app language` goes back to the system choice;
 3. your preferred languages: the app's own language if you set one for it in System Settings, otherwise the order of your system languages;
 4. English.
 
@@ -115,32 +115,32 @@ The short version. [SECURITY.md](SECURITY.md) has the full threat model.
 ## The command line
 
 ```
-agentwake status [--json]                     app state, switches, power readings, working agents
-agentwake agents [--json]                     working agents and waiting sessions only
-agentwake awake on|off [--always]             lid-closed switch (--always: not only while agents work)
-agentwake awake idle on|off                   idle-sleep prevention while agents work (on by default)
-agentwake shutdown arm [--grace <s>] | disarm | cancel
-agentwake wait [--timeout <s>]                exit 0 once no work is present
-agentwake doctor [--json]                     sudoers rule, Apple-event permission, login item, versions
+lasttrack status [--json]                     app state, switches, power readings, working agents
+lasttrack agents [--json]                     working agents and waiting sessions only
+lasttrack awake on|off [--always]             lid-closed switch (--always: not only while agents work)
+lasttrack awake idle on|off                   idle-sleep prevention while agents work (on by default)
+lasttrack shutdown arm [--grace <s>] | disarm | cancel
+lasttrack wait [--timeout <s>]                exit 0 once no work is present
+lasttrack doctor [--json]                     sudoers rule, Apple-event permission, login item, versions
 ```
 
 ```sh
-agentwake status                      # one screen: switches, power, who is working
-agentwake agents --json | jq '.agentCount'
-agentwake awake on                    # keep the Mac awake lid closed, while agents work
-agentwake awake on --always           # ... or until you run: agentwake awake off
-agentwake awake idle off              # allow idle sleep again while agents work
-agentwake shutdown arm --grace 300    # shut down 5 minutes after the last agent finishes
-agentwake shutdown disarm             # change your mind
-agentwake wait --timeout 3600         # block until nothing is working (exit 1 on timeout)
-agentwake doctor                      # what is installed and what is missing
+lasttrack status                      # one screen: switches, power, who is working
+lasttrack agents --json | jq '.agentCount'
+lasttrack awake on                    # keep the Mac awake lid closed, while agents work
+lasttrack awake on --always           # ... or until you run: lasttrack awake off
+lasttrack awake idle off              # allow idle sleep again while agents work
+lasttrack shutdown arm --grace 300    # shut down 5 minutes after the last agent finishes
+lasttrack shutdown disarm             # change your mind
+lasttrack wait --timeout 3600         # block until nothing is working (exit 1 on timeout)
+lasttrack doctor                      # what is installed and what is missing
 ```
 
-`agentwake --help` prints the full usage, including how to choose the language. `status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. Commands that change a switch need the app, and start it from `~/Applications` if it is not running.
+`lasttrack --help` prints the full usage, including how to choose the language. `status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. Commands that change a switch need the app, and start it from `~/Applications` if it is not running.
 
 Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 
-With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/agentwake/SKILL.md](skill/agentwake/SKILL.md). For example, `agents --json` looks like this:
+With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md). For example, `agents --json` looks like this:
 
 ```json
 {"agentCount": 3, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
@@ -152,15 +152,15 @@ With `--json` the output is one stable line (`"schema": 1`). The shapes of `stat
  "waiting": []}
 ```
 
-Every count includes the session that runs the command. From inside a busy Claude Code session, `agentwake wait` therefore does not return while that session works; the skill explains the workaround.
+Every count includes the session that runs the command. From inside a busy Claude Code session, `lasttrack wait` therefore does not return while that session works; the skill explains the workaround.
 
 ### Trying a switch without touching your Mac
 
-Never test switching against the installed app. The app and the client both take `--dry-run` (or `AGENTWAKE_DRY_RUN=1`): every system action is written to a log instead of being done, and the instance has its own socket, settings and log. [CONTRIBUTING.md](CONTRIBUTING.md#dry-run-rules) has the recipe.
+Never test switching against the installed app. The app and the client both take `--dry-run` (or `LASTTRACK_DRY_RUN=1`): every system action is written to a log instead of being done, and the instance has its own socket, settings and log. [CONTRIBUTING.md](CONTRIBUTING.md#dry-run-rules) has the recipe.
 
 ## Using it from an agent
 
-`scripts/install.sh` links the skill into `~/.claude/skills/agentwake`. Once it is there, you can ask Claude Code things like "what is running right now?", "keep the Mac awake lid closed while this runs", or "shut the Mac down when everything is finished", and it will use the client. The skill sets two rules for the agent: arm the shutdown only when you explicitly asked for it, and never change a switch you did not mention. The full text is in [skill/agentwake/SKILL.md](skill/agentwake/SKILL.md).
+`scripts/install.sh` links the skill into `~/.claude/skills/lasttrack`. Once it is there, you can ask Claude Code things like "what is running right now?", "keep the Mac awake lid closed while this runs", or "shut the Mac down when everything is finished", and it will use the client. The skill sets two rules for the agent: arm the shutdown only when you explicitly asked for it, and never change a switch you did not mention. The full text is in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md).
 
 ## FAQ
 
@@ -168,10 +168,10 @@ Never test switching against the installed app. The app and the client both take
 It allows three exact commands and nothing else: `pmset -a disablesleep 0`, `pmset -a disablesleep 1` and `shutdown -h now`. sudo matches the argument list exactly, so any other `pmset` or `shutdown` call still asks for a password. The honest cost: any program already running as you can use those three commands without a password, so it can keep your Mac awake in a bag, or power it off at once and lose unsaved work. It cannot run anything else as root. If you do not want that, skip the administrator prompt; everything except the lid-closed switch and the forced-shutdown fallback keeps working. Details in [SECURITY.md](SECURITY.md).
 
 **What if the app crashes while the Mac is held awake?**
-A small detached watchdog notices that the app's process is gone and resets the setting within about 5 seconds. If that fails too, for example after a power cut, the boot-reset daemon resets it at the next boot, but only when AgentWake's own ownership flag is present, so a setting made by someone else is never touched. AgentWake assumes the setting can outlive a reboot, which is why it also resets before every shutdown. If the sudoers rule is removed while the app holds the Mac awake, the app cannot reset the setting by itself; the lid-closed row says so and offers a button that runs one administrator dialog to reset it.
+A small detached watchdog notices that the app's process is gone and resets the setting within about 5 seconds. If that fails too, for example after a power cut, the boot-reset daemon resets it at the next boot, but only when Last Track's own ownership flag is present, so a setting made by someone else is never touched. Last Track assumes the setting can outlive a reboot, which is why it also resets before every shutdown. If the sudoers rule is removed while the app holds the Mac awake, the app cannot reset the setting by itself; the lid-closed row says so and offers a button that runs one administrator dialog to reset it.
 
 **Does it work on battery?**
-Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold works on battery too, and lets go under 15 % (it takes hold again at 20 % or on AC) or when the Mac gets hot. A closed MacBook in a bag gets warm and drains its battery; use the lid-closed switch on purpose. The floor can be changed with `defaults write com.agentwake.app batteryFloor -int <percent>` while the app is not running.
+Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold works on battery too, and lets go under 15 % (it takes hold again at 20 % or on AC) or when the Mac gets hot. A closed MacBook in a bag gets warm and drains its battery; use the lid-closed switch on purpose. The floor can be changed with `defaults write dev.lasttrack.app batteryFloor -int <percent>` while the app is not running.
 
 **Why does macOS say the app cannot be opened?**
 Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. A prebuilt copy downloaded in a browser would be quarantined and is only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
@@ -191,13 +191,13 @@ Several projects keep a Mac awake for coding agents, and some show which agents 
 | [Adrafinil](https://github.com/kageroumado/adrafinil) | The most widely adopted keep-awake tool we found. Hooks for many agents, a privileged helper, a thermal cut-out, a command-line client and an MCP server, Homebrew install. |
 | [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) (source) | Closest in shape: menu-bar app, agents tab, lid-closed sessions with a watchdog, command-line client with JSON, its own skill, a signed build, and Linux and Windows betas. Covers more agents by process scan. |
 | [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) (source) | Claude Code and Codex through hooks, sleep-when-done, notarized releases, Homebrew, and Linux and Windows builds. |
-| [Crema](https://github.com/karanb192/crema) | Reads Claude Code's files like AgentWake does, with no sudo, no helper and no hooks, according to its README. It lists no lid-closed mode. |
+| [Crema](https://github.com/karanb192/crema) | Reads Claude Code's files like Last Track does, with no sudo, no helper and no hooks, according to its README. It lists no lid-closed mode. |
 | [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) (source) | Process scan for around fifteen agents, a helper-based lid-closed mode, and an iOS companion. Its source (direct-download build) also has a shut-down-after-agents option. |
 | Notch and status-bar monitors (for example [coucou](https://github.com/Louis-CFM/coucou) and [agent-hud-open](https://github.com/jazzenchen/agent-hud-open)) | Showing agents and their state at a glance, with a much larger audience than keep-awake tools. |
 | Claude Code itself | `claude agents` lists background sessions in the terminal (a research preview), and Claude Code keeps the Mac from idle sleep while it works. In one case the author observed, that did not cover a session that was only waiting on background agents. As far as we know, neither covers a lid-closed hold or a shutdown. |
 | Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | General keep-awake with no knowledge of agents. |
 
-What AgentWake brings together on macOS: one list of sessions, subagents, workflow agents and background commands, read from files with no hook to install; idle-sleep prevention and a guarded lid-closed switch; and an opt-in, cancellable shutdown when everything is done, with a `doctor`, a `wait` and a `--dry-run` mode in the client. Shutdown-when-done is not unique to it (the source of Sleep Switch has one, and night-owl-claude does it on Windows through hooks), and neither is a skill (Keepwatch ships one). What it lacks today: signed releases, Homebrew, more agents, timers and notifications.
+What Last Track brings together on macOS: one list of sessions, subagents, workflow agents and background commands, read from files with no hook to install; idle-sleep prevention and a guarded lid-closed switch; and an opt-in, cancellable shutdown when everything is done, with a `doctor`, a `wait` and a `--dry-run` mode in the client. Shutdown-when-done is not unique to it (the source of Sleep Switch has one, and night-owl-claude does it on Windows through hooks), and neither is a skill (Keepwatch ships one). What it lacks today: signed releases, Homebrew, more agents, timers and notifications.
 
 ## Roadmap
 
@@ -217,7 +217,7 @@ These are directions, not promises. Open a feature request to weigh in.
 
 ## Independence
 
-AgentWake is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic or any other agent vendor. Claude and Claude Code are trademarks of their respective owners and are named here only to say which software the app works with.
+Last Track is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic or any other agent vendor. Claude and Claude Code are trademarks of their respective owners and are named here only to say which software the app works with.
 
 ## Licence
 

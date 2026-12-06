@@ -1,5 +1,5 @@
-@testable import AgentWakeControl
-import AgentWakeCore
+@testable import LastTrackControl
+import LastTrackCore
 import Foundation
 import Testing
 
@@ -278,12 +278,12 @@ import Testing
 
         #expect(code == CLIExitCode.refused.rawValue)
         #expect(capture.out.isEmpty)
-        #expect(capture.err == "agentwake: Permission needed: install the rule from the app.\n")
+        #expect(capture.err == "lasttrack: Permission needed: install the rule from the app.\n")
 
         // French puts a no-break space before the colon after the command name.
         let inFrench = Capture()
         _ = await offThePool { CLI.run(arguments: ["awake", "on"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french)) }
-        #expect(inFrench.err == "agentwake\u{00A0}: Permission needed: install the rule from the app.\n")
+        #expect(inFrench.err == "lasttrack\u{00A0}: Permission needed: install the rule from the app.\n")
     }
 
     @Test func shutdownArmSendsGraceAndWarns() async throws {
@@ -563,7 +563,7 @@ import Testing
 
         #expect(code == 0)
         let expected = """
-            AgentWake · diagnostics
+            Last Track · diagnostics
 
               Sudoers rule         missing
               Apple event          not granted yet: asked for when you arm the shutdown
@@ -584,7 +584,7 @@ import Testing
         let inFrench = Capture()
         _ = await offThePool { CLI.run(arguments: ["doctor"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french)) }
         let expectedInFrench = fr("""
-            AgentWake · diagnostic
+            Last Track · diagnostic
 
               Règle sudoers               absente
               Événement Apple             pas encore accordé : demandé quand vous armez l’extinction
@@ -643,7 +643,7 @@ import Testing
 
         #expect(code == CLIExitCode.usage.rawValue)
         #expect(capture.out.isEmpty)
-        #expect(capture.err.hasPrefix("agentwake: “shutdown” expects arm, disarm or cancel, not “now”."))
+        #expect(capture.err.hasPrefix("lasttrack: “shutdown” expects arm, disarm or cancel, not “now”."))
         #expect(capture.err.contains("usage:"))
 
         let inFrench = Capture()
@@ -651,7 +651,7 @@ import Testing
             CLI.run(arguments: ["shutdown", "now"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french))
         }
         #expect(frenchCode == CLIExitCode.usage.rawValue)
-        #expect(inFrench.err.hasPrefix(fr("agentwake : « shutdown » attend arm, disarm ou cancel")))
+        #expect(inFrench.err.hasPrefix(fr("lasttrack : « shutdown » attend arm, disarm ou cancel")))
         #expect(inFrench.err.contains(fr("usage :")))
     }
 
@@ -667,7 +667,7 @@ import Testing
             "status [--json]", "agents [--json]", "awake on|off [--always]", "shutdown arm [--grace", "shutdown disarm",
             "shutdown cancel", "wait [--timeout", "doctor", "--version", "--json", "--grace", "--timeout",
             "0  ok", "1  app unreachable", "2  bad usage", "3  refused", "really shuts the Mac down",
-            "AGENTWAKE_LANGUAGE=en|fr",
+            "LASTTRACK_LANGUAGE=en|fr",
         ] {
             #expect(capture.out.contains(needle), "help is missing \(needle)")
         }
@@ -686,8 +686,8 @@ import Testing
         _ = await offThePool {
             CLI.run(arguments: ["--help"], environment: makeEnvironment(socket: TempSocket().path, capture: french, language: .french))
         }
-        #expect(english.out.contains("The first of your preferred languages that \(AgentWakeVersion.appName) speaks"))
-        #expect(french.out.contains("La première de vos langues préférées que parle \(AgentWakeVersion.appName)"))
+        #expect(english.out.contains("The first of your preferred languages that \(LastTrackVersion.appName) speaks"))
+        #expect(french.out.contains("La première de vos langues préférées que parle \(LastTrackVersion.appName)"))
         #expect(!french.out.contains("première langue préférée"))
     }
 
@@ -700,7 +700,7 @@ import Testing
         for needle in [
             "status [--json]", "agents [--json]", "awake on|off [--always]", "shutdown arm [--grace", "shutdown disarm",
             "shutdown cancel", "wait [--timeout", "doctor", "--version", "--json", "--grace", "--timeout",
-            "0  ok", "1  app injoignable", "2  usage", "3  refusé", "éteint vraiment le Mac", "AGENTWAKE_LANGUAGE=en|fr",
+            "0  ok", "1  app injoignable", "2  usage", "3  refusé", "éteint vraiment le Mac", "LASTTRACK_LANGUAGE=en|fr",
         ] {
             #expect(inFrench.out.contains(needle), "French help is missing \(needle)")
         }
@@ -722,7 +722,7 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["--version"], environment: env) }
 
         #expect(code == 0)
-        #expect(capture.out == "agentwake \(AgentWakeVersion.current)\n")
+        #expect(capture.out == "lasttrack \(LastTrackVersion.current)\n")
     }
 
     // MARK: Dry run

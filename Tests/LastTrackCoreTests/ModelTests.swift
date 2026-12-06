@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 import Testing
 
@@ -194,8 +194,8 @@ let tickingCases: [(Double, String)] = [
 
     @Test func dryRunSwitch() {
         #expect(DryRun.isRequested(arguments: ["app", "--dry-run"], environment: [:]))
-        #expect(DryRun.isRequested(arguments: ["app"], environment: ["AGENTWAKE_DRY_RUN": "1"]))
-        #expect(!DryRun.isRequested(arguments: ["app"], environment: ["AGENTWAKE_DRY_RUN": "0"]))
+        #expect(DryRun.isRequested(arguments: ["app"], environment: ["LASTTRACK_DRY_RUN": "1"]))
+        #expect(!DryRun.isRequested(arguments: ["app"], environment: ["LASTTRACK_DRY_RUN": "0"]))
         #expect(!DryRun.isRequested(arguments: ["--dry-run"], environment: [:]))
     }
 
@@ -206,7 +206,7 @@ let tickingCases: [(Double, String)] = [
 }
 
 @Suite struct PathLayout {
-    let paths = AgentWakePaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory))
+    let paths = LastTrackPaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory))
 
     @Test func claudePaths() {
         #expect(paths.claudeSessions.path == "/Users/me/.claude/sessions")
@@ -215,25 +215,25 @@ let tickingCases: [(Double, String)] = [
     }
 
     @Test func projectFolderReplacesSlashesAndDots() {
-        #expect(AgentWakePaths.projectFolderName(forCwd: "/Users/me/Code/my.app") == "-Users-me-Code-my-app")
+        #expect(LastTrackPaths.projectFolderName(forCwd: "/Users/me/Code/my.app") == "-Users-me-Code-my-app")
         #expect(paths.projectFolder(forCwd: "/Users/me").path == "/Users/me/.claude/projects/-Users-me")
     }
 
     @Test func ownFiles() {
-        #expect(paths.controlSocket.path == "/Users/me/Library/Application Support/AgentWake/control.sock")
-        #expect(paths.logFile.path == "/Users/me/Library/Logs/AgentWake/agentwake.log")
-        #expect(paths.launchAgentPlist.path == "/Users/me/Library/LaunchAgents/com.agentwake.app.plist")
+        #expect(paths.controlSocket.path == "/Users/me/Library/Application Support/LastTrack/control.sock")
+        #expect(paths.logFile.path == "/Users/me/Library/Logs/LastTrack/lasttrack.log")
+        #expect(paths.launchAgentPlist.path == "/Users/me/Library/LaunchAgents/dev.lasttrack.app.plist")
         #expect(paths.sleepDisabledOwnershipFlag.deletingLastPathComponent() == paths.applicationSupport)
-        #expect(AgentWakePaths.sudoersFile.path == "/etc/sudoers.d/agentwake")
+        #expect(LastTrackPaths.sudoersFile.path == "/etc/sudoers.d/lasttrack")
     }
 
     @Test func claudeDirectoryOverride() {
-        let custom = AgentWakePaths(home: paths.home, claudeDirectory: URL(filePath: "/tmp/cc", directoryHint: .isDirectory))
+        let custom = LastTrackPaths(home: paths.home, claudeDirectory: URL(filePath: "/tmp/cc", directoryHint: .isDirectory))
         #expect(custom.claudeSessions.path == "/tmp/cc/sessions")
     }
 
     @Test func aDryRunNamesEveryPerInstanceFileApart() {
-        let dry = AgentWakePaths(home: paths.home, dryRun: true)
+        let dry = LastTrackPaths(home: paths.home, dryRun: true)
         let pairs = [
             (paths.controlSocket, dry.controlSocket), (paths.controlLock, dry.controlLock),
             (paths.sleepDisabledOwnershipFlag, dry.sleepDisabledOwnershipFlag),
@@ -244,29 +244,29 @@ let tickingCases: [(Double, String)] = [
         #expect(dry.controlLock.lastPathComponent == "control-dry-run.lock")
         #expect(paths.controlLock.lastPathComponent == "control.lock")
         // Same folder, so the installed app's log is neither appended to nor rotated by a dry run.
-        #expect(dry.logFile.path == "/Users/me/Library/Logs/AgentWake/agentwake-dry-run.log")
+        #expect(dry.logFile.path == "/Users/me/Library/Logs/LastTrack/lasttrack-dry-run.log")
     }
 
     @Test func environmentOverridesApplyOnlyInDryRun() {
-        let environment = ["AGENTWAKE_CLAUDE_ROOT": "/private/tmp/fake-claude", "AGENTWAKE_SUPPORT_DIR": "/private/tmp/aw-dry"]
-        let dry = AgentWakePaths.current(dryRun: true, environment: environment)
+        let environment = ["LASTTRACK_CLAUDE_ROOT": "/private/tmp/fake-claude", "LASTTRACK_SUPPORT_DIR": "/private/tmp/aw-dry"]
+        let dry = LastTrackPaths.current(dryRun: true, environment: environment)
         #expect(dry.claudeSessions.path == "/private/tmp/fake-claude/sessions")
         #expect(dry.controlSocket.path == "/private/tmp/aw-dry/control-dry-run.sock")
-        #expect(dry.logFile.path == "/private/tmp/aw-dry/agentwake-dry-run.log")
+        #expect(dry.logFile.path == "/private/tmp/aw-dry/lasttrack-dry-run.log")
         #expect(dry.overriddenSettingsSuite == "/private/tmp/aw-dry/settings")
-        #expect(AgentWakePaths.ignoredOverrides(dryRun: true, environment: environment).isEmpty)
+        #expect(LastTrackPaths.ignoredOverrides(dryRun: true, environment: environment).isEmpty)
 
-        let real = AgentWakePaths.current(dryRun: false, environment: environment)
-        #expect(real == AgentWakePaths.current)
+        let real = LastTrackPaths.current(dryRun: false, environment: environment)
+        #expect(real == LastTrackPaths.current)
         #expect(!real.claudeSessions.path.hasPrefix("/private/tmp"))
         #expect(!real.controlSocket.path.hasPrefix("/private/tmp"))
         #expect(real.overriddenSettingsSuite == nil)
-        #expect(Set(AgentWakePaths.ignoredOverrides(dryRun: false, environment: environment)) == Set(environment.keys))
+        #expect(Set(LastTrackPaths.ignoredOverrides(dryRun: false, environment: environment)) == Set(environment.keys))
 
         // Relative or empty values are not overrides.
-        let odd = AgentWakePaths.current(dryRun: true, environment: ["AGENTWAKE_SUPPORT_DIR": "relative", "AGENTWAKE_CLAUDE_ROOT": ""])
+        let odd = LastTrackPaths.current(dryRun: true, environment: ["LASTTRACK_SUPPORT_DIR": "relative", "LASTTRACK_CLAUDE_ROOT": ""])
         #expect(odd.supportDirectoryOverride == nil)
-        #expect(odd.claudeDirectory == AgentWakePaths.current.claudeDirectory)
+        #expect(odd.claudeDirectory == LastTrackPaths.current.claudeDirectory)
     }
 }
 

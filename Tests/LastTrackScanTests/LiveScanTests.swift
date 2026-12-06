@@ -1,12 +1,12 @@
-import AgentWakeCore
-@testable import AgentWakeScan
+import LastTrackCore
+@testable import LastTrackScan
 import Foundation
 import Testing
 
 /// Scans the real `~/.claude` of this Mac with the production process inspector and prints the
 /// structure it found (names, labels, start times, counts; never transcript contents) plus the
-/// cost of one scan. Opt-in: `AGENTWAKE_LIVE_SCAN=1 swift test --filter LiveScan`.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["AGENTWAKE_LIVE_SCAN"] == "1"))
+/// cost of one scan. Opt-in: `LASTTRACK_LIVE_SCAN=1 swift test --filter LiveScan`.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LASTTRACK_LIVE_SCAN"] == "1"))
 func liveScanOfThisMac() {
     let inspector = SystemProcessInspector()
     let scanner = SessionScanner(paths: .current, processes: inspector)

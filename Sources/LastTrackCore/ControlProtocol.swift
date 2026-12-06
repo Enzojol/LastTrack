@@ -25,7 +25,7 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
     case disarmShutdown
     case cancelCountdown
     case doctor
-    /// A switching request sent by `agentwake --dry-run`: an instance that is not a dry run must
+    /// A switching request sent by `lasttrack --dry-run`: an instance that is not a dry run must
     /// refuse it. On the wire it is the inner request plus `"requireDryRun":true`; a missing field
     /// decodes as false (the plain request).
     case requiringDryRun(ControlRequest)
@@ -220,7 +220,7 @@ public struct DoctorReport: Codable, Equatable, Sendable {
     public var dryRun: Bool
     /// The ownership flag exists: SleepDisabled = 1 was set by us.
     public var ownsSleepDisabled: Bool
-    /// `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` exists (read-only check): a 1 of
+    /// `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` exists (read-only check): a 1 of
     /// ours left by a crash or a power cut is reset at the next boot.
     public var bootResetInstalled: Bool
     /// Free-form remarks, in the language the request asked for (English by default).

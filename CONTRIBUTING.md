@@ -11,7 +11,7 @@ Requirements: Xcode 26 or its Command Line Tools (the macOS 26 SDK; developed wi
 ```sh
 swift build            # debug build of everything
 swift test             # the whole test suite
-scripts/build-app.sh   # release build, assembles build/AgentWake.app (ad hoc signed)
+scripts/build-app.sh   # release build, assembles build/Last Track.app (ad hoc signed)
 ```
 
 The `Makefile` wraps the same commands and the other scripts; `make help` lists them:
@@ -23,11 +23,11 @@ The `Makefile` wraps the same commands and the other scripts; `make help` lists 
 | `make app` | `scripts/build-app.sh` (`CODESIGN_IDENTITY` and `NOTARIZE` are read from the environment, see the script header) |
 | `make preview` | `scripts/preview.sh`: renders the popover from sample data to `build/preview.png` |
 | `make check-version` | `scripts/check-version.sh`: fails when the bundle or the CLI disagree with the version in the source |
-| `make release-zip` | `scripts/release.sh`: `dist/AgentWake-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
+| `make release-zip` | `scripts/release.sh`: `dist/LastTrack-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
 | `make install`, `make uninstall` | `scripts/install.sh`, `scripts/uninstall.sh`, with flags passed as `ARGS=...` |
 | `make clean` | removes `build/`, `dist/` and `.build/` |
 
-The version lives in one place, `AgentWakeVersion.current` in `Sources/AgentWakeCore/Basics.swift`; the scripts read it from there, and the minimum macOS from `Package.swift`.
+The version lives in one place, `LastTrackVersion.current` in `Sources/LastTrackCore/Basics.swift`; the scripts read it from there, and the minimum macOS from `Package.swift`.
 
 The tests run with fakes. They never write a power setting and never send a shutdown, restart, logout or sleep event, and your change must keep it that way. A few tests start harmless local processes (`sh`, `sleep`, `osascript` with a pure computation); they never touch the real system state. See [docs/TESTING.md](docs/TESTING.md) for the opt-in live scan and the manual checks.
 
@@ -39,22 +39,22 @@ The tests run with fakes. They never write a power setting and never send a shut
 
 ```sh
 swift build
-export AGENTWAKE_SUPPORT_DIR=/tmp/aw AGENTWAKE_CLAUDE_ROOT=/tmp/aw-claude   # keep the path short: a Unix socket path holds 103 bytes
-mkdir -p "$AGENTWAKE_SUPPORT_DIR" "$AGENTWAKE_CLAUDE_ROOT/sessions"
-.build/debug/AgentWakeApp --dry-run &                                      # note the pid
-.build/debug/agentwake --dry-run status
-.build/debug/agentwake --dry-run awake on
-.build/debug/agentwake --dry-run shutdown arm --grace 10
-cat "$AGENTWAKE_SUPPORT_DIR/agentwake-dry-run.log"                         # every action it would have taken
+export LASTTRACK_SUPPORT_DIR=/tmp/aw LASTTRACK_CLAUDE_ROOT=/tmp/aw-claude   # keep the path short: a Unix socket path holds 103 bytes
+mkdir -p "$LASTTRACK_SUPPORT_DIR" "$LASTTRACK_CLAUDE_ROOT/sessions"
+.build/debug/LastTrackApp --dry-run &                                      # note the pid
+.build/debug/lasttrack --dry-run status
+.build/debug/lasttrack --dry-run awake on
+.build/debug/lasttrack --dry-run shutdown arm --grace 10
+cat "$LASTTRACK_SUPPORT_DIR/lasttrack-dry-run.log"                         # every action it would have taken
 kill -TERM <pid>                                                           # stop that instance only
 ```
 
 What to know:
 
-- `--dry-run` on the app, or `AGENTWAKE_DRY_RUN=1`, turns every system action (pmset writes, the idle assertion, the shutdown tiers, the login-item file, the sudoers install) into a log line.
-- A dry-run instance has its own socket, lock, flag names, settings and log, so it runs next to the installed app without answering for it. `AGENTWAKE_CLAUDE_ROOT` and `AGENTWAKE_SUPPORT_DIR` are honoured in dry run only.
-- `agentwake --dry-run ...` talks only to the dry-run socket. It never starts the installed app, and it exits 1 when no dry-run instance answers. Its switching requests are marked, and a real instance refuses them.
-- To stop a dry-run instance, signal its pid. Do not run `pkill -x AgentWakeApp`: it would also stop the installed app.
+- `--dry-run` on the app, or `LASTTRACK_DRY_RUN=1`, turns every system action (pmset writes, the idle assertion, the shutdown tiers, the login-item file, the sudoers install) into a log line.
+- A dry-run instance has its own socket, lock, flag names, settings and log, so it runs next to the installed app without answering for it. `LASTTRACK_CLAUDE_ROOT` and `LASTTRACK_SUPPORT_DIR` are honoured in dry run only.
+- `lasttrack --dry-run ...` talks only to the dry-run socket. It never starts the installed app, and it exits 1 when no dry-run instance answers. Its switching requests are marked, and a real instance refuses them.
+- To stop a dry-run instance, signal its pid. Do not run `pkill -x LastTrackApp`: it would also stop the installed app.
 - Read-only commands (`status`, `agents`, `doctor`, `wait`) are safe against the installed app.
 - Do not run `sudo`, write a power setting, send a shutdown or sleep event, script System Events or the login window, or trigger an administrator prompt from a test, a script or a review. Those checks are manual and listed in [docs/TESTING.md](docs/TESTING.md).
 
@@ -64,27 +64,27 @@ Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Module | Holds |
 |---|---|
-| `AgentWakeCore` | Models, settings, paths, the control protocol, the seam protocols |
-| `AgentWakeScan` | Reads `~/.claude` into a snapshot |
-| `AgentWakePolicy` | The pure decision state machine |
-| `AgentWakePower` | pmset, the idle assertion, battery and thermal readings, the shutdown tiers, the sudoers rule |
-| `AgentWakeControl` | Unix socket server and client, the CLI's parser and output |
-| `AgentWakeUI` | SwiftUI views, driven by a plain state value |
-| `AgentWakeApp` | The menu-bar app and the tick loop |
-| `agentwake` | The command-line client |
+| `LastTrackCore` | Models, settings, paths, the control protocol, the seam protocols |
+| `LastTrackScan` | Reads `~/.claude` into a snapshot |
+| `LastTrackPolicy` | The pure decision state machine |
+| `LastTrackPower` | pmset, the idle assertion, battery and thermal readings, the shutdown tiers, the sudoers rule |
+| `LastTrackControl` | Unix socket server and client, the CLI's parser and output |
+| `LastTrackUI` | SwiftUI views, driven by a plain state value |
+| `LastTrackApp` | The menu-bar app and the tick loop |
+| `lasttrack` | The command-line client |
 
-The rules of the design: the policy is pure (no clock, no I/O); everything that touches the system sits behind a protocol in `AgentWakeCore/Seams.swift` and has a fake or dry-run implementation; every external command and fixed script is defined in one place (`AgentWakePower/PowerCommands.swift`) so tests can pin it. Please keep to that.
+The rules of the design: the policy is pure (no clock, no I/O); everything that touches the system sits behind a protocol in `LastTrackCore/Seams.swift` and has a fake or dry-run implementation; every external command and fixed script is defined in one place (`LastTrackPower/PowerCommands.swift`) so tests can pin it. Please keep to that.
 
 ## Adding a language
 
-Every string people see, in the app and in the client, lives in `Sources/AgentWakeCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no resources). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
+Every string people see, in the app and in the client, lives in `Sources/LastTrackCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no resources). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
 
 To add a language:
 
 1. Copy `English.swift` to `<Language>.swift` in the same folder, rename the struct, and translate every member. Plural rules and typography belong in that file too; `French.swift` shows how (singular for 0 and 1, typographic apostrophes, no-break spaces).
 2. In `Language.swift`, add a case to `Language` whose raw value is the ISO 639-1 code, and return your struct from `strings`. Nothing else needs to change: the language resolution, the CLI, the tests and the bundle's `CFBundleLocalizations` (written by `scripts/build-app.sh`) all follow the cases of `Language`.
 3. Run `swift test`. `LocalizationTests` checks every language: it fails on a blank string, on a straight apostrophe, and on a string left identical to English (words that are the same in every language, such as command names, are listed in `everyConstantIsTranslated`; add yours there if a word really does not change).
-4. Look at the result: `AGENTWAKE_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, and `AGENTWAKE_LANGUAGE=<code> .build/debug/agentwake --help` shows the client. Check that nothing is cut off.
+4. Look at the result: `LASTTRACK_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, and `LASTTRACK_LANGUAGE=<code> .build/debug/lasttrack --help` shows the client. Check that nothing is cut off.
 5. Do not translate machine-readable output: JSON keys, state codes, exit codes and log lines are a stable contract, and `--json` replies stay in English.
 6. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`.
 
@@ -92,14 +92,14 @@ Mention in the pull request who reviewed the translation, if it was not you.
 
 ## Releasing
 
-`make release-zip` builds the app and writes `dist/AgentWake-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `AgentWakeVersion.current` runs `.github/workflows/release.yml`, which tests and packs in a job with read-only permissions, then, in a separate job that holds the write permissions, attests the zip and opens a draft release; a maintainer publishes it by hand. The draft stays private until then, but the provenance attestation does not wait: in a public repository it is recorded in the public Sigstore transparency log (zip digest, repository, tag, workflow) as soon as the tag is pushed, so push a tag only for a build you mean to release. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
+`make release-zip` builds the app and writes `dist/LastTrack-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `LastTrackVersion.current` runs `.github/workflows/release.yml`, which tests and packs in a job with read-only permissions, then, in a separate job that holds the write permissions, attests the zip and opens a draft release; a maintainer publishes it by hand. The draft stays private until then, but the provenance attestation does not wait: in a public repository it is recorded in the public Sigstore transparency log (zip digest, repository, tag, workflow) as soon as the tag is pushed, so push a tag only for a build you mean to release. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
 
 ## Commit style
 
 - Plain, imperative English, one change per commit, a subject line that says what changes and, in the body when it is not obvious, why.
 - No co-author trailers, no session or conversation links, and no mention of the tools you used to write the change.
 - No personal names, email addresses or home-folder paths in code, comments, tests, fixtures or docs.
-- Use the constants in `AgentWakeCore` (for example `AgentWakeVersion` and `AgentWakePaths`) wherever code needs the app's name, identifier or file locations. The project name may change, and nothing should have to be hunted down.
+- Use the constants in `LastTrackCore` (for example `LastTrackVersion` and `LastTrackPaths`) wherever code needs the app's name, identifier or file locations. The project name may change, and nothing should have to be hunted down.
 - Comments say why, not what. Code, comments, commit messages and docs are in English.
 - Add or update tests with the change, and a line in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
 

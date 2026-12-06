@@ -1,10 +1,10 @@
-import AgentWakeControl
-import AgentWakeCore
-import AgentWakePower
+import LastTrackControl
+import LastTrackCore
+import LastTrackPower
 import Foundation
 import Testing
 
-@testable import AgentWakeApp
+@testable import LastTrackApp
 
 /// Snapshot source the tests change between ticks.
 private final class SnapshotBox: Sendable {
@@ -98,8 +98,8 @@ private struct Harness {
         supportDirectory: URL? = nil, shutdown: (any ShutdownExecuting)? = nil,
         consent: any AutomationConsentRequesting = NoAutomationConsent(),
         scanGate: ScanGate? = nil,
-        prepare: (AgentWakePaths, UserDefaults) throws -> Void = { _, _ in },
-        controller: ((AgentWakePaths, ManualWallClock) -> any PowerControlling)? = nil
+        prepare: (LastTrackPaths, UserDefaults) throws -> Void = { _, _ in },
+        controller: ((LastTrackPaths, ManualWallClock) -> any PowerControlling)? = nil
     ) throws {
         home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -112,7 +112,7 @@ private struct Harness {
         countdown = CountdownRecorder()
         let snapshots = snapshots
         helpers = FakeHelpers()
-        let paths = AgentWakePaths(home: home, dryRun: dryRun, supportDirectory: supportDirectory)
+        let paths = LastTrackPaths(home: home, dryRun: dryRun, supportDirectory: supportDirectory)
         try prepare(paths, try #require(UserDefaults(suiteName: suite)))
         let dependencies = AppDependencies(
             paths: paths,
@@ -382,7 +382,7 @@ private struct Harness {
     let doctor = try #require(await h.store.respond(to: .doctor).doctor)
     #expect(doctor.dryRun)
     #expect(!doctor.ownsSleepDisabled)
-    #expect(doctor.appVersion == AgentWakeVersion.current)
+    #expect(doctor.appVersion == LastTrackVersion.current)
     #expect(doctor.loginItem == .disabled)
     #expect(doctor.privilegeRule == .unknown, "a dry run never probes sudo")
     #expect(!doctor.notes.isEmpty)
@@ -419,7 +419,7 @@ private struct Harness {
     h.store.stop()
     #expect(!h.power.idleAssertionHeld)
     #expect(h.power.readings().sleepDisabled == false)
-    #expect(h.log.lines.last == "quit: AgentWake stopped")
+    #expect(h.log.lines.last == "quit: Last Track stopped")
     let late = await h.store.respond(to: .status)
     #expect(!late.ok)
 }
@@ -442,20 +442,20 @@ private struct Harness {
     h.store.setLaunchAtLogin(true)
     #expect(h.store.launchAtLogin)
     #expect(h.store.popover.launchAtLogin)
-    #expect(!FileManager.default.fileExists(atPath: AgentWakePaths(home: h.home).launchAgentPlist.path))
-    #expect(h.log.lines.contains { $0.hasPrefix("dry-run: write ") && $0.hasSuffix("com.agentwake.app.plist") })
+    #expect(!FileManager.default.fileExists(atPath: LastTrackPaths(home: h.home).launchAgentPlist.path))
+    #expect(h.log.lines.contains { $0.hasPrefix("dry-run: write ") && $0.hasSuffix("dev.lasttrack.app.plist") })
 }
 
 @Test func launchAgentPlistHasTheSpecKeys() throws {
     let home = FileManager.default.temporaryDirectory.appending(path: "aw-la-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: home) }
-    let agent = LaunchAgentFile(paths: AgentWakePaths(home: home))
+    let agent = LaunchAgentFile(paths: LastTrackPaths(home: home))
     try agent.install()
     #expect(agent.isInstalled)
     let data = try Data(contentsOf: agent.url)
     let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
-    #expect(plist["Label"] as? String == "com.agentwake.app")
-    #expect(plist["ProgramArguments"] as? [String] == [home.path(percentEncoded: false) + "Applications/AgentWake.app/Contents/MacOS/AgentWakeApp"])
+    #expect(plist["Label"] as? String == "dev.lasttrack.app")
+    #expect(plist["ProgramArguments"] as? [String] == [home.path(percentEncoded: false) + "Applications/Last Track.app/Contents/MacOS/LastTrackApp"])
     #expect(plist["RunAtLoad"] as? Bool == true)
     #expect((plist["KeepAlive"] as? [String: Bool]) == ["SuccessfulExit": false])
     #expect(plist["LimitLoadToSessionType"] as? String == "Aqua")
@@ -464,15 +464,15 @@ private struct Harness {
 }
 
 @Test func settingsDomainKeepsDryRunsApart() {
-    #expect(AppDependencies.settingsSuite(dryRun: true) == "com.agentwake.app.dry-run")
-    #expect(AppDependencies.settingsSuite(dryRun: false, mainBundleIdentifier: "com.agentwake.app") == nil)
-    #expect(AppDependencies.settingsSuite(dryRun: false, mainBundleIdentifier: nil) == "com.agentwake.app")
+    #expect(AppDependencies.settingsSuite(dryRun: true) == "dev.lasttrack.app.dry-run")
+    #expect(AppDependencies.settingsSuite(dryRun: false, mainBundleIdentifier: "dev.lasttrack.app") == nil)
+    #expect(AppDependencies.settingsSuite(dryRun: false, mainBundleIdentifier: nil) == "dev.lasttrack.app")
 }
 
 @Test func fileLogAppendsTimestampedSingleLines() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "aw-log-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let url = folder.appending(path: "agentwake.log")
+    let url = folder.appending(path: "lasttrack.log")
     let log = FileEventLog(url: url)
     log.log("first")
     log.log("second\nline")
@@ -488,8 +488,8 @@ private struct Harness {
 @Test func fileLogRotatesWhileItRuns() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "aw-log-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let url = folder.appending(path: "agentwake.log")
-    let rotated = folder.appending(path: "agentwake.log.1")
+    let url = folder.appending(path: "lasttrack.log")
+    let rotated = folder.appending(path: "lasttrack.log.1")
     let log = FileEventLog(url: url, maxBytes: 200)
     defer { log.close() }
     for index in 0..<10 { log.log("line \(index) with some padding to fill the file") }
@@ -532,8 +532,8 @@ private func shortSupportFolder() throws -> URL {
     let drySocket = dry.store.dependencies.paths.controlSocket
     #expect(realSocket != drySocket)
     #expect(drySocket.lastPathComponent == "control-dry-run.sock")
-    #expect(!real.log.lines.contains { $0.contains("another AgentWake") })
-    #expect(!dry.log.lines.contains { $0.contains("another AgentWake") })
+    #expect(!real.log.lines.contains { $0.contains("another Last Track") })
+    #expect(!dry.log.lines.contains { $0.contains("another Last Track") })
     #expect(FileManager.default.fileExists(atPath: realSocket.path(percentEncoded: false)))
     #expect(FileManager.default.fileExists(atPath: drySocket.path(percentEncoded: false)))
 
@@ -663,9 +663,9 @@ private func shortSupportFolder() throws -> URL {
 
 @Test func overriddenSupportFolderGivesTheDryRunItsOwnSettingsStore() {
     let folder = URL(filePath: "/private/tmp/aw-support", directoryHint: .isDirectory)
-    let paths = AgentWakePaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory), dryRun: true, supportDirectory: folder)
+    let paths = LastTrackPaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory), dryRun: true, supportDirectory: folder)
     #expect(AppDependencies.settingsSuite(dryRun: true, paths: paths) == "/private/tmp/aw-support/settings")
-    #expect(AppDependencies.settingsSuite(dryRun: true, paths: AgentWakePaths(home: paths.home, dryRun: true)) == "com.agentwake.app.dry-run")
+    #expect(AppDependencies.settingsSuite(dryRun: true, paths: LastTrackPaths(home: paths.home, dryRun: true)) == "dev.lasttrack.app.dry-run")
 }
 
 // MARK: Hung commands
@@ -699,7 +699,7 @@ private struct NoAssertions: IdleAssertionCreating {
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: home) }
     let log = MemoryEventLog()
-    let paths = AgentWakePaths(home: home)
+    let paths = LastTrackPaths(home: home)
     let power = SystemPowerController(
         paths: paths, log: log,
         environment: SystemPowerEnvironment(
@@ -744,7 +744,7 @@ final class FakeHelpers: HelperProcessControlling {
     func setRunning(_ pids: Set<Int32>) { state.withLock { $0.running = pids } }
     func startTime(pid: Int32) -> Double? { 1_799_999_000 }
     func isRunning(_ helper: HelperProcess, named name: String) -> Bool {
-        name == "agentwake-shutdown-fallback" && state.withLock { $0.running.contains(helper.pid) }
+        name == "lasttrack-shutdown-fallback" && state.withLock { $0.running.contains(helper.pid) }
     }
     func terminate(_ helper: HelperProcess, named name: String) -> Bool {
         guard isRunning(helper, named: name) else { return false }
@@ -1114,7 +1114,7 @@ func aConsentAlreadyDecidedIsNeverAskedAgain(_ permission: AppleEventPermission)
 /// under the harness home, and failures are scripted.
 private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     private let lock = NSLock()
-    private let paths: AgentWakePaths
+    private let paths: LastTrackPaths
     private let clock: ManualWallClock
     private var sleepDisabled = false
     private var privilege: PrivilegeStatus
@@ -1128,7 +1128,7 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     private(set) var ruleRemovals = 0
     private(set) var ruleInstalls = 0
 
-    init(paths: AgentWakePaths, clock: ManualWallClock, privilege: PrivilegeStatus = .installed) {
+    init(paths: LastTrackPaths, clock: ManualWallClock, privilege: PrivilegeStatus = .installed) {
         self.paths = paths
         self.clock = clock
         self.privilege = privilege

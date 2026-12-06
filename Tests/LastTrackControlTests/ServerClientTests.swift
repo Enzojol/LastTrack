@@ -1,5 +1,5 @@
-@testable import AgentWakeControl
-import AgentWakeCore
+@testable import LastTrackControl
+import LastTrackCore
 import Darwin
 import Foundation
 import Testing

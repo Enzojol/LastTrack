@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Darwin
 import Foundation
 
@@ -58,7 +58,7 @@ public enum CommandRunnerError: Error, Equatable, Sendable {
     case spawnFailed(command: String, errno: Int32)
 }
 
-/// The only way AgentWakePower starts a process. Injected so tests assert the exact argv and
+/// The only way LastTrackPower starts a process. Injected so tests assert the exact argv and
 /// nothing is ever executed by them.
 public protocol CommandRunning: Sendable {
     /// Runs with stdin closed and returns its status and output, or `CommandResult.timeout` once

@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Foundation
 import Testing
 
@@ -97,11 +97,11 @@ import Testing
     }
 
     @Test func watchdogPassesPidAndFlagAsParametersNotText() {
-        let flag = URL(filePath: "/Users/a b/Library/Application Support/AgentWake/sleep-disabled-owned")
+        let flag = URL(filePath: "/Users/a b/Library/Application Support/LastTrack/sleep-disabled-owned")
         let command = PowerCommands.watchdog(appPID: 31337, ownershipFlag: flag)
         #expect(command.argv == [
-            "/bin/sh", "-c", PowerCommands.watchdogScript, "agentwake-watchdog", "31337",
-            "/Users/a b/Library/Application Support/AgentWake/sleep-disabled-owned",
+            "/bin/sh", "-c", PowerCommands.watchdogScript, "lasttrack-watchdog", "31337",
+            "/Users/a b/Library/Application Support/LastTrack/sleep-disabled-owned",
         ])
         #expect(!PowerCommands.watchdogScript.contains("31337"))
     }

@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Foundation
 import Testing
 
@@ -58,7 +58,7 @@ import Testing
         }
         let executor = SystemShutdownExecutor(
             power: WriteHookPower(base: power, onWrite: onWrite), log: log, fallbackDelay: 90, runner: runner, appleEvents: events,
-            appPath: "/Users/me/Applications/AgentWake.app", logPath: "/Users/me/Library/Logs/AgentWake/agentwake.log")
+            appPath: "/Users/me/Applications/Last Track.app", logPath: "/Users/me/Library/Logs/LastTrack/lasttrack.log")
         return Rig(executor: executor, runner: runner, events: events, power: power, spawnedAtSend: spawnedAtSend)
     }
 
@@ -208,7 +208,7 @@ import Testing
 
         let command = PowerCommands.shutdownFallback(delay: 90, appPath: "/A.app", logPath: "/l.log")
         #expect(command.executable == "/bin/sh")
-        #expect(Array(command.arguments.dropFirst(2)) == ["agentwake-shutdown-fallback", "90", "/A.app", "/l.log"])
+        #expect(Array(command.arguments.dropFirst(2)) == ["lasttrack-shutdown-fallback", "90", "/A.app", "/l.log"])
         #expect(command.arguments[1] == script, "parameters are positional, never spliced into the script")
     }
 
@@ -232,7 +232,7 @@ import Testing
         #expect(log.lines.allSatisfy { $0.hasPrefix("dry-run: ") })
         #expect(log.lines.first == "dry-run: shutdown tier resetSleepDisabled")
         #expect(log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0"))
-        #expect(log.lines.contains { $0.contains("agentwake-shutdown-fallback 90 /A.app /l.log") })
+        #expect(log.lines.contains { $0.contains("lasttrack-shutdown-fallback 90 /A.app /l.log") })
         let expectedLast = privilege == .installed
             ? "dry-run: shutdown tier sudoShutdown (if the event cannot be sent): /usr/bin/sudo -n /sbin/shutdown -h now"
             : "dry-run: shutdown tier sleepNow (if the event cannot be sent): /usr/bin/pmset sleepnow"

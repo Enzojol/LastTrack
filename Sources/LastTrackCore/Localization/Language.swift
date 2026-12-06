@@ -1,12 +1,12 @@
 import Foundation
 
-/// The languages AgentWake speaks. English is the base; French is complete.
+/// The languages Last Track speaks. English is the base; French is complete.
 ///
 /// # Which language is used
 /// Once per process (`bootstrap()`), the first of these that names a supported language wins:
-/// 1. the `AGENTWAKE_LANGUAGE` environment variable (`en`, `fr`, or a full identifier such as
+/// 1. the `LASTTRACK_LANGUAGE` environment variable (`en`, `fr`, or a full identifier such as
 ///    `fr-CA`);
-/// 2. the `language` key in the app's preferences domain (`defaults write com.agentwake.app
+/// 2. the `language` key in the app's preferences domain (`defaults write dev.lasttrack.app
 ///    language fr`), read by the app and the CLI alike;
 /// 3. the user's preferred languages, in order (the app's own `AppleLanguages`, which System
 ///    Settings writes for a per-app language, then the system list);
@@ -50,7 +50,7 @@ public enum Language: String, CaseIterable, Codable, Sendable {
     // MARK: Resolution
 
     /// Environment variable that overrides everything else.
-    public static let environmentKey = "AGENTWAKE_LANGUAGE"
+    public static let environmentKey = "LASTTRACK_LANGUAGE"
     /// Preference key in the app's domain, shared by the app and the CLI.
     public static let defaultsKey = "language"
 
@@ -72,8 +72,8 @@ public enum Language: String, CaseIterable, Codable, Sendable {
         mainBundleIdentifier: String? = Bundle.main.bundleIdentifier
     ) -> Language {
         // Foundation refuses a suite named after the main bundle: it is `.standard` then.
-        let defaults = mainBundleIdentifier == AgentWakeVersion.bundleIdentifier
-            ? UserDefaults.standard : UserDefaults(suiteName: AgentWakeVersion.bundleIdentifier) ?? .standard
+        let defaults = mainBundleIdentifier == LastTrackVersion.bundleIdentifier
+            ? UserDefaults.standard : UserDefaults(suiteName: LastTrackVersion.bundleIdentifier) ?? .standard
         // A suite also searches the global domain, so this is the app's own list or the system's.
         let preferred = defaults.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages
         return resolve(environment: environment, preference: defaults.string(forKey: defaultsKey), preferredLanguages: preferred)

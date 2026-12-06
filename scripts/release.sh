@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the app and packs the release artifacts into dist/:
 #
-#   dist/AgentWake-<version>.zip   the app bundle, made with ditto (keeps signatures and attributes)
+#   dist/LastTrack-<version>.zip   the app bundle, made with ditto (keeps signatures and attributes)
 #   dist/SHA256SUMS                checksum of the zip, in `shasum -c` format
 #
 # It builds with scripts/build-app.sh, so CODESIGN_IDENTITY, NOTARIZE and NOTARY_PROFILE apply
@@ -9,7 +9,7 @@
 # by printing what to upload.
 #
 #   scripts/release.sh                  build and pack
-#   scripts/release.sh --no-build       pack the existing build/AgentWake.app
+#   scripts/release.sh --no-build       pack the existing build/Last Track.app
 #   RELEASE_TAG=v0.1.0 scripts/release.sh   also fail if the tag differs from the source version
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
@@ -30,7 +30,7 @@ fi
 [[ -d "$APP_BUNDLE" ]] || { echo "no bundle at $APP_BUNDLE: run without --no-build" >&2; exit 1; }
 "$ROOT/scripts/check-version.sh" --bundle "$APP_BUNDLE"
 
-ZIP_NAME="$PRODUCT_NAME-$VERSION.zip"
+ZIP_NAME="$PRODUCT_SLUG-$VERSION.zip"
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
 ditto -c -k --keepParent "$APP_BUNDLE" "$DIST_DIR/$ZIP_NAME"

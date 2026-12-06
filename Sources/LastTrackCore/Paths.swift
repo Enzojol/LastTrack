@@ -2,14 +2,14 @@ import Foundation
 
 /// Every file location the app touches, derived from an injectable home folder so tests can
 /// point the whole app at a temporary directory.
-public struct AgentWakePaths: Equatable, Sendable {
+public struct LastTrackPaths: Equatable, Sendable {
     public var home: URL
     /// Claude Code state folder, `~/.claude` unless overridden.
     public var claudeDirectory: URL
     /// A dry-run instance names every per-instance file differently (socket, lock, ownership flags,
     /// shutdown marker, log), so it can run next to the real app without answering for it.
     public var dryRun: Bool
-    /// Replaces `~/Library/Application Support/AgentWake` (and the log folder) when set.
+    /// Replaces `~/Library/Application Support/LastTrack` (and the log folder) when set.
     public var supportDirectoryOverride: URL?
 
     public init(home: URL, claudeDirectory: URL? = nil, dryRun: Bool = false, supportDirectory: URL? = nil) {
@@ -20,21 +20,21 @@ public struct AgentWakePaths: Equatable, Sendable {
     }
 
     /// The real user's paths, real mode.
-    public static var current: AgentWakePaths { current(dryRun: false, environment: [:]) }
+    public static var current: LastTrackPaths { current(dryRun: false, environment: [:]) }
 
     /// Folder scanned instead of `~/.claude`. Honoured only in dry run.
-    public static let claudeRootOverrideKey = "AGENTWAKE_CLAUDE_ROOT"
+    public static let claudeRootOverrideKey = "LASTTRACK_CLAUDE_ROOT"
     /// Folder holding the socket, flags, settings and log. Honoured only in dry run.
-    public static let supportDirectoryOverrideKey = "AGENTWAKE_SUPPORT_DIR"
+    public static let supportDirectoryOverrideKey = "LASTTRACK_SUPPORT_DIR"
 
     /// The real user's paths for this mode. The two environment overrides apply only in dry run:
     /// a real instance must never be pointed away from the files the installed app uses.
     public static func current(
         dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> AgentWakePaths {
+    ) -> LastTrackPaths {
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
-        guard dryRun else { return AgentWakePaths(home: home) }
-        return AgentWakePaths(
+        guard dryRun else { return LastTrackPaths(home: home) }
+        return LastTrackPaths(
             home: home,
             claudeDirectory: overrideURL(environment[claudeRootOverrideKey]),
             dryRun: true,
@@ -74,11 +74,11 @@ public struct AgentWakePaths: Equatable, Sendable {
         claudeProjects.appending(path: Self.projectFolderName(forCwd: cwd), directoryHint: .isDirectory)
     }
 
-    // MARK: AgentWake's own files
+    // MARK: Last Track's own files
 
     public var applicationSupport: URL {
         supportDirectoryOverride
-            ?? home.appending(path: "Library/Application Support/AgentWake", directoryHint: .isDirectory)
+            ?? home.appending(path: "Library/Application Support/LastTrack", directoryHint: .isDirectory)
     }
 
     /// "-dry-run" in dry run, empty otherwise: appended to every per-instance file name.
@@ -97,7 +97,7 @@ public struct AgentWakePaths: Equatable, Sendable {
         applicationSupport.appending(path: "sleep-disabled-owned\(instanceSuffix)", directoryHint: .notDirectory)
     }
     /// Name prefix of the per-owner flags `sleep-disabled-owned.<id>`, one per acquire, each
-    /// watched by its own watchdog. Present while AgentWake owns `SleepDisabled = 1`, so only what
+    /// watched by its own watchdog. Present while Last Track owns `SleepDisabled = 1`, so only what
     /// we set is ever reset.
     public var ownershipFlagPrefix: String { "sleep-disabled-owned\(instanceSuffix)." }
 
@@ -125,14 +125,14 @@ public struct AgentWakePaths: Equatable, Sendable {
         return folder.appending(path: "settings", directoryHint: .notDirectory).path(percentEncoded: false)
     }
     public var logsDirectory: URL {
-        supportDirectoryOverride ?? home.appending(path: "Library/Logs/AgentWake", directoryHint: .isDirectory)
+        supportDirectoryOverride ?? home.appending(path: "Library/Logs/LastTrack", directoryHint: .isDirectory)
     }
-    /// `agentwake-dry-run.log` in dry run, so a dry run never appends to or rotates the real log.
-    public var logFile: URL { logsDirectory.appending(path: "agentwake\(instanceSuffix).log", directoryHint: .notDirectory) }
+    /// `lasttrack-dry-run.log` in dry run, so a dry run never appends to or rotates the real log.
+    public var logFile: URL { logsDirectory.appending(path: "lasttrack\(instanceSuffix).log", directoryHint: .notDirectory) }
     public var launchAgentPlist: URL {
-        home.appending(path: "Library/LaunchAgents/\(AgentWakeVersion.bundleIdentifier).plist", directoryHint: .notDirectory)
+        home.appending(path: "Library/LaunchAgents/\(LastTrackVersion.bundleIdentifier).plist", directoryHint: .notDirectory)
     }
 
     /// System file installed through the single administrator prompt. Never written directly.
-    public static let sudoersFile = URL(filePath: "/etc/sudoers.d/agentwake", directoryHint: .notDirectory)
+    public static let sudoersFile = URL(filePath: "/etc/sudoers.d/lasttrack", directoryHint: .notDirectory)
 }

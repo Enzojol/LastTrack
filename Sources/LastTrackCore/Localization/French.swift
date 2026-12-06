@@ -1,7 +1,7 @@
 import Foundation
 
-private let app = AgentWakeVersion.appName
-private let cli = AgentWakeVersion.cliName
+private let app = LastTrackVersion.appName
+private let cli = LastTrackVersion.cliName
 
 /// French typography: a no-break space before `:` `;` `?` `!` and `%`, and inside « ». The French
 /// table writes ordinary spaces so the text stays readable, and wraps such strings in `fr(_:)`.
@@ -257,9 +257,9 @@ public struct French: Localization {
         HelpEntry("--grace", ["délai sans agent avant le compte à rebours de 60 s (0 à 3600, 120 par défaut)."]),
         HelpEntry("--timeout", ["abandonne l’attente après ce nombre de secondes (sortie 1)."]),
         HelpEntry("--dry-run", [
-            "parle à une instance lancée avec \(AgentWakeVersion.appExecutableName) --dry-run (son propre socket),",
+            "parle à une instance lancée avec \(LastTrackVersion.appExecutableName) --dry-run (son propre socket),",
             "jamais à l’app installée ; sans instance dry-run, sortie 1. Aussi \(DryRun.environmentKey)=1.",
-            "En dry run, \(AgentWakePaths.supportDirectoryOverrideKey) désigne le dossier de cette instance.",
+            "En dry run, \(LastTrackPaths.supportDirectoryOverrideKey) désigne le dossier de cette instance.",
         ].map(fr)),
     ]
     public let helpSections = [
@@ -271,7 +271,7 @@ public struct French: Localization {
         HelpSection("LANGUE", [
             "La première de vos langues préférées que parle \(app) (anglais, français), sinon l’anglais.",
             "Pour choisir : \(Language.environmentKey)=en|fr pour une commande, ou pour l’app et le CLI à la fois :",
-            "defaults write \(AgentWakeVersion.bundleIdentifier) \(Language.defaultsKey) en   (defaults delete pour revenir)",
+            "defaults write \(LastTrackVersion.bundleIdentifier) \(Language.defaultsKey) en   (defaults delete pour revenir)",
         ].map(fr)),
         HelpSection("ATTENTION", [
             "shutdown arm éteint vraiment le Mac après le dernier agent. À n’armer que sur demande.",
@@ -403,7 +403,7 @@ public struct French: Localization {
 
     public let timedOutCurrentState = fr("délai dépassé, la requête a peut-être été appliquée. État actuel :")
     public let timedOutUnknownState = "délai dépassé, état inconnu, la requête a peut-être été appliquée."
-    public let noDryRunInstance = "aucune instance dry-run lancée (\(AgentWakeVersion.appExecutableName) --dry-run)."
+    public let noDryRunInstance = "aucune instance dry-run lancée (\(LastTrackVersion.appExecutableName) --dry-run)."
     public let appNotInstalled = "l’app n’est pas lancée et n’est pas installée dans ~/Applications."
     public let appLaunchedNoAnswer = "l’app a été lancée mais ne répond pas."
     public let appTimedOut = "l’app ne répond pas (délai dépassé)."

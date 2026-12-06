@@ -14,9 +14,9 @@ First public version. The date is set when the version is tagged.
 - Shutdown-when-done switch: after the last agent has been idle for a grace period (2 minutes by default) a 60 second cancellable countdown starts, then the Mac is asked to shut down. Never armed at launch.
 - One administrator prompt that installs a three-command sudoers rule and a boot-time reset daemon. Nothing else runs as root.
 - Crash safety for the lid-closed hold: ownership flag files, a per-hold watchdog, a launch-time reconcile, and the boot-reset daemon.
-- `agentwake` command-line client with `status`, `agents`, `awake`, `shutdown`, `wait` and `doctor`, stable `--json` output, documented exit codes, and a global `--dry-run`.
-- Claude Code skill (`skill/agentwake`) so an agent can read the same state and flip the same switches.
-- Interface and client in English and French, chosen from `AGENTWAKE_LANGUAGE`, the `language` defaults key or the system's preferred languages. `--json` output is the same in every language.
+- `lasttrack` command-line client with `status`, `agents`, `awake`, `shutdown`, `wait` and `doctor`, stable `--json` output, documented exit codes, and a global `--dry-run`.
+- Claude Code skill (`skill/lasttrack`) so an agent can read the same state and flip the same switches.
+- Interface and client in English and French, chosen from `LASTTRACK_LANGUAGE`, the `language` defaults key or the system's preferred languages. `--json` output is the same in every language.
 - `scripts/install.sh`, `scripts/uninstall.sh` and `scripts/build-app.sh`, a `Makefile` over them, `scripts/release.sh` for the release zip and its checksums, and `scripts/check-version.sh` to keep the bundle and the CLI on the source version.
 - GitHub workflows: build and test on every pull request, and a draft release with an attested zip on version tags (the draft stays private until published; the attestation is recorded publicly when the tag is pushed).
 - Documentation: README (English and French), security model, architecture, compatibility notes, testing checklist and contribution guide.

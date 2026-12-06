@@ -6,14 +6,14 @@ This document is written for a skeptical reader. It says what the app can do wit
 
 Use GitHub's private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. That opens a private advisory visible only to you and the maintainers. Please do not open a public issue for a vulnerability, and do not post exploit details in discussions or pull requests.
 
-Include the version (`agentwake --version`), the output of `agentwake doctor`, what you did, what you expected and what happened. Only the latest released version is supported. Reports are handled on a best-effort basis by volunteers; expect an acknowledgement within about a week.
+Include the version (`lasttrack --version`), the output of `lasttrack doctor`, what you did, what you expected and what happened. Only the latest released version is supported. Reports are handled on a best-effort basis by volunteers; expect an acknowledgement within about a week.
 
 ## What runs with root
 
 Two things, both installed by one administrator prompt that you start and approve yourself:
 
-1. A sudoers rule, `/etc/sudoers.d/agentwake` (mode `0440`, `root:wheel`).
-2. A launch daemon, `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` (mode `0644`, `root:wheel`).
+1. A sudoers rule, `/etc/sudoers.d/lasttrack` (mode `0440`, `root:wheel`).
+2. A launch daemon, `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` (mode `0644`, `root:wheel`).
 
 Nothing else in the app runs as root. The app, the command-line client and the helper scripts it starts all run as your user. The app never asks for an administrator password on its own: the tick loop, the quit path, the watchdog and the launch-time reset never open a prompt. Only a click of yours does (the authorization line under the lid-closed switch, the reset button, or the uninstall script).
 
@@ -35,13 +35,13 @@ sudo matches an argument list exactly when the rule spells one out, and there is
 | `/usr/bin/pmset -a disablesleep 0` | Giving it back. Used when you switch off or quit, by the watchdog after a crash, at launch to clean up after a previous run, and before every shutdown. Without it a hold could not be undone without a password. |
 | `/sbin/shutdown -h now` | A last resort for the shutdown switch, used only when the normal shutdown request cannot be sent at all (the Automation permission is missing or refused). Without it the app puts the Mac to sleep in that case instead. |
 
-The third command is a different kind of power from the first two. The first two change a power setting; the third turns the Mac off. If you would rather not grant it, either skip the administrator prompt (then you lose the lid-closed switch as well) or, after installing, edit the file with `sudo visudo -f /etc/sudoers.d/agentwake` and delete that entry. The app then finds the forced shutdown refused and falls back to putting the Mac to sleep.
+The third command is a different kind of power from the first two. The first two change a power setting; the third turns the Mac off. If you would rather not grant it, either skip the administrator prompt (then you lose the lid-closed switch as well) or, after installing, edit the file with `sudo visudo -f /etc/sudoers.d/lasttrack` and delete that entry. The app then finds the forced shutdown refused and falls back to putting the Mac to sleep.
 
 The app checks that the rule is present with `sudo -n -l /usr/bin/pmset -a disablesleep 1`, at most once a minute. That command lists what is allowed and changes nothing. It does leave a line in the system log each time sudo runs, which is why the check is rate-limited.
 
 ### What an attacker who already runs as you gains
 
-Be clear about the threat: the rule is a standing permission for your user account, not for the app. Any program running as you can run those three commands without a password, whether or not AgentWake is running. A malicious npm install script, a compromised editor extension or a hijacked agent is such a program. What it gains:
+Be clear about the threat: the rule is a standing permission for your user account, not for the app. Any program running as you can run those three commands without a password, whether or not Last Track is running. A malicious npm install script, a compromised editor extension or a hijacked agent is such a program. What it gains:
 
 - It can keep the Mac from sleeping, including with the lid closed in a bag. Result: heat and a flat battery. No data is exposed by that.
 - It can undo the app's own hold. Result: the Mac sleeps when the app meant it to stay awake.
@@ -53,13 +53,13 @@ Nothing user-writable is ever executed as root. In particular the app bundle in 
 
 ## The boot-reset daemon
 
-Why it exists: a lid-closed hold (`SleepDisabled = 1`) set by the app has to be undone. The app does that on quit, a watchdog does it after a crash, and the next launch does it if both failed. This daemon covers the case where none of them got to run, for example a power cut with the hold active. AgentWake assumes `disablesleep` can persist across a reboot (public reports say it does; this has not been tested here), so it resets the setting rather than relying on the reboot.
+Why it exists: a lid-closed hold (`SleepDisabled = 1`) set by the app has to be undone. The app does that on quit, a watchdog does it after a crash, and the next launch does it if both failed. This daemon covers the case where none of them got to run, for example a power cut with the hold active. Last Track assumes `disablesleep` can persist across a reboot (public reports say it does; this has not been tested here), so it resets the setting rather than relying on the reboot.
 
-What it is: a property list in `/Library/LaunchDaemons`, `RunAtLoad`, no `KeepAlive`. It is not loaded when you install it; launchd loads it at the next boot, which is the only time it runs. Its `ProgramArguments` are a fixed `/bin/sh -c` script, a name for `ps`, and one positional argument: `/Users/<your user>/Library/Application Support/AgentWake`. The script, in plain words:
+What it is: a property list in `/Library/LaunchDaemons`, `RunAtLoad`, no `KeepAlive`. It is not loaded when you install it; launchd loads it at the next boot, which is the only time it runs. Its `ProgramArguments` are a fixed `/bin/sh -c` script, a name for `ps`, and one positional argument: `/Users/<your user>/Library/Application Support/LastTrack`. The script, in plain words:
 
 1. Take the folder argument. Derive the user name from it and exit silently if the name does not match `[a-z_][a-z0-9_-]*`.
-2. Exit silently unless the folder is exactly `/Users/<that name>/Library/Application Support/AgentWake`.
-3. Look for AgentWake's ownership flag files in that folder: `sleep-disabled-owned` and `sleep-disabled-owned.*`. Exit silently if there is none.
+2. Exit silently unless the folder is exactly `/Users/<that name>/Library/Application Support/LastTrack`.
+3. Look for Last Track's ownership flag files in that folder: `sleep-disabled-owned` and `sleep-disabled-owned.*`. Exit silently if there is none.
 4. Only then run `/usr/bin/pmset -a disablesleep 0`, and delete the flag files if that succeeded.
 
 The dry-run flags (`sleep-disabled-owned-dry-run.*`) never match. Without a flag the daemon does nothing, so a `SleepDisabled` that someone else set is never touched.
@@ -73,13 +73,13 @@ If your user name does not match the pattern, the installer refuses and nothing 
 
 ## The control socket
 
-The app listens on `~/Library/Application Support/AgentWake/control.sock`, a Unix domain socket. The folder is created with mode `0700` (or tightened to it if it already exists and is yours) and the socket is `chmod`ed to `0600` before it starts listening, so there is no window with a wider mode. An instance lock (`control.lock`, taken with `flock`) means a second copy exits without touching the socket. A stale socket file is removed only by the lock holder, and only if nothing answers on it; a path occupied by something that is not a socket is left alone.
+The app listens on `~/Library/Application Support/LastTrack/control.sock`, a Unix domain socket. The folder is created with mode `0700` (or tightened to it if it already exists and is yours) and the socket is `chmod`ed to `0600` before it starts listening, so there is no window with a wider mode. An instance lock (`control.lock`, taken with `flock`) means a second copy exits without touching the socket. A stale socket file is removed only by the lock holder, and only if nothing answers on it; a path occupied by something that is not a socket is left alone.
 
 Protocol: one JSON request line (at most 1 MiB) in, one JSON line out, then the connection closes. Each connection has a short deadline.
 
 There is no authentication beyond the file permissions. Any process running as you can talk to the socket and flip the switches, including arming the shutdown. That gives it nothing the sudoers rule did not already give it, and it is the reason the socket is local and not on a network port. Other users on the Mac cannot reach it; root can, as always.
 
-Requests sent by `agentwake --dry-run` carry `"requireDryRun": true`, which a real instance refuses. This is a guard against test mistakes, not a security boundary.
+Requests sent by `lasttrack --dry-run` carry `"requireDryRun": true`, which a real instance refuses. This is a guard against test mistakes, not a security boundary.
 
 ## What is read, and what is stored
 
@@ -91,12 +91,12 @@ What the app keeps:
 
 | Where | What |
 |---|---|
-| Memory only | Session titles, working directories, ids and states, shown in the popover and returned by `agentwake status` and `agents` |
-| `~/Library/Application Support/AgentWake/` | The socket and lock, ownership flags (small marker files holding process ids), a marker for a shutdown that just fired (a time and a helper's pid) |
-| `~/Library/Logs/AgentWake/agentwake.log` | One English line per state change and per system action; no session names, no working directories, no transcript contents. A line about a failure can include the path of a file the app manages (its socket, a marker, the login item), which is under your home folder and so contains your user name. Rotated once at 2 MiB |
-| The `com.agentwake.app` preferences domain | Six settings: lid-closed switch and scope, idle-sleep setting, battery floor, grace period, waiting patience. Plus an optional `language` key that the app never writes, only reads if you set it yourself (`defaults write com.agentwake.app language fr`). The shutdown switch is never saved |
+| Memory only | Session titles, working directories, ids and states, shown in the popover and returned by `lasttrack status` and `agents` |
+| `~/Library/Application Support/LastTrack/` | The socket and lock, ownership flags (small marker files holding process ids), a marker for a shutdown that just fired (a time and a helper's pid) |
+| `~/Library/Logs/LastTrack/lasttrack.log` | One English line per state change and per system action; no session names, no working directories, no transcript contents. A line about a failure can include the path of a file the app manages (its socket, a marker, the login item), which is under your home folder and so contains your user name. Rotated once at 2 MiB |
+| The `dev.lasttrack.app` preferences domain | Six settings: lid-closed switch and scope, idle-sleep setting, battery floor, grace period, waiting patience. Plus an optional `language` key that the app never writes, only reads if you set it yourself (`defaults write dev.lasttrack.app language fr`). The shutdown switch is never saved |
 
-`agentwake status` and `agentwake agents` print session titles and working directories, which are often project names. Look at them before pasting them anywhere public. `agentwake doctor` prints versions and permission states only, and no session names.
+`lasttrack status` and `lasttrack agents` print session titles and working directories, which are often project names. Look at them before pasting them anywhere public. `lasttrack doctor` prints versions and permission states only, and no session names.
 
 ## Network
 
@@ -127,19 +127,19 @@ scripts/uninstall.sh --keep-privilege  # leave the sudoers rule and the daemon i
 scripts/uninstall.sh --purge           # also delete the log and the settings
 ```
 
-The script quits the app, which resets `SleepDisabled` if it owns it. It then runs the installed app once with `--uninstall-cleanup`, which resets anything still owned and removes `/etc/sudoers.d/agentwake` and the daemon through the same kind of administrator dialog. Finally it removes the bundle, the login item, the command-line link and the skill link. The script itself never calls `sudo`.
+The script quits the app, which resets `SleepDisabled` if it owns it. It then runs the installed app once with `--uninstall-cleanup`, which resets anything still owned and removes `/etc/sudoers.d/lasttrack` and the daemon through the same kind of administrator dialog. Finally it removes the bundle, the login item, the command-line link and the skill link. The script itself never calls `sudo`.
 
 By hand, if the app is already gone:
 
 ```sh
-launchctl bootout "gui/$(id -u)/com.agentwake.app"    # quits the app, which gives SleepDisabled back
-pkill -TERM -x AgentWakeApp                           # in case it was started another way
+launchctl bootout "gui/$(id -u)/dev.lasttrack.app"    # quits the app, which gives SleepDisabled back
+pkill -TERM -x LastTrackApp                           # in case it was started another way
 sudo pmset -a disablesleep 0
-sudo rm -f /etc/sudoers.d/agentwake /Library/LaunchDaemons/com.agentwake.boot-reset.plist
-rm -rf ~/Applications/AgentWake.app ~/Library/LaunchAgents/com.agentwake.app.plist \
-       ~/.local/bin/agentwake ~/.claude/skills/agentwake \
-       ~/Library/Application\ Support/AgentWake ~/Library/Logs/AgentWake
-defaults delete com.agentwake.app
+sudo rm -f /etc/sudoers.d/lasttrack /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist
+rm -rf ~/Applications/Last Track.app ~/Library/LaunchAgents/dev.lasttrack.app.plist \
+       ~/.local/bin/lasttrack ~/.claude/skills/lasttrack \
+       ~/Library/Application\ Support/LastTrack ~/Library/Logs/LastTrack
+defaults delete dev.lasttrack.app
 ```
 
 Also remove the Automation entry in System Settings > Privacy & Security > Automation if you want the permission gone.

@@ -1,6 +1,6 @@
 # Compatibility with Claude Code
 
-AgentWake finds working agents by reading files that Claude Code already writes. It installs no hook. The price of that choice is that it depends on file formats which Claude Code's maker does not promise to keep. This page lists exactly what is read, what is known about its stability, and how the app behaves when a format changes.
+Last Track finds working agents by reading files that Claude Code already writes. It installs no hook. The price of that choice is that it depends on file formats which Claude Code's maker does not promise to keep. This page lists exactly what is read, what is known about its stability, and how the app behaves when a format changes.
 
 ## Version tested
 
@@ -10,7 +10,7 @@ AgentWake finds working agents by reading files that Claude Code already writes.
 | macOS | 26.6.1 |
 | Swift | 6.3 |
 
-`agentwake doctor` prints the Claude Code version it sees, taken from the `version` field of the newest session file. Other versions may work; a different file layout shows up as sessions the app does not recognize (see "When a format changes").
+`lasttrack doctor` prints the Claude Code version it sees, taken from the `version` field of the newest session file. Other versions may work; a different file layout shows up as sessions the app does not recognize (see "When a format changes").
 
 ## What is read
 
@@ -32,7 +32,7 @@ One file per live Claude Code process. Only `*.json` is matched: the sibling `.k
 | `procStart` | Guard against a reused pid: it must name the same start second as the kernel's record |
 | `updatedAt`, `startedAt` | Fallbacks for the state's start time; `startedAt` also tells a child that belongs to an earlier process of a resumed session |
 | `entrypoint` | Carried along into the status output |
-| `version` | `agentwake doctor` only |
+| `version` | `lasttrack doctor` only |
 
 A file is kept only if its process is alive and looks like Claude Code (the process name, an executable under `claude/versions/` or a bundled `claude-code/`, or an npm entry point), unless its `procStart` already proves the match. Files left by a crash, or whose pid is now another program, are dropped.
 
@@ -43,7 +43,7 @@ The session transcript. It is read incrementally (only bytes appended since the 
 - `{"type":"custom-title","customTitle":...}`, written when you rename a session;
 - `{"type":"ai-title","aiTitle":...}`, the title Claude Code generates.
 
-Lines longer than 16 KiB are never parsed for titles. The display name is the first of: your rename, a name a person gave, the generated title, the derived name, the last component of `cwd`. Titles are shown in the popover and in `agentwake status`; they are not logged.
+Lines longer than 16 KiB are never parsed for titles. The display name is the first of: your rename, a name a person gave, the generated title, the derived name, the last component of `cwd`. Titles are shown in the popover and in `lasttrack status`; they are not logged.
 
 ### Subagents and workflow agents
 
@@ -73,26 +73,26 @@ This is from Claude Code's public documentation as read on 2026-12-06. Check the
 
 | Signal | Status |
 |---|---|
-| `claude agents --json` | **Documented**, and described as the supported way to read session state from outside Claude Code (for example from a status bar). It is part of the agent view, which is labelled a research preview whose interface may change. AgentWake does not call it today. |
+| `claude agents --json` | **Documented**, and described as the supported way to read session state from outside Claude Code (for example from a status bar). It is part of the agent view, which is labelled a research preview whose interface may change. Last Track does not call it today. |
 | `~/.claude/sessions/*.json` | The folder's existence and purpose are documented ("one small file per running session, used to detect concurrent sessions and crashes"). The fields are not: they were observed, not promised. |
 | `~/.claude/projects/<project>/<session>.jsonl` and `<session>/subagents/` | Their existence is documented as application data (the conversation transcript and subagent transcripts in the same format). No stability promise for the format. |
 | Workflow journals, `meta.json` files, background-command shell snapshots | Not found in the documentation. Read from observation. |
 | Third-party tools reading `~/.claude` | No statement found either way. Treat this as unknown, not as permission. |
 
-In short: the supported route exists and is `claude agents --json`; the files AgentWake reads are the ones it can read without Claude Code running anything for it, and they are not a contract. A cross-check against the supported route is a candidate for future work.
+In short: the supported route exists and is `claude agents --json`; the files Last Track reads are the ones it can read without Claude Code running anything for it, and they are not a contract. A cross-check against the supported route is a candidate for future work.
 
 ## When a format changes
 
 The app is built to fail toward doing less damage, in a visible way:
 
 - A file that no longer parses is skipped. A `<pid>.json` that does not parse but belongs to a live Claude Code process is counted as an unrecognized session.
-- A session whose `status` is a value the app does not know is "uncertain". So is an unrecognized file. An uncertain session is never counted as an agent, never keeps the Mac awake, **and holds the shutdown off**: the grace period does not run and a running countdown is cancelled. `agentwake status` and `doctor` say how many there are (`uncertainCount`).
+- A session whose `status` is a value the app does not know is "uncertain". So is an unrecognized file. An uncertain session is never counted as an agent, never keeps the Mac awake, **and holds the shutdown off**: the grace period does not run and a running countdown is cancelled. `lasttrack status` and `doctor` say how many there are (`uncertainCount`).
 - A sessions folder that exists but cannot be read, or an empty process table while a session claims to be idle or unknown, marks the scan as failed (`scanFailed`). That also holds the shutdown off.
 - Renamed or moved subagent and workflow files make those children disappear from the list. The parent session still shows, and while it is busy it still counts as work. A parent that is idle and only waits on its children would look finished; see the remaining risk below.
 - If a title line changes shape, the session falls back to its `name` or the last component of its working directory.
 
-The risk that remains: a change that makes a working session look `idle` with no children would let an armed shutdown start while work goes on. The countdown is visible and cancellable for 60 seconds, which is the last line of defence. If you see a mismatch between the popover and what Claude Code is doing, run `agentwake doctor`, and please file an issue with its output and your Claude Code version.
+The risk that remains: a change that makes a working session look `idle` with no children would let an armed shutdown start while work goes on. The countdown is visible and cancellable for 60 seconds, which is the last line of defence. If you see a mismatch between the popover and what Claude Code is doing, run `lasttrack doctor`, and please file an issue with its output and your Claude Code version.
 
 ## Reporting a format change
 
-Use the bug form and include `agentwake doctor` output (it contains versions and permission states, no session names) and the Claude Code version. If you are comfortable sharing it, the **names of the keys** that changed in a session file (not their values) help most.
+Use the bug form and include `lasttrack doctor` output (it contains versions and permission states, no session names) and the Claude Code version. If you are comfortable sharing it, the **names of the keys** that changed in a session file (not their values) help most.

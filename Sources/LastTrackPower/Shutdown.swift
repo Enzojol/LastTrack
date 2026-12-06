@@ -1,10 +1,10 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
 /// Real shutdown. Never exercised by tests or agents.
 ///
 /// `execute(cancellation:)` issues the tiers and returns at once; nothing that has to wait lives in the app,
-/// because a graceful shutdown asks AgentWake itself to quit:
+/// because a graceful shutdown asks Last Track itself to quit:
 /// 1. `.resetSleepDisabled`: `power.setSleepDisabled(false)` (the setting survives a reboot, and
 ///    `pmset sleepnow` obeys it). A failure is logged and reported; the next tiers still run.
 /// 2. `.appleEvent`: `kAEShutDown` to loginwindow, graceful, sent only when the Automation consent
@@ -13,7 +13,7 @@ import Foundation
 /// 3. Delivered: just before the send, `.fallbackHelper` is spawned detached (setsid, stdio to
 ///    /dev/null), so the quit loginwindow sends cannot come first. After `fallbackDelay` seconds, if
 ///    the Mac is still up (an app with unsaved work refused) and nobody used the keyboard or mouse
-///    meanwhile, it runs `pmset sleepnow` and reopens AgentWake. It never forces a power-off. If
+///    meanwhile, it runs `pmset sleepnow` and reopens Last Track. It never forces a power-off. If
 ///    the send throws, the helper is terminated and the event counts as not sent.
 /// 4. Not sent: `sudo -n /sbin/shutdown -h now` at once when the sudoers rule exists; if that fails,
 ///    or without the rule, `pmset sleepnow`. A timed-out sudo shutdown is never retried. No helper.
@@ -164,7 +164,7 @@ public final class DryRunShutdownExecutor: ShutdownExecuting {
     public let appPath: String
     public let logPath: String
 
-    public init(power: any PowerControlling, log: any EventLogging, appPath: String = "AgentWake.app", logPath: String = "agentwake.log") {
+    public init(power: any PowerControlling, log: any EventLogging, appPath: String = "Last Track.app", logPath: String = "lasttrack.log") {
         self.power = power
         self.log = log
         self.appPath = appPath
@@ -208,7 +208,7 @@ public final class DryRunShutdownExecutor: ShutdownExecuting {
 
 /// The one place that picks real or dry-run implementations.
 public enum PowerModule {
-    public static func controller(dryRun: Bool, paths: AgentWakePaths, log: any EventLogging) -> any PowerControlling {
+    public static func controller(dryRun: Bool, paths: LastTrackPaths, log: any EventLogging) -> any PowerControlling {
         guard dryRun else { return SystemPowerController(paths: paths, log: log) }
         // Real, read-only readings; the privilege is assumed rather than probed because the probe
         // runs sudo, which a dry run must not.
@@ -218,7 +218,7 @@ public enum PowerModule {
     /// In dry-run mode a non-dry-run controller is wrapped, so tier 1 can never write for real.
     public static func shutdownExecutor(
         dryRun: Bool, power: any PowerControlling, log: any EventLogging,
-        appPath: String = "AgentWake.app", logPath: String = "agentwake.log"
+        appPath: String = "Last Track.app", logPath: String = "lasttrack.log"
     ) -> any ShutdownExecuting {
         guard dryRun else { return SystemShutdownExecutor(power: power, log: log, appPath: appPath, logPath: logPath) }
         let safe: any PowerControlling = power is DryRunPowerController

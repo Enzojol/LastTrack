@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import SwiftUI
 
 /// Callbacks from the views to the app. The views never act on their own.
@@ -141,7 +141,7 @@ public struct BarLabel: View {
     }
 }
 
-/// Content of the floating countdown panel (the window itself belongs to AgentWakeApp).
+/// Content of the floating countdown panel (the window itself belongs to LastTrackApp).
 ///
 /// The seconds left, very large, and a large "Cancel" button calling `onCancel`, in the same look
 /// as the popover.

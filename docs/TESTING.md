@@ -11,7 +11,7 @@ The suite (swift-testing, one target per library) runs with fakes for everything
 One test is opt-in. It scans your real `~/.claude` with the production process inspector, prints what it found (names, states, counts and timings, never message contents) and measures the cost of a scan:
 
 ```sh
-AGENTWAKE_LIVE_SCAN=1 swift test --filter LiveScan
+LASTTRACK_LIVE_SCAN=1 swift test --filter LiveScan
 ```
 
 To see what the app would do without doing it, run a dry-run instance; see [CONTRIBUTING.md](../CONTRIBUTING.md#dry-run-rules).
@@ -21,34 +21,34 @@ To see what the app would do without doing it, run a dry-run instance; see [CONT
 Everything above is tested with fakes and in dry-run mode. The steps below need your password, your lid or a real shutdown, so they are yours to run after installing. Save your work first, and keep the log open in a terminal while you do them:
 
 ```sh
-tail -f ~/Library/Logs/AgentWake/agentwake.log
+tail -f ~/Library/Logs/LastTrack/lasttrack.log
 ```
 
-The controls are named here by what they do; their on-screen labels come from the string table in `Sources/AgentWakeCore/Localization` and depend on the app's language.
+The controls are named here by what they do; their on-screen labels come from the string table in `Sources/LastTrackCore/Localization` and depend on the app's language.
 
 1. **Privilege prompt.** Turn on the lid-closed switch, then tap the authorization line under it. You should get exactly one administrator dialog. Afterwards:
-   - `ls -l /etc/sudoers.d/agentwake` shows `-r--r----- root wheel`;
+   - `ls -l /etc/sudoers.d/lasttrack` shows `-r--r----- root wheel`;
    - `sudo -n -l /usr/bin/pmset -a disablesleep 1` exits 0 without asking for a password;
-   - `agentwake doctor` says the rule is installed.
+   - `lasttrack doctor` says the rule is installed.
 
    Run it a second time and cancel the dialog: the switch should stay on its authorization line and the log should say the prompt was cancelled. If the rule is installed but `sudo -n -l` still refuses, `/etc/sudoers` lacks `#includedir /private/etc/sudoers.d`.
 
 2. **Lid closed, on AC.** With an agent working and the switch on, check that `pmset -g | grep -i sleepdisabled` prints `SleepDisabled 1` (it prints nothing when the setting is off) and the menu-bar icon shows the held-awake symbol. Close the lid for a few minutes; the agent should keep going (Wi-Fi up, transcript still growing). Open the lid, turn the switch off, and the line disappears.
 
-3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`defaults write com.agentwake.app batteryFloor -int 90` while the app is not running, then relaunch), the lid row should say the hold was cut because of the battery, and the `SleepDisabled 1` line should disappear. Set the floor back to 15 afterwards.
+3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`defaults write dev.lasttrack.app batteryFloor -int 90` while the app is not running, then relaunch), the lid row should say the hold was cut because of the battery, and the `SleepDisabled 1` line should disappear. Set the floor back to 15 afterwards.
 
-4. **Watchdog.** With `SleepDisabled` at 1 from the app, run `kill -9 $(pgrep -x AgentWakeApp)`. Within about 5 seconds, `pmset -g` should no longer show `SleepDisabled 1`, and no `~/Library/Application Support/AgentWake/sleep-disabled-owned.*` file should be left. launchd then restarts the app, disarmed.
+4. **Watchdog.** With `SleepDisabled` at 1 from the app, run `kill -9 $(pgrep -x LastTrackApp)`. Within about 5 seconds, `pmset -g` should no longer show `SleepDisabled 1`, and no `~/Library/Application Support/LastTrack/sleep-disabled-owned.*` file should be left. launchd then restarts the app, disarmed.
 
-5. **A real shutdown.** Run `agentwake doctor` first: the graceful request is only sent when the Apple-event permission says `granted`; otherwise the app shuts down through sudo (with the rule) or puts the Mac to sleep.
-   - Start a short agent task, arm with `agentwake shutdown arm --grace 10`, and let the task finish. After 10 seconds the countdown panel appears with a sound, and Return or the cancel button stops it. Run it once to cancel and once to the end. At zero the Mac should shut down normally.
-   - The first time you arm, macOS shows the Automation dialog for the app (asked at arm time, while you are at the Mac, never at shutdown time); the line under the switch and the output of `agentwake shutdown arm` say so until you answer. After a refusal macOS does not ask again: the line then says what happens instead and where to change it (System Settings > Privacy & Security > Automation).
+5. **A real shutdown.** Run `lasttrack doctor` first: the graceful request is only sent when the Apple-event permission says `granted`; otherwise the app shuts down through sudo (with the rule) or puts the Mac to sleep.
+   - Start a short agent task, arm with `lasttrack shutdown arm --grace 10`, and let the task finish. After 10 seconds the countdown panel appears with a sound, and Return or the cancel button stops it. Run it once to cancel and once to the end. At zero the Mac should shut down normally.
+   - The first time you arm, macOS shows the Automation dialog for the app (asked at arm time, while you are at the Mac, never at shutdown time); the line under the switch and the output of `lasttrack shutdown arm` say so until you answer. After a refusal macOS does not ask again: the line then says what happens instead and where to change it (System Settings > Privacy & Security > Automation).
    - Once with an unsaved document open in TextEdit, to see the refusal: the shutdown stops, the panel says the Mac will sleep in N seconds if it is still on, and 90 seconds later the Mac goes to sleep (if you did not touch it) instead of shutting down; the cancel button stops that.
    - After the reboot, check that `pmset -g` does not show `SleepDisabled 1` and that the app came back disarmed.
 
-6. **Boot-reset daemon.** With the daemon installed (`agentwake doctor` says so), leave a flag file behind on purpose: with `SleepDisabled` at 1 from the app, hold the power button to force a power-off, or pull the power. After boot, `pmset -g` should not show `SleepDisabled 1` and no `sleep-disabled-owned*` file should be left. Skip this step if you are not willing to force a power-off. It cannot tell you whether the setting would have survived the reboot without the daemon; that stays an open question, see [SECURITY.md](../SECURITY.md#known-limits).
+6. **Boot-reset daemon.** With the daemon installed (`lasttrack doctor` says so), leave a flag file behind on purpose: with `SleepDisabled` at 1 from the app, hold the power button to force a power-off, or pull the power. After boot, `pmset -g` should not show `SleepDisabled 1` and no `sleep-disabled-owned*` file should be left. Skip this step if you are not willing to force a power-off. It cannot tell you whether the setting would have survived the reboot without the daemon; that stays an open question, see [SECURITY.md](../SECURITY.md#known-limits).
 
 7. **Login.** Log out and back in (or reboot): the menu-bar icon should come back by itself, and the launch-at-login entry in the footer menu should be ticked.
 
-8. **Uninstall.** Run `scripts/uninstall.sh`, accept the one administrator dialog, and check that `/etc/sudoers.d/agentwake` and `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` are gone and `pmset -g` does not show `SleepDisabled 1`.
+8. **Uninstall.** Run `scripts/uninstall.sh`, accept the one administrator dialog, and check that `/etc/sudoers.d/lasttrack` and `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` are gone and `pmset -g` does not show `SleepDisabled 1`.
 
 9. **Older macOS.** The package declares macOS 14 as its minimum, but it has only been run on macOS 26. On a Mac with macOS 14 or 15, install a build made on macOS 26 (Xcode 26 does not install on macOS 14), then check that the popover opens and lists agents, that both switches and the shutdown countdown behave as on macOS 26, and that the switch track changes colour as the thumb slides.

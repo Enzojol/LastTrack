@@ -280,7 +280,7 @@ extension Array where Element == ShutdownTierResult {
 
 // MARK: Helper processes
 
-/// A detached helper AgentWake started, identified by pid and kernel start time (pid-reuse guard).
+/// A detached helper Last Track started, identified by pid and kernel start time (pid-reuse guard).
 public struct HelperProcess: Codable, Equatable, Sendable {
     public var pid: Int32
     /// Seconds since 1970; nil when it could not be read.
@@ -292,7 +292,7 @@ public struct HelperProcess: Codable, Equatable, Sendable {
     }
 }
 
-/// Finds and stops AgentWake's own detached helpers. Every signal is preceded by a check that the
+/// Finds and stops Last Track's own detached helpers. Every signal is preceded by a check that the
 /// pid still is that helper, so a reused pid is never signalled.
 public protocol HelperProcessControlling: Sendable {
     func startTime(pid: Int32) -> Double?

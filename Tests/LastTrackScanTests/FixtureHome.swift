@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Darwin
 import Foundation
 
@@ -12,7 +12,7 @@ struct FixtureHome {
     let root: URL
     let claude: URL
 
-    var paths: AgentWakePaths { AgentWakePaths(home: root, claudeDirectory: claude) }
+    var paths: LastTrackPaths { LastTrackPaths(home: root, claudeDirectory: claude) }
 
     static var fixturesFolder: URL {
         URL(filePath: #filePath).deletingLastPathComponent().appending(path: ".fixtures", directoryHint: .isDirectory)
@@ -55,7 +55,7 @@ struct FixtureHome {
 
     static func empty(copying fixture: String? = nil) throws -> FixtureHome {
         let root = FileManager.default.temporaryDirectory
-            .appending(path: "agentwake-scan-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "lasttrack-scan-\(UUID().uuidString)", directoryHint: .isDirectory)
         let claude = root.appending(path: ".claude", directoryHint: .isDirectory)
         if let fixture {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

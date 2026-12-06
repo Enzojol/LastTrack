@@ -1,11 +1,11 @@
-import AgentWakeCore
-import AgentWakePower
-import AgentWakeScan
+import LastTrackCore
+import LastTrackPower
+import LastTrackScan
 import Foundation
 
 /// Everything the store talks to, injected so a dry-run or test configuration is one value.
 struct AppDependencies: Sendable {
-    var paths: AgentWakePaths
+    var paths: LastTrackPaths
     /// Runs off the main actor. Production: `SessionScanner.scan()`.
     var scan: @Sendable () -> Snapshot
     var power: any PowerControlling
@@ -24,9 +24,9 @@ struct AppDependencies: Sendable {
 
     /// Production wiring; `dryRun` swaps every system action for a log line.
     static func live(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppDependencies {
-        let paths = AgentWakePaths.current(dryRun: dryRun, environment: environment)
+        let paths = LastTrackPaths.current(dryRun: dryRun, environment: environment)
         let log = FileEventLog(url: paths.logFile, echoToStandardError: dryRun)
-        for key in AgentWakePaths.ignoredOverrides(dryRun: dryRun, environment: environment) {
+        for key in LastTrackPaths.ignoredOverrides(dryRun: dryRun, environment: environment) {
             log.log("launch: \(key) ignored, it is honoured only with --dry-run")
         }
         if dryRun {
@@ -51,21 +51,21 @@ struct AppDependencies: Sendable {
 
     /// The bundle the shutdown follow-up reopens: this one when it is an app bundle, else the
     /// installed copy.
-    static func reopenPath(paths: AgentWakePaths, bundle: URL = Bundle.main.bundleURL) -> String {
+    static func reopenPath(paths: LastTrackPaths, bundle: URL = Bundle.main.bundleURL) -> String {
         let url = bundle.pathExtension == "app" ? bundle : InstalledApp.bundle(home: paths.home)
         return url.path(percentEncoded: false)
     }
 
-    /// The real settings live in the `com.agentwake.app` domain, which is also where the CLI reads
+    /// The real settings live in the `dev.lasttrack.app` domain, which is also where the CLI reads
     /// `waitingPatience` without the app. A dry run keeps its own domain so switching lid-awake on
-    /// in a test never carries over to the installed app; with `AGENTWAKE_SUPPORT_DIR` its store is
+    /// in a test never carries over to the installed app; with `LASTTRACK_SUPPORT_DIR` its store is
     /// a plist inside that folder instead.
     static func settingsSuite(
-        dryRun: Bool, paths: AgentWakePaths? = nil, mainBundleIdentifier: String? = Bundle.main.bundleIdentifier
+        dryRun: Bool, paths: LastTrackPaths? = nil, mainBundleIdentifier: String? = Bundle.main.bundleIdentifier
     ) -> String? {
-        if dryRun { return paths?.overriddenSettingsSuite ?? AgentWakeVersion.bundleIdentifier + ".dry-run" }
+        if dryRun { return paths?.overriddenSettingsSuite ?? LastTrackVersion.bundleIdentifier + ".dry-run" }
         // A suite named after the app's own bundle id is refused by Foundation; it is `.standard` then.
-        return mainBundleIdentifier == AgentWakeVersion.bundleIdentifier ? nil : AgentWakeVersion.bundleIdentifier
+        return mainBundleIdentifier == LastTrackVersion.bundleIdentifier ? nil : LastTrackVersion.bundleIdentifier
     }
 }
 

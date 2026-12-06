@@ -1,11 +1,11 @@
-import AgentWakeCore
-import AgentWakeUI
+import LastTrackCore
+import LastTrackUI
 import AppKit
 import SwiftUI
 
 /// Menu-bar only (`LSUIElement` in the bundle's Info.plist). Started from main.swift, because
 /// `@main` cannot live in main.swift and flags must be handled before SwiftUI starts.
-struct AgentWakeMenuBarApp: App {
+struct LastTrackMenuBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {

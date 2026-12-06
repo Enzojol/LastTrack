@@ -1,35 +1,35 @@
 # Architecture
 
-AgentWake is one Swift package (SwiftPM only, Swift 6 language mode, runs on macOS 14 and later, built with the macOS 26 SDK) with seven libraries and two executables. The design rule is that everything that decides is pure, and everything that touches the system sits behind a small protocol, so the whole app can run end to end in a dry-run mode and be tested with fakes.
+Last Track is one Swift package (SwiftPM only, Swift 6 language mode, runs on macOS 14 and later, built with the macOS 26 SDK) with seven libraries and two executables. The design rule is that everything that decides is pure, and everything that touches the system sits behind a small protocol, so the whole app can run end to end in a dry-run mode and be tested with fakes.
 
 ## Modules
 
 ```mermaid
 graph TD
-    Core[AgentWakeCore]
-    Scan[AgentWakeScan] --> Core
-    Policy[AgentWakePolicy] --> Core
-    Power[AgentWakePower] --> Core
-    Control[AgentWakeControl] --> Core
-    UI[AgentWakeUI] --> Core
-    App[AgentWakeApp<br/>menu-bar app] --> Scan & Policy & Power & Control & UI
-    CLI[agentwake<br/>command line] --> Scan & Power & Control
+    Core[LastTrackCore]
+    Scan[LastTrackScan] --> Core
+    Policy[LastTrackPolicy] --> Core
+    Power[LastTrackPower] --> Core
+    Control[LastTrackControl] --> Core
+    UI[LastTrackUI] --> Core
+    App[LastTrackApp<br/>menu-bar app] --> Scan & Policy & Power & Control & UI
+    CLI[lasttrack<br/>command line] --> Scan & Power & Control
 ```
 
 | Module | Role | Notable pieces |
 |---|---|---|
-| `AgentWakeCore` | Models and seams. No I/O of its own beyond what is injected. | `Snapshot` and `WorkRule` (what counts as work), `PolicyState`, `PolicyInput`, `PolicyEffect`, `Settings`, `Tunables`, `AgentWakePaths` (every file location), the control protocol and status report types, `PopoverState`, and the protocols in `Seams.swift` (`ProcessInspecting`, `WallClock`, `PowerReading`, `PowerControlling`, `ShutdownExecuting`, ...) |
-| `AgentWakeScan` | Reads Claude Code's files into a `Snapshot`. | `SessionScanner` (incremental, cached), `ClaudeFormats` (tolerant parsers), `SystemProcessInspector` (kill, sysctl, libproc; no subprocess), `FileProbe` |
-| `AgentWakePolicy` | The decision state machine. | `Policy.step(state, input) -> (state, [effect])`. No clock, no I/O, no globals. |
-| `AgentWakePower` | Everything that acts on or reads the system. | `SystemPowerController` (sudo + pmset, ownership flags, watchdog), `PowerCommands` (every external command and fixed script in one place), `SudoersRule` and `BootResetDaemon`, `Shutdown` (the tiers), `AppleEvents` (loginwindow event and permission probe), `IdleAssertion`, `PowerProbe` (IORegistry, battery, thermal), `DryRunPowerController` |
-| `AgentWakeControl` | Local control channel and the CLI's logic. | `ControlServer` (Unix socket), `ControlClient`, `CLIParser`, `CLI`, `CLIRender` |
-| `AgentWakeUI` | SwiftUI views driven by a plain value. | `PopoverView` and its parts take a `PopoverState` and callbacks, so they render from sample data (`--render-preview <png>`) |
-| `AgentWakeApp` (executable) | Wiring. | `AppStore` (single source of truth, the tick loop), `CountdownPanel`, `LaunchAgent`, `FileEventLog`, `UninstallCleanup` |
-| `agentwake` (executable) | The command-line client. | A thin `main.swift` over `AgentWakeControl` |
+| `LastTrackCore` | Models and seams. No I/O of its own beyond what is injected. | `Snapshot` and `WorkRule` (what counts as work), `PolicyState`, `PolicyInput`, `PolicyEffect`, `Settings`, `Tunables`, `LastTrackPaths` (every file location), the control protocol and status report types, `PopoverState`, and the protocols in `Seams.swift` (`ProcessInspecting`, `WallClock`, `PowerReading`, `PowerControlling`, `ShutdownExecuting`, ...) |
+| `LastTrackScan` | Reads Claude Code's files into a `Snapshot`. | `SessionScanner` (incremental, cached), `ClaudeFormats` (tolerant parsers), `SystemProcessInspector` (kill, sysctl, libproc; no subprocess), `FileProbe` |
+| `LastTrackPolicy` | The decision state machine. | `Policy.step(state, input) -> (state, [effect])`. No clock, no I/O, no globals. |
+| `LastTrackPower` | Everything that acts on or reads the system. | `SystemPowerController` (sudo + pmset, ownership flags, watchdog), `PowerCommands` (every external command and fixed script in one place), `SudoersRule` and `BootResetDaemon`, `Shutdown` (the tiers), `AppleEvents` (loginwindow event and permission probe), `IdleAssertion`, `PowerProbe` (IORegistry, battery, thermal), `DryRunPowerController` |
+| `LastTrackControl` | Local control channel and the CLI's logic. | `ControlServer` (Unix socket), `ControlClient`, `CLIParser`, `CLI`, `CLIRender` |
+| `LastTrackUI` | SwiftUI views driven by a plain value. | `PopoverView` and its parts take a `PopoverState` and callbacks, so they render from sample data (`--render-preview <png>`) |
+| `LastTrackApp` (executable) | Wiring. | `AppStore` (single source of truth, the tick loop), `CountdownPanel`, `LaunchAgent`, `FileEventLog`, `UninstallCleanup` |
+| `lasttrack` (executable) | The command-line client. | A thin `main.swift` over `LastTrackControl` |
 
 ## Text and languages
 
-User-facing text lives in `AgentWakeCore/Localization/`, apart from the logic. `Localization` is a protocol with one member per string (functions for the ones that take values or need a plural), and each language is a struct conforming to it: `English` and `French`. `Language` lists the languages and picks one once per process, in `Language.bootstrap()`, called first by both executables: `AGENTWAKE_LANGUAGE`, then the `language` key in the app's defaults domain, then the preferred languages, then English. Code reads the strings through `L10n.current`.
+User-facing text lives in `LastTrackCore/Localization/`, apart from the logic. `Localization` is a protocol with one member per string (functions for the ones that take values or need a plural), and each language is a struct conforming to it: `English` and `French`. `Language` lists the languages and picks one once per process, in `Language.bootstrap()`, called first by both executables: `LASTTRACK_LANGUAGE`, then the `language` key in the app's defaults domain, then the preferred languages, then English. Code reads the strings through `L10n.current`.
 
 Two rules keep machine output stable. JSON keys, state codes, the elapsed-time format and the log are the same in every language. The control socket answers in English unless a request carries a `language` field; the CLI sends its own language for human output and English for `--json`. The app builds each reply inside a synchronous `Language.withLanguage` scope, so a request in one language never changes the language of the popover. `PopoverState` holds values, not text, and the views turn it into text when they draw.
 
@@ -41,7 +41,7 @@ Each library has its own test target in `Tests/`.
 
 The scanner produces a `Snapshot`: sessions (id, pid, name, status, since, working directory, background command counts, children), where children are Agent-tool subagents and workflow agents. `WorkRule` in Core turns that into three different questions, and the difference matters:
 
-- **Work present**: any working session (busy, or with a running child or background command), or a session that started waiting for the user less than `waitingPatience` (10 minutes) ago. This is what a shutdown waits for, and what `agentwake wait` waits for.
+- **Work present**: any working session (busy, or with a running child or background command), or a session that started waiting for the user less than `waitingPatience` (10 minutes) ago. This is what a shutdown waits for, and what `lasttrack wait` waits for.
 - **Hold-work**: the narrower part that may keep the Mac awake. Suspended sessions and idle background commands (almost no CPU for 30 minutes under a session that is not busy) do not count.
 - **Blocks the shutdown**: work present, or a session whose state cannot be told (unknown status, unrecognized file from a live Claude Code process), or a scan that could not read the sessions. These hold the shutdown off without ever counting as work or keeping anything awake.
 
@@ -84,7 +84,7 @@ The aim: the Mac is never left unable to sleep, and never shut down by surprise.
 
 1. **Ownership flag.** Every time the app sets `SleepDisabled` to 1 it first writes a flag file `sleep-disabled-owned.<id>` in its support folder. It only ever resets a 1 that it set itself.
 2. **Quit and signals.** Quit, SIGTERM, SIGINT and SIGHUP reset it.
-3. **Watchdog.** Each hold also starts a small detached shell (`agentwake-watchdog` in `ps`) that waits for the app's pid to disappear, then resets the setting if its own flag still exists and removes it. Each hold has its own flag and watchdog, so an old watchdog cannot undo a newer hold.
+3. **Watchdog.** Each hold also starts a small detached shell (`lasttrack-watchdog` in `ps`) that waits for the app's pid to disappear, then resets the setting if its own flag still exists and removes it. Each hold has its own flag and watchdog, so an old watchdog cannot undo a newer hold.
 4. **Launch reconcile.** At launch, a flag left behind by a previous run makes the app stop that watchdog and reset the setting.
 5. **Re-assertion.** While holding, if `SleepDisabled` reads 0 although the flag exists (someone reset it), the app sets it again, at most every 30 seconds.
 6. **Before every shutdown**, because the setting may survive a reboot.
@@ -96,7 +96,7 @@ The aim: the Mac is never left unable to sleep, and never shut down by surprise.
 `ShutdownExecuting` runs these in order, and a cancellation flag is read between them so a cancel that lands while they run stops them:
 
 1. Reset `SleepDisabled` (`pmset sleepnow` obeys it).
-2. If the Automation permission is granted: start the detached follow-up helper (`agentwake-shutdown-fallback`), then send the standard shutdown event to the login window, so apps can ask to save.
+2. If the Automation permission is granted: start the detached follow-up helper (`lasttrack-shutdown-fallback`), then send the standard shutdown event to the login window, so apps can ask to save.
 3. The helper waits 90 seconds. If the Mac is still up and nobody touched the keyboard or mouse (`HIDIdleTime`), it runs `pmset sleepnow` and reopens the app. A refused shutdown thus ends in sleep, never in a forced power-off.
 4. Only if the event cannot be sent at all: `sudo -n /sbin/shutdown -h now` at once when the rule exists, else (or if that fails) `pmset sleepnow`.
 
@@ -104,22 +104,22 @@ A `shutdown-pending` marker records the fire time and the helper's pid. Any comm
 
 ## Control channel and the command line
 
-The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [SECURITY.md](../SECURITY.md)). One JSON request line in, one JSON line out. Requests: `status`, `setLidAwake`, `setKeepAwakeWhileWorking`, `armShutdown`, `disarmShutdown`, `cancelCountdown`, `doctor`. The client side lives in the same module, so `agentwake` is a thin executable.
+The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [SECURITY.md](../SECURITY.md)). One JSON request line in, one JSON line out. Requests: `status`, `setLidAwake`, `setKeepAwakeWhileWorking`, `armShutdown`, `disarmShutdown`, `cancelCountdown`, `doctor`. The client side lives in the same module, so `lasttrack` is a thin executable.
 
 `status`, `agents` and `wait` work without the app, because the CLI links the scanner and scans for itself. Commands that change a switch need the app and start the installed one if it is not running. The CLI never writes a power setting itself; switches change only through the app.
 
 ## Dry run
 
-`--dry-run` (or `AGENTWAKE_DRY_RUN=1`) swaps the system implementations for `DryRunPowerController` and a logging shutdown executor. Every system action becomes a log line that starts with `dry-run:` and shows the exact command that would have run. A dry-run instance uses its own socket, lock, ownership-flag names, shutdown marker, settings domain and log, so it runs next to the installed app without answering for it or touching its files. The dry-run client talks only to the dry-run socket, never starts the installed app, and marks its switching requests so that a real instance refuses them. `AGENTWAKE_CLAUDE_ROOT` and `AGENTWAKE_SUPPORT_DIR` redirect the scanned folder and the support folder in dry run only; a real instance ignores them.
+`--dry-run` (or `LASTTRACK_DRY_RUN=1`) swaps the system implementations for `DryRunPowerController` and a logging shutdown executor. Every system action becomes a log line that starts with `dry-run:` and shows the exact command that would have run. A dry-run instance uses its own socket, lock, ownership-flag names, shutdown marker, settings domain and log, so it runs next to the installed app without answering for it or touching its files. The dry-run client talks only to the dry-run socket, never starts the installed app, and marks its switching requests so that a real instance refuses them. `LASTTRACK_CLAUDE_ROOT` and `LASTTRACK_SUPPORT_DIR` redirect the scanned folder and the support folder in dry run only; a real instance ignores them.
 
 ## Where to look
 
 | To change... | Start in |
 |---|---|
-| What counts as an agent, how files are read | `AgentWakeScan/SessionScanner.swift`, `ClaudeFormats.swift`, `AgentWakeCore/Snapshot.swift` |
-| When something is held or the shutdown starts | `AgentWakePolicy/Policy.swift`, `AgentWakeCore/PolicyTypes.swift`, `Tunables` in `Basics.swift` |
-| A system command or a fixed script | `AgentWakePower/PowerCommands.swift`, `SudoersRule.swift` |
-| The shutdown tiers | `AgentWakePower/Shutdown.swift`, `AppleEvents.swift` |
-| A CLI command or its output | `AgentWakeControl/CLIParser.swift`, `CLI.swift`, `CLIRender.swift`, and `ControlProtocol.swift` in Core |
-| The popover | `AgentWakeUI/` |
-| The tick and the wiring | `AgentWakeApp/AppStore.swift` |
+| What counts as an agent, how files are read | `LastTrackScan/SessionScanner.swift`, `ClaudeFormats.swift`, `LastTrackCore/Snapshot.swift` |
+| When something is held or the shutdown starts | `LastTrackPolicy/Policy.swift`, `LastTrackCore/PolicyTypes.swift`, `Tunables` in `Basics.swift` |
+| A system command or a fixed script | `LastTrackPower/PowerCommands.swift`, `SudoersRule.swift` |
+| The shutdown tiers | `LastTrackPower/Shutdown.swift`, `AppleEvents.swift` |
+| A CLI command or its output | `LastTrackControl/CLIParser.swift`, `CLI.swift`, `CLIRender.swift`, and `ControlProtocol.swift` in Core |
+| The popover | `LastTrackUI/` |
+| The tick and the wiring | `LastTrackApp/AppStore.swift` |

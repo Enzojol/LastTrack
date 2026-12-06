@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Darwin
 import Foundation
 import Testing
@@ -26,7 +26,7 @@ import Testing
         let flag = paths.sleepDisabledOwnershipFlag.path(percentEncoded: false)
         FileManager.default.createFile(atPath: flag, contents: Data())
 
-        let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-c", try defanged(), "agentwake-watchdog", String(try deadPID()), flag]))
+        let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-c", try defanged(), "lasttrack-watchdog", String(try deadPID()), flag]))
 
         #expect(result.status == 0)
         #expect(result.stdout == "-n /usr/bin/pmset -a disablesleep 0 ")
@@ -37,7 +37,7 @@ import Testing
         let paths = try temporaryPaths()
         let flag = paths.sleepDisabledOwnershipFlag.path(percentEncoded: false)
 
-        let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-c", try defanged(), "agentwake-watchdog", String(try deadPID()), flag]))
+        let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-c", try defanged(), "lasttrack-watchdog", String(try deadPID()), flag]))
 
         #expect(result.status == 0)
         #expect(result.stdout.isEmpty)

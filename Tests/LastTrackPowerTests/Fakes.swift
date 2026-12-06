@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Foundation
 
 /// Records every command instead of running it. Answers from `results`, default success.
@@ -153,14 +153,14 @@ final class FakeAppleEvents: ShutdownAppleEventSending {
 }
 
 /// A temporary home so the ownership flag lands in a throwaway folder.
-func temporaryPaths() throws -> AgentWakePaths {
-    let home = FileManager.default.temporaryDirectory.appending(path: "agentwake-power-\(UUID().uuidString)", directoryHint: .isDirectory)
+func temporaryPaths() throws -> LastTrackPaths {
+    let home = FileManager.default.temporaryDirectory.appending(path: "lasttrack-power-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    return AgentWakePaths(home: home)
+    return LastTrackPaths(home: home)
 }
 
 struct ControllerRig {
-    let paths: AgentWakePaths
+    let paths: LastTrackPaths
     let runner: RecordingRunner
     let probe: FakeProbe
     let assertions: FakeAssertions

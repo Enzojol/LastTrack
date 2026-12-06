@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Foundation
 import Testing
 
@@ -29,13 +29,13 @@ import Testing
     }
 
     @Test func installScriptIsExact() throws {
-        let expected = "umask 077; t=$(/usr/bin/mktemp /tmp/agentwake-sudoers.XXXXXX) || exit 1; "
+        let expected = "umask 077; t=$(/usr/bin/mktemp /tmp/lasttrack-sudoers.XXXXXX) || exit 1; "
             + "/usr/bin/printf '%s\\n' 'alice ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now' "
-            + "> \"$t\" && /usr/sbin/visudo -cf \"$t\" && /usr/bin/install -m 0440 -o root -g wheel \"$t\" /etc/sudoers.d/agentwake; "
+            + "> \"$t\" && /usr/sbin/visudo -cf \"$t\" && /usr/bin/install -m 0440 -o root -g wheel \"$t\" /etc/sudoers.d/lasttrack; "
             + "s=$?; /bin/rm -f \"$t\"; [ $s -eq 0 ] || exit $s; "
-            + "t=$(/usr/bin/mktemp /tmp/agentwake-boot-reset.XXXXXX) || exit 1; "
+            + "t=$(/usr/bin/mktemp /tmp/lasttrack-boot-reset.XXXXXX) || exit 1; "
             + "/usr/bin/printf '%s\\n' '\(try BootResetDaemon.plist(for: "alice"))' > \"$t\" && /usr/bin/plutil -lint -s \"$t\" "
-            + "&& /usr/bin/install -m 0644 -o root -g wheel \"$t\" /Library/LaunchDaemons/com.agentwake.boot-reset.plist; "
+            + "&& /usr/bin/install -m 0644 -o root -g wheel \"$t\" /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist; "
             + "s=$?; /bin/rm -f \"$t\"; exit $s"
         #expect(try SudoersRule.installScript(for: "alice") == expected)
     }
@@ -47,14 +47,14 @@ import Testing
         #expect(!plist.contains("'"), "single-quoted by the install script")
         let parsed = try #require(
             try PropertyListSerialization.propertyList(from: Data(plist.utf8), format: nil) as? [String: Any])
-        #expect(parsed["Label"] as? String == "com.agentwake.boot-reset")
+        #expect(parsed["Label"] as? String == "dev.lasttrack.boot-reset")
         #expect(parsed["RunAtLoad"] as? Bool == true)
         #expect(parsed["KeepAlive"] == nil)
         #expect(Set(parsed.keys) == ["Label", "ProgramArguments", "RunAtLoad"])
         let arguments = try #require(parsed["ProgramArguments"] as? [String])
         #expect(arguments == [
-            "/bin/sh", "-c", BootResetDaemon.script, "agentwake-boot-reset",
-            "/Users/alice/Library/Application Support/AgentWake",
+            "/bin/sh", "-c", BootResetDaemon.script, "lasttrack-boot-reset",
+            "/Users/alice/Library/Application Support/LastTrack",
         ])
         #expect(throws: PowerControlError.invalidUserName("a b")) { try BootResetDaemon.plist(for: "a b") }
     }
@@ -72,15 +72,15 @@ import Testing
         #expect(!script.contains("disablesleep 1"))
         // The folder argument is checked like the user name and must be the owner's support folder.
         #expect(script.contains(#"case $u in ""|[!a-z_]*|*[!a-z0-9_-]*) exit 0;; esac"#))
-        #expect(script.contains(#"[ "$d" = "/Users/$u/Library/Application Support/AgentWake" ] || exit 0"#))
+        #expect(script.contains(#"[ "$d" = "/Users/$u/Library/Application Support/LastTrack" ] || exit 0"#))
     }
 
     @Test func removeScriptResetsOnlyWhenOwned() {
         #expect(SudoersRule.removeScript(resetSleepDisabled: false)
-            == "/bin/rm -f /etc/sudoers.d/agentwake; /bin/rm -f /Library/LaunchDaemons/com.agentwake.boot-reset.plist")
+            == "/bin/rm -f /etc/sudoers.d/lasttrack; /bin/rm -f /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist")
         #expect(
             SudoersRule.removeScript(resetSleepDisabled: true)
-                == "/usr/bin/pmset -a disablesleep 0; /bin/rm -f /etc/sudoers.d/agentwake; /bin/rm -f /Library/LaunchDaemons/com.agentwake.boot-reset.plist"
+                == "/usr/bin/pmset -a disablesleep 0; /bin/rm -f /etc/sudoers.d/lasttrack; /bin/rm -f /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist"
         )
     }
 
@@ -88,25 +88,25 @@ import Testing
     /// into a temp folder: the rule must equal the rule text and pass `visudo -cf`, the daemon plist
     /// must pass `plutil -lint`. Nothing is installed and the boot-reset program is not run.
     @Test func installPipelineWritesAFileVisudoAccepts() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "agentwake-sudoers-\(UUID().uuidString)")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "lasttrack-sudoers-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let output = folder.appending(path: "agentwake").path(percentEncoded: false)
+        let output = folder.appending(path: "lasttrack").path(percentEncoded: false)
         let user = NSUserName()
         try #require(SudoersRule.isValidUserName(user))
 
         let real = try SudoersRule.installScript(for: user)
-        let rootStep = "/usr/bin/install -m 0440 -o root -g wheel \"$t\" /etc/sudoers.d/agentwake"
+        let rootStep = "/usr/bin/install -m 0440 -o root -g wheel \"$t\" /etc/sudoers.d/lasttrack"
         try #require(real.contains(rootStep))
-        let daemonStep = "/usr/bin/install -m 0644 -o root -g wheel \"$t\" /Library/LaunchDaemons/com.agentwake.boot-reset.plist"
+        let daemonStep = "/usr/bin/install -m 0644 -o root -g wheel \"$t\" /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist"
         try #require(real.contains(daemonStep))
         let daemonOutput = folder.appending(path: "boot-reset.plist").path(percentEncoded: false)
         let sandboxed = real
             .replacingOccurrences(of: rootStep, with: "/bin/cp \"$t\" '\(output)'")
             .replacingOccurrences(of: daemonStep, with: "/bin/cp \"$t\" '\(daemonOutput)'")
-            .replacingOccurrences(of: "/tmp/agentwake-sudoers.XXXXXX", with: "'\(folder.path(percentEncoded: false))/tmp.XXXXXX'")
-            .replacingOccurrences(of: "/tmp/agentwake-boot-reset.XXXXXX", with: "'\(folder.path(percentEncoded: false))/tmp2.XXXXXX'")
-        try #require(!sandboxed.contains("/etc/") && !sandboxed.contains("/tmp/agentwake") && !sandboxed.contains("/Library/LaunchDaemons"))
+            .replacingOccurrences(of: "/tmp/lasttrack-sudoers.XXXXXX", with: "'\(folder.path(percentEncoded: false))/tmp.XXXXXX'")
+            .replacingOccurrences(of: "/tmp/lasttrack-boot-reset.XXXXXX", with: "'\(folder.path(percentEncoded: false))/tmp2.XXXXXX'")
+        try #require(!sandboxed.contains("/etc/") && !sandboxed.contains("/tmp/lasttrack") && !sandboxed.contains("/Library/LaunchDaemons"))
 
         let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-c", sandboxed]))
         #expect(result.status == 0, "\(result.stderr)")
@@ -114,11 +114,11 @@ import Testing
         #expect(try String(contentsOfFile: output, encoding: .utf8) == SudoersRule.text(for: user))
         #expect(try String(contentsOfFile: daemonOutput, encoding: .utf8) == BootResetDaemon.plist(for: user) + "\n")
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
-        #expect(leftovers.sorted() == ["agentwake", "boot-reset.plist"], "the temp files are removed")
+        #expect(leftovers.sorted() == ["boot-reset.plist", "lasttrack"], "the temp files are removed")
     }
 
     @Test func visudoRejectsABrokenRuleSoTheCheckDiscriminates() throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "agentwake-bad-\(UUID().uuidString)")
+        let file = FileManager.default.temporaryDirectory.appending(path: "lasttrack-bad-\(UUID().uuidString)")
         try "alice ALL=root NOPASSWD: pmset\n".write(to: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: file) }
         let result = SystemCommandRunner().run(ExternalCommand("/usr/sbin/visudo", ["-cf", file.path(percentEncoded: false)]))

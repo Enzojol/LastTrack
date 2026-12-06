@@ -1,32 +1,32 @@
 #!/bin/bash
-# Installs AgentWake for the current user. No sudo: the one administrator prompt (the sudoers
+# Installs Last Track for the current user. No sudo: the one administrator prompt (the sudoers
 # rule for lid-closed mode and the forced shutdown tier) is triggered later from the app's popover.
 #
 #   scripts/install.sh            build if needed, install, start the app
-#   scripts/install.sh --rebuild  rebuild build/AgentWake.app first
+#   scripts/install.sh --rebuild  rebuild build/Last Track.app first
 #
 # Installs:
-#   ~/Applications/AgentWake.app
-#   ~/Library/LaunchAgents/com.agentwake.app.plist   (starts it at login, restarts it after a crash)
-#   ~/.local/bin/agentwake           -> ~/Applications/AgentWake.app/Contents/MacOS/agentwake
-#   ~/.claude/skills/agentwake       -> <this repo>/skill/agentwake
+#   ~/Applications/Last Track.app
+#   ~/Library/LaunchAgents/dev.lasttrack.app.plist   (starts it at login, restarts it after a crash)
+#   ~/.local/bin/lasttrack           -> ~/Applications/Last Track.app/Contents/MacOS/lasttrack
+#   ~/.claude/skills/lasttrack       -> <this repo>/skill/lasttrack
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LABEL="com.agentwake.app"
-BUILT="$ROOT/build/AgentWake.app"
-APP="$HOME/Applications/AgentWake.app"
+LABEL="dev.lasttrack.app"
+BUILT="$ROOT/build/Last Track.app"
+APP="$HOME/Applications/Last Track.app"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 BIN_DIR="$HOME/.local/bin"
-CLI_LINK="$BIN_DIR/agentwake"
-SKILL_SRC="$ROOT/skill/agentwake"
-SKILL_LINK="$HOME/.claude/skills/agentwake"
+CLI_LINK="$BIN_DIR/lasttrack"
+SKILL_SRC="$ROOT/skill/lasttrack"
+SKILL_LINK="$HOME/.claude/skills/lasttrack"
 DOMAIN="gui/$(id -u)"
 
 if [[ "${1:-}" == "--rebuild" || ! -d "$BUILT" ]]; then
     "$ROOT/scripts/build-app.sh"
 fi
-[[ -x "$BUILT/Contents/MacOS/AgentWakeApp" ]] || { echo "build/AgentWake.app is incomplete: run scripts/build-app.sh" >&2; exit 1; }
+[[ -x "$BUILT/Contents/MacOS/LastTrackApp" ]] || { echo "build/Last Track.app is incomplete: run scripts/build-app.sh" >&2; exit 1; }
 [[ -f "$SKILL_SRC/SKILL.md" ]] || { echo "skill not found: $SKILL_SRC" >&2; exit 1; }
 
 # Refuse to replace a skill folder or CLI that is not ours.
@@ -41,13 +41,13 @@ fi
 
 # Stop a running copy. SIGTERM makes it give back SleepDisabled before it exits.
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-pkill -TERM -x AgentWakeApp 2>/dev/null || true
+pkill -TERM -x LastTrackApp 2>/dev/null || true
 for _ in $(seq 1 50); do
-    pgrep -x AgentWakeApp >/dev/null || break
+    pgrep -x LastTrackApp >/dev/null || break
     sleep 0.2
 done
-if pgrep -x AgentWakeApp >/dev/null; then
-    echo "AgentWake did not stop: quit it, then run the install again" >&2
+if pgrep -x LastTrackApp >/dev/null; then
+    echo "Last Track did not stop: quit it, then run the install again" >&2
     exit 1
 fi
 
@@ -68,7 +68,7 @@ cat > "$PLIST" <<PLIST
     <string>$LABEL</string>
     <key>ProgramArguments</key>
     <array>
-        <string>$APP/Contents/MacOS/AgentWakeApp</string>
+        <string>$APP/Contents/MacOS/LastTrackApp</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -88,11 +88,11 @@ plutil -lint "$PLIST" >/dev/null
 echo "login    : $PLIST"
 
 mkdir -p "$BIN_DIR"
-ln -sfn "$APP/Contents/MacOS/agentwake" "$CLI_LINK"
+ln -sfn "$APP/Contents/MacOS/lasttrack" "$CLI_LINK"
 echo "cli      : $CLI_LINK"
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) echo "           (add $BIN_DIR to your PATH to type just \"agentwake\")" ;;
+    *) echo "           (add $BIN_DIR to your PATH to type just \"lasttrack\")" ;;
 esac
 
 mkdir -p "$(dirname "$SKILL_LINK")"
@@ -101,4 +101,4 @@ echo "skill    : $SKILL_LINK"
 
 # RunAtLoad starts the app now.
 launchctl bootstrap "$DOMAIN" "$PLIST"
-echo "AgentWake is running. It always starts disarmed; the administrator permission is granted from its menu."
+echo "Last Track is running. It always starts disarmed; the administrator permission is granted from its menu."

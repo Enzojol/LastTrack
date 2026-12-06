@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Foundation
 import Testing
 
@@ -32,8 +32,8 @@ import Testing
         "dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0",
         "dry-run: idle assertion PreventUserIdleSystemSleep hold",
         "dry-run: reconcile at launch, want SleepDisabled 0",
-        "dry-run: install /etc/sudoers.d/agentwake through the administrator prompt",
-        "dry-run: remove /etc/sudoers.d/agentwake through the administrator prompt",
+        "dry-run: install /etc/sudoers.d/lasttrack through the administrator prompt",
+        "dry-run: remove /etc/sudoers.d/lasttrack through the administrator prompt",
     ])
     #expect(power.idleAssertionHeld)
     #expect(power.privilegeStatus() == .missing)
@@ -74,8 +74,8 @@ private struct BatteryProbe: PowerProbing {
 }
 
 /// Read-only IOKit, IOPS and thermal probes on this Mac. Opt-in so the suite stays machine-independent:
-/// `AGENTWAKE_LIVE_PROBE=1 swift test --filter liveProbe`.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["AGENTWAKE_LIVE_PROBE"] == "1"))
+/// `LASTTRACK_LIVE_PROBE=1 swift test --filter liveProbe`.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LASTTRACK_LIVE_PROBE"] == "1"))
 func liveProbe() {
     let probe = IOKitPowerProbe()
     let line = "live probe: SleepDisabled=\(String(describing: probe.sleepDisabled())) "
@@ -95,7 +95,7 @@ func liveProbe() {
         let name = try #require(arguments.first)
         #expect(ProcessTable.isRunning(pid: pid, named: name, startTime: start))
         #expect(!ProcessTable.isRunning(pid: pid, named: name, startTime: start - 10), "another start time is another process")
-        #expect(!ProcessTable.isRunning(pid: pid, named: "agentwake-shutdown-fallback"))
-        #expect(!SystemHelperProcesses().terminate(HelperProcess(pid: pid, startTime: start), named: "agentwake-shutdown-fallback"))
+        #expect(!ProcessTable.isRunning(pid: pid, named: "lasttrack-shutdown-fallback"))
+        #expect(!SystemHelperProcesses().terminate(HelperProcess(pid: pid, startTime: start), named: "lasttrack-shutdown-fallback"))
     }
 }

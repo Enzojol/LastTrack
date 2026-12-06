@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Darwin
 import Foundation
 
@@ -49,19 +49,19 @@ public struct SystemPowerEnvironment: Sendable {
 ///   battery through IOPS, thermal from `ProcessInfo`; no root, never throws.
 /// - `privilegeStatus()`: `sudo -n -l /usr/bin/pmset -a disablesleep 1` exit 0 -> `.installed`.
 /// - `setSleepDisabled`: `sudo -n pmset -a disablesleep 1|0`, read back, ownership flag, watchdog.
-///   Ownership rule: a 1 that AgentWake did not set is never taken over nor reset, so a 1 found
+///   Ownership rule: a 1 that Last Track did not set is never taken over nor reset, so a 1 found
 ///   without a flag is left alone in both directions. Each acquire by a new owner creates its own
 ///   flag `sleep-disabled-owned.<id>` (app pid and watchdog pid inside) watched by its own
 ///   watchdog, which tests and removes only that file, so an old watchdog never undoes a newer hold.
 /// - `setIdleAssertion`: one `PreventUserIdleSystemSleep` assertion, created or released once.
-/// - `reconcileAtLaunch`: every leftover flag's watchdog (alive, argv `agentwake-watchdog`) gets
+/// - `reconcileAtLaunch`: every leftover flag's watchdog (alive, argv `lasttrack-watchdog`) gets
 ///   SIGTERM first; then flag present and 1 not wanted -> write 0 (or just drop flags already moot).
 /// - `installPrivilegeRule` / `removePrivilegeRule`: the single administrator prompt.
 /// - `releaseForQuit`: latches the controller closed (every later acquire is refused), then resets.
 /// Every write holds one lock, so a quit that lands during an acquire waits for it and then resets.
 /// The app calls `releaseForQuit` on quit and SIGTERM.
 public final class SystemPowerController: PowerControlling {
-    public let paths: AgentWakePaths
+    public let paths: LastTrackPaths
     public let log: any EventLogging
     public let environment: SystemPowerEnvironment
 
@@ -83,13 +83,13 @@ public final class SystemPowerController: PowerControlling {
 
     /// Shown by `pmset -g assertions`. System-visible output, so one English name whatever the
     /// language, like the log lines.
-    public static let assertionName = "\(AgentWakeVersion.appName): agents at work"
+    public static let assertionName = "\(LastTrackVersion.appName): agents at work"
 
-    public convenience init(paths: AgentWakePaths, log: any EventLogging) {
+    public convenience init(paths: LastTrackPaths, log: any EventLogging) {
         self.init(paths: paths, log: log, environment: .live)
     }
 
-    public init(paths: AgentWakePaths, log: any EventLogging, environment: SystemPowerEnvironment) {
+    public init(paths: LastTrackPaths, log: any EventLogging, environment: SystemPowerEnvironment) {
         self.paths = paths
         self.log = log
         self.environment = environment
@@ -134,12 +134,12 @@ public final class SystemPowerController: PowerControlling {
     /// Caller holds `writeLock`.
     private func acquire(closed: Bool) throws -> SleepDisabledWrite {
         if closed {
-            log.log("SleepDisabled 1 refused: AgentWake is quitting")
+            log.log("SleepDisabled 1 refused: Last Track is quitting")
             return SleepDisabledWrite(requested: true, actual: environment.probe.sleepDisabled() ?? false, dryRun: false)
         }
         let owned = ownsSleepDisabled
         if !owned, environment.probe.sleepDisabled() == true {
-            log.log("SleepDisabled is already 1 and was not set by AgentWake: left as is")
+            log.log("SleepDisabled is already 1 and was not set by Last Track: left as is")
             return SleepDisabledWrite(requested: true, actual: true, dryRun: false)
         }
         // Flag and watchdog come before the write so a crash right after it still gets cleaned up.
@@ -173,7 +173,7 @@ public final class SystemPowerController: PowerControlling {
     private func release(command: ExternalCommand) throws -> SleepDisabledWrite {
         guard ownsSleepDisabled else {
             let actual = environment.probe.sleepDisabled() ?? false
-            if actual { log.log("SleepDisabled is 1 but was not set by AgentWake: left as is") }
+            if actual { log.log("SleepDisabled is 1 but was not set by Last Track: left as is") }
             stopWatchdog()
             return SleepDisabledWrite(requested: false, actual: actual, dryRun: false)
         }

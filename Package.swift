@@ -1,44 +1,44 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Version metadata: the app version lives in AgentWakeVersion.current (Sources/AgentWakeCore/Basics.swift)
+// Version metadata: the app version lives in LastTrackVersion.current (Sources/LastTrackCore/Basics.swift)
 // and nowhere else; scripts/version.sh and scripts/check-version.sh read it from there. The minimum
 // macOS below is copied into the app bundle by scripts/build-app.sh.
 
 let package = Package(
-    name: "AgentWake",
+    name: "LastTrack",
     platforms: [.macOS("14.0")],
     products: [
-        .executable(name: "AgentWakeApp", targets: ["AgentWakeApp"]),
-        .executable(name: "agentwake", targets: ["agentwake"]),
+        .executable(name: "LastTrackApp", targets: ["LastTrackApp"]),
+        .executable(name: "lasttrack", targets: ["lasttrack"]),
     ],
     targets: [
-        .target(name: "AgentWakeCore"),
-        .target(name: "AgentWakeScan", dependencies: ["AgentWakeCore"]),
-        .target(name: "AgentWakePolicy", dependencies: ["AgentWakeCore"]),
-        .target(name: "AgentWakePower", dependencies: ["AgentWakeCore"]),
-        .target(name: "AgentWakeControl", dependencies: ["AgentWakeCore"]),
-        .target(name: "AgentWakeUI", dependencies: ["AgentWakeCore"]),
+        .target(name: "LastTrackCore"),
+        .target(name: "LastTrackScan", dependencies: ["LastTrackCore"]),
+        .target(name: "LastTrackPolicy", dependencies: ["LastTrackCore"]),
+        .target(name: "LastTrackPower", dependencies: ["LastTrackCore"]),
+        .target(name: "LastTrackControl", dependencies: ["LastTrackCore"]),
+        .target(name: "LastTrackUI", dependencies: ["LastTrackCore"]),
         .executableTarget(
-            name: "AgentWakeApp",
+            name: "LastTrackApp",
             dependencies: [
-                "AgentWakeCore", "AgentWakeScan", "AgentWakePolicy",
-                "AgentWakePower", "AgentWakeControl", "AgentWakeUI",
+                "LastTrackCore", "LastTrackScan", "LastTrackPolicy",
+                "LastTrackPower", "LastTrackControl", "LastTrackUI",
             ]
         ),
         .executableTarget(
-            name: "agentwake",
+            name: "lasttrack",
             dependencies: [
-                "AgentWakeCore", "AgentWakeScan", "AgentWakePower", "AgentWakeControl",
+                "LastTrackCore", "LastTrackScan", "LastTrackPower", "LastTrackControl",
             ]
         ),
-        .testTarget(name: "AgentWakeCoreTests", dependencies: ["AgentWakeCore"]),
-        .testTarget(name: "AgentWakeScanTests", dependencies: ["AgentWakeScan", "AgentWakeCore"]),
-        .testTarget(name: "AgentWakePolicyTests", dependencies: ["AgentWakePolicy", "AgentWakeCore"]),
-        .testTarget(name: "AgentWakePowerTests", dependencies: ["AgentWakePower", "AgentWakeCore"]),
-        .testTarget(name: "AgentWakeControlTests", dependencies: ["AgentWakeControl", "AgentWakeCore"]),
-        .testTarget(name: "AgentWakeUITests", dependencies: ["AgentWakeUI", "AgentWakeCore"]),
-        .testTarget(name: "AgentWakeAppTests", dependencies: ["AgentWakeApp", "AgentWakeCore", "AgentWakePower", "AgentWakeControl"]),
+        .testTarget(name: "LastTrackCoreTests", dependencies: ["LastTrackCore"]),
+        .testTarget(name: "LastTrackScanTests", dependencies: ["LastTrackScan", "LastTrackCore"]),
+        .testTarget(name: "LastTrackPolicyTests", dependencies: ["LastTrackPolicy", "LastTrackCore"]),
+        .testTarget(name: "LastTrackPowerTests", dependencies: ["LastTrackPower", "LastTrackCore"]),
+        .testTarget(name: "LastTrackControlTests", dependencies: ["LastTrackControl", "LastTrackCore"]),
+        .testTarget(name: "LastTrackUITests", dependencies: ["LastTrackUI", "LastTrackCore"]),
+        .testTarget(name: "LastTrackAppTests", dependencies: ["LastTrackApp", "LastTrackCore", "LastTrackPower", "LastTrackControl"]),
     ],
     swiftLanguageModes: [.v6]
 )

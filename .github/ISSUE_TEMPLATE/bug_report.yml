@@ -9,7 +9,7 @@ body:
 
         - **Security vulnerability?** Do not file it here. Use "Report a vulnerability" in the repository's Security tab (see SECURITY.md).
         - Please do not test switching (`awake on`, `shutdown arm`, ...) against your installed app to reproduce a bug. Use a dry-run instance (see CONTRIBUTING.md).
-        - `agentwake status` and `agentwake agents` print session titles and working directories. Look at them before pasting. `agentwake doctor` prints versions and permission states only.
+        - `lasttrack status` and `lasttrack agents` print session titles and working directories. Look at them before pasting. `lasttrack doctor` prints versions and permission states only.
   - type: textarea
     id: what-happened
     attributes:
@@ -27,8 +27,8 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `agentwake doctor`
-      description: Paste the whole output. Run `agentwake doctor --json` instead if you prefer.
+      label: Output of `lasttrack doctor`
+      description: Paste the whole output. Run `lasttrack doctor --json` instead if you prefer.
       render: shell
     validations:
       required: true
@@ -54,7 +54,7 @@ body:
     id: log
     attributes:
       label: Log excerpt
-      description: The relevant lines of `~/Library/Logs/AgentWake/agentwake.log`. The log holds no session names or conversation text.
+      description: The relevant lines of `~/Library/Logs/LastTrack/lasttrack.log`. The log holds no session names or conversation text.
       render: text
   - type: checkboxes
     id: checks

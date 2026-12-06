@@ -1,8 +1,8 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
-/// Appends one timestamped line per event to `~/Library/Logs/AgentWake/agentwake.log`
-/// (`agentwake-dry-run.log` for a dry-run instance, see `AgentWakePaths.logFile`).
+/// Appends one timestamped line per event to `~/Library/Logs/LastTrack/lasttrack.log`
+/// (`lasttrack-dry-run.log` for a dry-run instance, see `LastTrackPaths.logFile`).
 ///
 /// Callers pass English lines about state changes only; session names and transcript contents
 /// never reach this file. The file is rotated once to `.1` when it passes `maxBytes`, at open and

@@ -74,7 +74,7 @@ public struct PowerReadings: Codable, Equatable, Sendable {
     }
 }
 
-/// Whether the NOPASSWD sudoers rule `/etc/sudoers.d/agentwake` is usable.
+/// Whether the NOPASSWD sudoers rule `/etc/sudoers.d/lasttrack` is usable.
 public enum PrivilegeStatus: String, Codable, Equatable, Sendable {
     case installed, missing, unknown
 }

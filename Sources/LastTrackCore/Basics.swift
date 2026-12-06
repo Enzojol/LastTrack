@@ -1,17 +1,17 @@
 import Foundation
 
-public enum AgentWakeVersion {
+public enum LastTrackVersion {
     public static let current = "0.1.0"
-    public static let bundleIdentifier = "com.agentwake.app"
+    public static let bundleIdentifier = "dev.lasttrack.app"
     /// The name the owner reads in the popover, the CLI and the administrator prompt.
-    public static let appName = "AgentWake"
+    public static let appName = "Last Track"
     /// The command-line tool, as typed.
-    public static let cliName = "agentwake"
+    public static let cliName = "lasttrack"
     /// The menu-bar app's executable inside the bundle.
-    public static let appExecutableName = "AgentWakeApp"
+    public static let appExecutableName = "LastTrackApp"
 }
 
-public enum AgentWakeError: Error, Equatable, Sendable, CustomStringConvertible {
+public enum LastTrackError: Error, Equatable, Sendable, CustomStringConvertible {
     /// A stub entry point that its module owner has not written yet.
     case notImplemented(String)
 
@@ -22,7 +22,7 @@ public enum AgentWakeError: Error, Equatable, Sendable, CustomStringConvertible 
     }
 }
 
-/// Exit codes of the `agentwake` CLI, part of its documented contract.
+/// Exit codes of the `lasttrack` CLI, part of its documented contract.
 public enum CLIExitCode: Int32, Sendable {
     case ok = 0
     case appUnreachable = 1
@@ -61,10 +61,10 @@ public enum Tunables {
     public static let childrenShownWhenTruncated = 5
 }
 
-/// The `--dry-run` launch flag or `AGENTWAKE_DRY_RUN=1` turns every system action into a log line.
+/// The `--dry-run` launch flag or `LASTTRACK_DRY_RUN=1` turns every system action into a log line.
 public enum DryRun {
     public static let flag = "--dry-run"
-    public static let environmentKey = "AGENTWAKE_DRY_RUN"
+    public static let environmentKey = "LASTTRACK_DRY_RUN"
 
     public static func isRequested(
         arguments: [String] = CommandLine.arguments,

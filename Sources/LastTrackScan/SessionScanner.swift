@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
 /// Reads Claude Code's own files under `paths.claudeDirectory` into a `Snapshot`.
@@ -40,7 +40,7 @@ import Foundation
 ///
 /// Thread safe: scans are serialized on an internal lock that also guards the caches.
 public final class SessionScanner: Sendable {
-    public let paths: AgentWakePaths
+    public let paths: LastTrackPaths
     public let processes: any ProcessInspecting
     public let clock: any WallClock
     public let staleAfter: TimeInterval
@@ -48,7 +48,7 @@ public final class SessionScanner: Sendable {
     private let state = Locked(ScanState())
 
     public init(
-        paths: AgentWakePaths,
+        paths: LastTrackPaths,
         processes: any ProcessInspecting,
         clock: any WallClock = SystemWallClock(),
         staleAfter: TimeInterval = Tunables.staleSubagentAge
@@ -106,7 +106,7 @@ public final class SessionScanner: Sendable {
             let transcript = locateTranscript(file, state: &state)
             let titles = transcript.flatMap { latestTitles(path: $0, state: &state) }
             let sessionDirectory = transcript.map { String($0.dropLast(".jsonl".count)) }
-                ?? Self.join(projectsPath, AgentWakePaths.projectFolderName(forCwd: file.cwd), file.sessionID)
+                ?? Self.join(projectsPath, LastTrackPaths.projectFolderName(forCwd: file.cwd), file.sessionID)
 
             var children = agentToolChildren(sessionDirectory: sessionDirectory, session: file, now: now, state: &state)
             children += workflowChildren(sessionDirectory: sessionDirectory, session: file, now: now, state: &state)
@@ -241,7 +241,7 @@ public final class SessionScanner: Sendable {
         if let cached = state.transcriptPaths[file.sessionID], FileProbe.info(cached)?.isRegularFile == true {
             return cached
         }
-        let preferred = Self.join(projectsPath, AgentWakePaths.projectFolderName(forCwd: file.cwd), fileName)
+        let preferred = Self.join(projectsPath, LastTrackPaths.projectFolderName(forCwd: file.cwd), fileName)
         var found: String?
         if FileProbe.info(preferred)?.isRegularFile == true {
             found = preferred

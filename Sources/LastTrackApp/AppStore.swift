@@ -1,8 +1,8 @@
-import AgentWakeControl
-import AgentWakeCore
-import AgentWakePolicy
-import AgentWakePower
-import AgentWakeUI
+import LastTrackControl
+import LastTrackCore
+import LastTrackPolicy
+import LastTrackPower
+import LastTrackUI
 import Foundation
 import Observation
 
@@ -141,7 +141,7 @@ final class AppStore {
     func start() -> StartOutcome {
         guard !started else { return .started }
         let mode = dependencies.dryRun ? " (dry run)" : ""
-        log.log("launch: AgentWake \(AgentWakeVersion.current)\(mode), pid \(getpid())")
+        log.log("launch: Last Track \(LastTrackVersion.current)\(mode), pid \(getpid())")
 
         let server = ControlServer(
             socketPath: dependencies.paths.controlSocket, lockPath: dependencies.paths.controlLock
@@ -153,7 +153,7 @@ final class AppStore {
             try server.start()
             self.server = server
         } catch ControlServerError.alreadyRunning {
-            log.log("launch: another AgentWake holds the instance lock or answers on the control socket, exiting")
+            log.log("launch: another Last Track holds the instance lock or answers on the control socket, exiting")
             return .anotherInstanceRunning
         } catch {
             log.log("launch: control socket unavailable: \(error)")
@@ -165,7 +165,7 @@ final class AppStore {
 
         started = true
         watchActivity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep], reason: "AgentWake watch")
+            options: [.userInitiatedAllowingIdleSystemSleep], reason: "Last Track watch")
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -198,7 +198,7 @@ final class AppStore {
         if policy.idleAssertionHeld {
             try? dependencies.power.setIdleAssertion(false)
         }
-        log.log("quit: AgentWake stopped")
+        log.log("quit: Last Track stopped")
     }
 
     // MARK: Ticks
@@ -333,7 +333,7 @@ final class AppStore {
                     logFailure("SleepDisabled release did not take (reads 1, still ours), retrying")
                 } else {
                     // A mismatch without our flag (not ours), or an acquire that reads 0: never
-                    // fight a value AgentWake does not own, and never loop on `disablesleep 1`.
+                    // fight a value Last Track does not own, and never loop on `disablesleep 1`.
                     if write.isMismatch {
                         logFailure("SleepDisabled mismatch: asked \(on ? 1 : 0), reads \(write.actual ? 1 : 0)")
                     } else {
@@ -669,7 +669,7 @@ final class AppStore {
         case .doctor:
             return .success(await doctorReport(language: language))
         case .requiringDryRun(let inner):
-            // Sent by `agentwake --dry-run`: refused before anything is queued unless this is one.
+            // Sent by `lasttrack --dry-run`: refused before anything is queued unless this is one.
             guard dependencies.dryRun else {
                 log.log("control: refused a request meant for a dry run (\(inner.unwrapped))")
                 return .failure(.refused, text.dryRunRequiredReply)
@@ -779,7 +779,7 @@ final class AppStore {
             // A dry run assumes the rule rather than running sudo, so it cannot vouch for it.
             privilegeRule: deps.dryRun ? .unknown : probed.privilege, appleEventPermission: probed.appleEvent,
             loginItem: launchAtLogin ? .enabled : .disabled,
-            appVersion: AgentWakeVersion.current, cliVersion: AgentWakeVersion.current,
+            appVersion: LastTrackVersion.current, cliVersion: LastTrackVersion.current,
             macOSVersion: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
             claudeVersion: probed.claude, dryRun: deps.dryRun, ownsSleepDisabled: probed.owns,
             bootResetInstalled: probed.bootReset, notes: notes)

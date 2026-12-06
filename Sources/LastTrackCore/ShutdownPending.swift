@@ -1,7 +1,7 @@
 import Foundation
 
 /// A shutdown that has fired and whose follow-up may still put the Mac to sleep. Written to
-/// `AgentWakePaths.shutdownPendingMarker` so a copy reopened by the follow-up helper knows.
+/// `LastTrackPaths.shutdownPendingMarker` so a copy reopened by the follow-up helper knows.
 public struct ShutdownPending: Codable, Equatable, Sendable {
     public var firedAt: Date
     /// The detached follow-up helper, once spawned.

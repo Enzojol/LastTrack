@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/AgentWake.app from a release build: the menu-bar app plus the agentwake CLI.
+# Builds build/Last Track.app from a release build: the menu-bar app plus the lasttrack CLI.
 # Does not launch anything.
 #
 #   scripts/build-app.sh                              ad hoc signed (default, no Apple account)
@@ -14,11 +14,11 @@
 #   NOTARIZE           1 to notarize and staple after signing (needs a Developer ID identity)
 #   NOTARY_PROFILE     keychain profile name created once with
 #                      `xcrun notarytool store-credentials <profile>`
-#   COPYRIGHT_HOLDER   text after the year in NSHumanReadableCopyright (default below)
+#   COPYRIGHT_HOLDER   text after the year in NSHumanReadableCopyright (default: the Last Track authors)
 #   COPYRIGHT_YEAR     year in NSHumanReadableCopyright (default 2026, fixed for repeatable builds)
 #   DEVELOPMENT_REGION CFBundleDevelopmentRegion (default en, the base language of the interface)
 #
-# CFBundleLocalizations lists the languages of `Language` in Sources/AgentWakeCore/Localization, so
+# CFBundleLocalizations lists the languages of `Language` in Sources/LastTrackCore/Localization, so
 # that System Settings offers a per-app language. The strings themselves are Swift code, not
 # .lproj resources.
 #
@@ -33,7 +33,7 @@ VERSION="$(app_version)"
 BUNDLE_ID="$(bundle_identifier)"
 MIN_OS="$(min_system_version)"
 COPYRIGHT_YEAR="${COPYRIGHT_YEAR:-2026}"
-COPYRIGHT_HOLDER="${COPYRIGHT_HOLDER:-$PRODUCT_NAME contributors}"
+COPYRIGHT_HOLDER="${COPYRIGHT_HOLDER:-$COPYRIGHT_HOLDER_DEFAULT}"
 DEVELOPMENT_REGION="${DEVELOPMENT_REGION:-en}"
 LOCALIZATIONS=""
 while IFS= read -r code; do

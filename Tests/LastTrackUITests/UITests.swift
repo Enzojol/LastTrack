@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakeUI
+import LastTrackCore
+import LastTrackUI
 import Foundation
 import ImageIO
 import SwiftUI
@@ -29,7 +29,7 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
 @MainActor
 @Test func rendersBothSamplesToPNG() throws {
     let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("agentwake-ui-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("lasttrack-ui-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -56,7 +56,7 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
 @MainActor
 @Test func theLongestPowerLineWrapsInsteadOfBeingCut() throws {
     let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("agentwake-power-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("lasttrack-power-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -77,7 +77,7 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
 
 @MainActor
 @Test func rendersCountdownPanel() throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("agentwake-countdown-\(UUID().uuidString).png")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-countdown-\(UUID().uuidString).png")
     defer { try? FileManager.default.removeItem(at: url) }
     try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: url)
     let size = try #require(pixelSize(of: url))
@@ -91,12 +91,12 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     }
 }
 
-/// Not a check: when `AGENTWAKE_PREVIEW_DIR` is set, drops the review renders there, one set per
-/// language (`agentwake-preview-busy-fr.png`...).
+/// Not a check: when `LASTTRACK_PREVIEW_DIR` is set, drops the review renders there, one set per
+/// language (`lasttrack-preview-busy-fr.png`...).
 @MainActor
 @Test(arguments: Language.allCases)
 func writesReviewRendersWhenAsked(language: Language) throws {
-    guard let directory = ProcessInfo.processInfo.environment["AGENTWAKE_PREVIEW_DIR"] else { return }
+    guard let directory = ProcessInfo.processInfo.environment["LASTTRACK_PREVIEW_DIR"] else { return }
     try Language.withLanguage(language) {
         try writeReviewRenders(to: URL(fileURLWithPath: directory, isDirectory: true), suffix: "-\(language.rawValue)")
     }
@@ -104,9 +104,9 @@ func writesReviewRendersWhenAsked(language: Language) throws {
 
 @MainActor
 private func writeReviewRenders(to folder: URL, suffix: String) throws {
-    try PreviewRenderer.renderPNG(.sampleBusyNight(), to: folder.appendingPathComponent("agentwake-preview-busy\(suffix).png"))
-    try PreviewRenderer.renderPNG(.sampleEmpty(), to: folder.appendingPathComponent("agentwake-preview-empty\(suffix).png"))
-    try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: folder.appendingPathComponent("agentwake-preview-countdown\(suffix).png"))
+    try PreviewRenderer.renderPNG(.sampleBusyNight(), to: folder.appendingPathComponent("lasttrack-preview-busy\(suffix).png"))
+    try PreviewRenderer.renderPNG(.sampleEmpty(), to: folder.appendingPathComponent("lasttrack-preview-empty\(suffix).png"))
+    try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: folder.appendingPathComponent("lasttrack-preview-countdown\(suffix).png"))
 
     // Stress: long names, many sessions (scroll), permission needed, simulation badge.
     let now = Date()
@@ -122,16 +122,16 @@ private func writeReviewRenders(to folder: URL, suffix: String) throws {
     stress.shutdown = .countdown(secondsLeft: 43)
     stress.dryRun = true
     stress.power = PowerReadings(onBattery: true, batteryPercent: 12, thermal: .serious, lidClosed: true, sleepDisabled: false)
-    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress\(suffix).png"))
+    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("lasttrack-preview-stress\(suffix).png"))
     stress.lidAwake = .releasedBattery(percent: 12)
     stress.shutdown = .disarmed
-    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress2\(suffix).png"))
+    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("lasttrack-preview-stress2\(suffix).png"))
 
     // The longest power line: on the adapter, charge unreadable, temperature critical.
     var longPower = PopoverState.sampleBusyNight(now: now)
     longPower.power = PowerReadings(
         onBattery: false, batteryPercent: nil, thermal: .critical, lidClosed: false, sleepDisabled: false, batteryUnreadable: true)
-    try PreviewRenderer.renderPNG(longPower, to: folder.appendingPathComponent("agentwake-preview-power\(suffix).png"))
+    try PreviewRenderer.renderPNG(longPower, to: folder.appendingPathComponent("lasttrack-preview-power\(suffix).png"))
 }
 
 @MainActor

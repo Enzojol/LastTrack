@@ -1,5 +1,5 @@
-import AgentWakeCore
-import AgentWakePower
+import LastTrackCore
+import LastTrackPower
 import Foundation
 import Testing
 
@@ -347,7 +347,7 @@ final class RunnerBox: @unchecked Sendable {
     }
 
     @Test func idleAssertionNameIsTheSameInEveryLanguage() throws {
-        let name = "\(AgentWakeVersion.appName): agents at work"
+        let name = "\(LastTrackVersion.appName): agents at work"
         #expect(SystemPowerController.assertionName == name)
         for language in Language.allCases {
             let rig = try ControllerRig()

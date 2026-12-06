@@ -1,25 +1,28 @@
 # Shared by the scripts in this folder. Sourced, never run.
 #
 # The names and the version are read from the Swift sources and Package.swift, so that there is
-# one place to change each of them: AgentWakeVersion in Sources/AgentWakeCore/Basics.swift for the
+# one place to change each of them: LastTrackVersion in Sources/LastTrackCore/Basics.swift for the
 # version and the bundle identifier, the platform line of Package.swift for the minimum macOS.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Display name of the product, name of the bundle and of its zip. Change it here when the project
-# is renamed (the Swift product names are in Package.swift).
-PRODUCT_NAME="AgentWake"
-APP_EXECUTABLE="AgentWakeApp"
-CLI_NAME="agentwake"
+# Display name of the product and name of the bundle, the same name without the space for the zip,
+# and the holder named in the copyright line. Change them here when the project is renamed (the
+# Swift product names are in Package.swift).
+PRODUCT_NAME="Last Track"
+PRODUCT_SLUG="LastTrack"
+COPYRIGHT_HOLDER_DEFAULT="the Last Track authors"
+APP_EXECUTABLE="LastTrackApp"
+CLI_NAME="lasttrack"
 
-BASICS_SWIFT="$ROOT/Sources/AgentWakeCore/Basics.swift"
-LANGUAGE_SWIFT="$ROOT/Sources/AgentWakeCore/Localization/Language.swift"
+BASICS_SWIFT="$ROOT/Sources/LastTrackCore/Basics.swift"
+LANGUAGE_SWIFT="$ROOT/Sources/LastTrackCore/Localization/Language.swift"
 BUILD_DIR="$ROOT/build"
 DIST_DIR="$ROOT/dist"
 APP_BUNDLE="$BUILD_DIR/$PRODUCT_NAME.app"
 ENTITLEMENTS="$ROOT/scripts/app.entitlements"
 
-# Prints the value of `static let <name> = "..."` from AgentWakeVersion.
+# Prints the value of `static let <name> = "..."` from LastTrackVersion.
 swift_constant() {
     local value
     value="$(sed -n "s/^[[:space:]]*public static let $1 = \"\\([^\"]*\\)\".*/\\1/p" "$BASICS_SWIFT" | head -n 1)"

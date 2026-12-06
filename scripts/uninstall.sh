@@ -1,7 +1,7 @@
 #!/bin/bash
-# Reverses scripts/install.sh. No sudo in this script: resetting SleepDisabled (when AgentWake
-# still owns it) and removing /etc/sudoers.d/agentwake and the boot-reset daemon
-# /Library/LaunchDaemons/com.agentwake.boot-reset.plist are done by the installed app's
+# Reverses scripts/install.sh. No sudo in this script: resetting SleepDisabled (when Last Track
+# still owns it) and removing /etc/sudoers.d/lasttrack and the boot-reset daemon
+# /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist are done by the installed app's
 # --uninstall-cleanup mode, through the sudoers rule and the single administrator prompt.
 #
 #   scripts/uninstall.sh                   remove everything, including the sudoers rule
@@ -9,14 +9,14 @@
 #   scripts/uninstall.sh --purge           also delete logs and settings
 set -euo pipefail
 
-LABEL="com.agentwake.app"
-APP="$HOME/Applications/AgentWake.app"
+LABEL="dev.lasttrack.app"
+APP="$HOME/Applications/Last Track.app"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-CLI_LINK="$HOME/.local/bin/agentwake"
-SKILL_LINK="$HOME/.claude/skills/agentwake"
-SUPPORT="$HOME/Library/Application Support/AgentWake"
-BOOT_RESET="/Library/LaunchDaemons/com.agentwake.boot-reset.plist"
-LOGS="$HOME/Library/Logs/AgentWake"
+CLI_LINK="$HOME/.local/bin/lasttrack"
+SKILL_LINK="$HOME/.claude/skills/lasttrack"
+SUPPORT="$HOME/Library/Application Support/LastTrack"
+BOOT_RESET="/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist"
+LOGS="$HOME/Library/Logs/LastTrack"
 DOMAIN="gui/$(id -u)"
 
 # Real-mode ownership flags: sleep-disabled-owned.<id>, plus the legacy name. The dry-run ones
@@ -41,29 +41,29 @@ done
 
 # Quit the app. SIGTERM makes it reset SleepDisabled and close its socket before it exits.
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-pkill -TERM -x AgentWakeApp 2>/dev/null || true
+pkill -TERM -x LastTrackApp 2>/dev/null || true
 for _ in $(seq 1 50); do
-    pgrep -x AgentWakeApp >/dev/null || break
+    pgrep -x LastTrackApp >/dev/null || break
     sleep 0.2
 done
-if pgrep -x AgentWakeApp >/dev/null; then
-    echo "AgentWake did not stop: quit it, then run the uninstall again" >&2
+if pgrep -x LastTrackApp >/dev/null; then
+    echo "Last Track did not stop: quit it, then run the uninstall again" >&2
     exit 1
 fi
 
 CLEANUP_OK=1
-if [[ -x "$APP/Contents/MacOS/AgentWakeApp" ]]; then
+if [[ -x "$APP/Contents/MacOS/LastTrackApp" ]]; then
     cleanup_args=(--uninstall-cleanup)
     [[ $KEEP_PRIVILEGE -eq 1 ]] && cleanup_args+=(--keep-privilege)
-    "$APP/Contents/MacOS/AgentWakeApp" "${cleanup_args[@]}" || CLEANUP_OK=0
+    "$APP/Contents/MacOS/LastTrackApp" "${cleanup_args[@]}" || CLEANUP_OK=0
 else
     if [[ -n "$(owned_flags)" ]]; then
-        echo "The app is gone but AgentWake still owns SleepDisabled = 1." >&2
+        echo "The app is gone but Last Track still owns SleepDisabled = 1." >&2
         echo "To do by hand: sudo pmset -a disablesleep 0 ; rm \"$SUPPORT\"/sleep-disabled-owned*" >&2
         CLEANUP_OK=0
     fi
     if [[ $KEEP_PRIVILEGE -eq 0 && -e "$BOOT_RESET" ]]; then
-        echo "The app is gone; remove by hand: sudo rm $BOOT_RESET /etc/sudoers.d/agentwake" >&2
+        echo "The app is gone; remove by hand: sudo rm $BOOT_RESET /etc/sudoers.d/lasttrack" >&2
         CLEANUP_OK=0
     fi
 fi
@@ -85,8 +85,8 @@ if [[ $PURGE -eq 1 ]]; then
 fi
 
 if [[ $CLEANUP_OK -eq 1 ]]; then
-    echo "AgentWake is uninstalled."
+    echo "Last Track is uninstalled."
 else
-    echo "AgentWake is uninstalled, with the warnings above." >&2
+    echo "Last Track is uninstalled, with the warnings above." >&2
     exit 1
 fi

@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Darwin
 import Dispatch
 import Foundation
@@ -57,8 +57,8 @@ public final class ControlServer: Sendable {
     /// Descriptor holding the instance lock, -1 when not held. Kept after a failed bind so a
     /// second instance still sees this one.
     private let lockFD = Locked<Int32>(-1)
-    private let acceptQueue = DispatchQueue(label: "agentwake.control.accept")
-    private let connectionQueue = DispatchQueue(label: "agentwake.control.connection", attributes: .concurrent)
+    private let acceptQueue = DispatchQueue(label: "lasttrack.control.accept")
+    private let connectionQueue = DispatchQueue(label: "lasttrack.control.connection", attributes: .concurrent)
 
     public convenience init(socketPath: URL, lockPath: URL? = nil, handler: @escaping Handler) {
         self.init(socketPath: socketPath, lockPath: lockPath, connectionTimeout: 5, handler: handler)

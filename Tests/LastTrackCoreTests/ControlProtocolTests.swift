@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 import Testing
 
@@ -108,7 +108,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
     @Test func runningAppDocumentedShape() throws {
         let snapshot = Snapshot(takenAt: t0, sessions: [
             AgentSession(
-                id: "s1", pid: 11773, name: "Build", status: .busy, since: t0 - 3840, cwd: "/Users/me/Code/AgentWake",
+                id: "s1", pid: 11773, name: "Build", status: .busy, since: t0 - 3840, cwd: "/Users/me/Code/LastTrack",
                 children: [
                     AgentChild(id: "c2", name: "build:ui", kind: .workflow, phase: "Build", since: t0 - 60),
                     AgentChild(id: "c1", name: "probe", kind: .agent, since: t0 - 600),
@@ -132,7 +132,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
             "sessions":[{"activeShells":0,"backgroundShells":0,"children":[\#
             {"elapsedSeconds":600,"id":"c1","kind":"agent","name":"probe","phase":null,"since":"2026-12-06T02:22:20Z"},\#
             {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
-            "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,\#
+            "cwd":"/Users/me/Code/LastTrack","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,\#
             "since":"2026-12-06T01:28:20Z","status":"busy","suspended":false}],\#
             "shutdown":{"detail":"armed, shuts down 2 min after the last agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
             "waiting":[{"elapsedSeconds":120,"id":"s2","name":"gym-tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#

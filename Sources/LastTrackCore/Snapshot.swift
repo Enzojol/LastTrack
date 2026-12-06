@@ -205,7 +205,7 @@ public struct SnapshotSummary: Codable, Equatable, Sendable {
 public enum WorkRule {
     /// Work present = any working session, or a session that started waiting less than
     /// `waitingPatience` ago, suspended ones included: what the shutdown waits for. Shared by the
-    /// policy and `agentwake wait`.
+    /// policy and `lasttrack wait`.
     public static func isWorkPresent(
         _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
     ) -> Bool {

@@ -1,7 +1,7 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
-/// Every external command AgentWakePower can run, in one place, so the argv is pinned by tests and
+/// Every external command LastTrackPower can run, in one place, so the argv is pinned by tests and
 /// the dry-run log shows exactly what the system controller would have executed.
 public enum PowerCommands {
     public static let sudo = "/usr/bin/sudo"
@@ -61,7 +61,7 @@ public enum PowerCommands {
         """
 
     /// `$0` names the process in `ps` so the owner can spot it.
-    public static let watchdogProcessName = "agentwake-watchdog"
+    public static let watchdogProcessName = "lasttrack-watchdog"
 
     public static func watchdog(appPID: Int32, ownershipFlag: URL) -> ExternalCommand {
         ExternalCommand(shell, ["-c", watchdogScript, watchdogProcessName, String(appPID), ownershipFlag.path(percentEncoded: false)])
@@ -72,7 +72,7 @@ public enum PowerCommands {
     /// Fixed script of the detached follow-up started just before the graceful shutdown request.
     /// `$1` is the wait in seconds, `$2` the app bundle to reopen, `$3` the log file. It waits; if
     /// the Mac is still up and nobody touched the keyboard or mouse during the wait (HIDIdleTime,
-    /// read-only), it puts the Mac to sleep and reopens AgentWake. It never forces a power-off and
+    /// read-only), it puts the Mac to sleep and reopens Last Track. It never forces a power-off and
     /// never uses sudo. It traps nothing, so the real end of the session kills it.
     public static let shutdownFallbackScript = """
         /bin/sleep "$1"
@@ -88,7 +88,7 @@ public enum PowerCommands {
         """
 
     /// `$0` of the follow-up, so `ps` shows it and the app can recognise it before signalling it.
-    public static let shutdownFallbackProcessName = "agentwake-shutdown-fallback"
+    public static let shutdownFallbackProcessName = "lasttrack-shutdown-fallback"
 
     public static func shutdownFallback(delay: TimeInterval, appPath: String, logPath: String) -> ExternalCommand {
         ExternalCommand(shell, [

@@ -1,13 +1,13 @@
 #!/bin/bash
 # Fails when the places that carry the version disagree. The source of truth is
-# AgentWakeVersion.current in Sources/AgentWakeCore/Basics.swift.
+# LastTrackVersion.current in Sources/LastTrackCore/Basics.swift.
 #
-#   scripts/check-version.sh                  source, plus build/AgentWake.app when it exists
+#   scripts/check-version.sh                  source, plus build/Last Track.app when it exists
 #   scripts/check-version.sh --bundle <path>  check that bundle (it must exist)
 #   scripts/check-version.sh --tag v0.1.0     the tag must be v<version>
 #
 # Checks the bundle's Info.plist (short version, build number, minimum macOS) and the version the
-# bundled CLI prints. Runs `agentwake --version` only, which prints and exits.
+# bundled CLI prints. Runs `lasttrack --version` only, which prints and exits.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 

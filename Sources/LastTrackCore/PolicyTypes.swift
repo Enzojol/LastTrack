@@ -35,7 +35,7 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
     public var switchIsOn: Bool { self != .off }
 }
 
-/// SleepDisabled = 1 set by AgentWake that it can no longer reset: our ownership flag exists, the
+/// SleepDisabled = 1 set by Last Track that it can no longer reset: our ownership flag exists, the
 /// value reads 1 and the sudoers rule no longer answers. Whatever the switch says, the Mac cannot
 /// sleep until the owner runs the administrator prompt. Nothing automatic ever opens that prompt.
 public enum StuckAwake {

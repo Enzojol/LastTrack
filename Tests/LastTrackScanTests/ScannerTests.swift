@@ -1,14 +1,14 @@
-import AgentWakeCore
-@testable import AgentWakeScan
+import LastTrackCore
+@testable import LastTrackScan
 import Foundation
 import Testing
 
 @Test func emptyClaudeFolderGivesEmptySnapshot() throws {
-    let home = FileManager.default.temporaryDirectory.appending(path: "agentwake-scan-\(UUID().uuidString)")
+    let home = FileManager.default.temporaryDirectory.appending(path: "lasttrack-scan-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: home.appending(path: ".claude/sessions"), withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: home) }
     let now = Date(timeIntervalSince1970: 1_796_524_340)
-    let scanner = SessionScanner(paths: AgentWakePaths(home: home), processes: FakeProcessInspector(), clock: ManualWallClock(now))
+    let scanner = SessionScanner(paths: LastTrackPaths(home: home), processes: FakeProcessInspector(), clock: ManualWallClock(now))
 
     let snapshot = scanner.scan()
 
@@ -17,9 +17,9 @@ import Testing
 }
 
 @Test func missingClaudeFolderGivesEmptySnapshot() {
-    let home = FileManager.default.temporaryDirectory.appending(path: "agentwake-missing-\(UUID().uuidString)")
+    let home = FileManager.default.temporaryDirectory.appending(path: "lasttrack-missing-\(UUID().uuidString)")
     let scanner = SessionScanner(
-        paths: AgentWakePaths(home: home), processes: FakeProcessInspector(alive: [1]), clock: ManualWallClock(FixtureHome.now))
+        paths: LastTrackPaths(home: home), processes: FakeProcessInspector(alive: [1]), clock: ManualWallClock(FixtureHome.now))
 
     #expect(scanner.scan().sessions.isEmpty)
 }

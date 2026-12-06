@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
 /// Everything the CLI touches, injected so the whole command set runs in tests against a real
@@ -21,7 +21,7 @@ public struct CLIEnvironment: Sendable {
     public var launchAttempts: Int
     public var launchRetryInterval: TimeInterval
     public var requestTimeout: TimeInterval
-    /// `agentwake --dry-run` (or `AGENTWAKE_DRY_RUN=1`): `client` points at the dry-run socket,
+    /// `lasttrack --dry-run` (or `LASTTRACK_DRY_RUN=1`): `client` points at the dry-run socket,
     /// switching requests carry `requireDryRun`, and the installed app is never launched.
     public var dryRun: Bool
     /// The language of everything the CLI writes for a person (`Language.resolveForProcess()` in
@@ -62,10 +62,10 @@ public struct CLIEnvironment: Sendable {
 
     /// Opens the app bundle from `~/Applications` (or `/Applications`) through LaunchServices,
     /// without stealing focus. No shell: absolute path and an argument array.
-    public static func launchInstalledApp(paths: AgentWakePaths) -> Bool {
+    public static func launchInstalledApp(paths: LastTrackPaths) -> Bool {
         let candidates = [
-            paths.home.appending(path: "Applications/\(AgentWakeVersion.appName).app", directoryHint: .isDirectory).path,
-            "/Applications/\(AgentWakeVersion.appName).app",
+            paths.home.appending(path: "Applications/\(LastTrackVersion.appName).app", directoryHint: .isDirectory).path,
+            "/Applications/\(LastTrackVersion.appName).app",
         ]
         guard let bundle = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return false }
         let process = Process()
@@ -81,16 +81,16 @@ public struct CLIEnvironment: Sendable {
     }
 }
 
-/// The `agentwake` command line, minus process plumbing: arguments in, text and an exit code out.
+/// The `lasttrack` command line, minus process plumbing: arguments in, text and an exit code out.
 public enum CLI {
     /// Runs one command and returns the exit code (`CLIExitCode`).
     public static func run(arguments: [String], environment: CLIEnvironment) -> Int32 {
         Language.withLanguage(environment.language) { runInLanguage(arguments: arguments, environment: environment) }
     }
 
-    /// "agentwake: <message>\n" on standard error.
+    /// "lasttrack: <message>\n" on standard error.
     static func errorLine(_ message: String) -> String {
-        L10n.current.colon(AgentWakeVersion.cliName) + message + "\n"
+        L10n.current.colon(LastTrackVersion.cliName) + message + "\n"
     }
 
     private static func runInLanguage(arguments: [String], environment: CLIEnvironment) -> Int32 {
@@ -133,7 +133,7 @@ private struct Runner {
             env.write(CLIRender.help)
             return .ok
         case .version:
-            env.write("\(AgentWakeVersion.cliName) \(AgentWakeVersion.current)\n")
+            env.write("\(LastTrackVersion.cliName) \(LastTrackVersion.current)\n")
             return .ok
         case .status(let json): return status(json: json)
         case .agents(let json): return agents(json: json)
@@ -274,7 +274,7 @@ private struct Runner {
             if json {
                 env.writeError(failure.message)
             } else {
-                env.write(CLIRender.offlineDoctor(cliVersion: AgentWakeVersion.current, macOSVersion: env.macOSVersion))
+                env.write(CLIRender.offlineDoctor(cliVersion: LastTrackVersion.current, macOSVersion: env.macOSVersion))
                 env.writeError(failure.message)
             }
             return .appUnreachable
@@ -359,7 +359,7 @@ private struct Runner {
     }
 }
 
-/// `agentwake shutdown arm --json`: the resulting status, plus `graceIgnored`, true when the Mac
+/// `lasttrack shutdown arm --json`: the resulting status, plus `graceIgnored`, true when the Mac
 /// was already armed with another grace than the `--grace` given (the owner's grace is kept), and
 /// `automationConsent` (`granted`, `requested`, `denied`, `unknown`) when the app reported it. The
 /// consent sentence itself is not in the JSON: it goes to stderr, for people.
@@ -378,7 +378,7 @@ struct ArmReply: Encodable {
     }
 }
 
-/// `agentwake agents --json`: the working sessions and waiting sessions of a status report,
+/// `lasttrack agents --json`: the working sessions and waiting sessions of a status report,
 /// without the switches and power readings. Keys are always present.
 ///
 /// ```

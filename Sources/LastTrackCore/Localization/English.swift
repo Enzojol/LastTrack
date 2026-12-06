@@ -1,7 +1,7 @@
 import Foundation
 
-private let app = AgentWakeVersion.appName
-private let cli = AgentWakeVersion.cliName
+private let app = LastTrackVersion.appName
+private let cli = LastTrackVersion.cliName
 
 /// English, the base language. Short and plain, as a native macOS utility words things: sentence
 /// case for labels and states, title case for menu items, typographic quotes and apostrophes.
@@ -234,9 +234,9 @@ public struct English: Localization {
         HelpEntry("--grace", ["time with no agent before the 60 s countdown (0 to 3600, default 120)."]),
         HelpEntry("--timeout", ["give up waiting after this many seconds (exit 1)."]),
         HelpEntry("--dry-run", [
-            "talk to an instance started with \(AgentWakeVersion.appExecutableName) --dry-run (its own socket), never",
+            "talk to an instance started with \(LastTrackVersion.appExecutableName) --dry-run (its own socket), never",
             "to the installed app; with no dry-run instance, exit 1. Also \(DryRun.environmentKey)=1.",
-            "In a dry run, \(AgentWakePaths.supportDirectoryOverrideKey) names that instance’s folder.",
+            "In a dry run, \(LastTrackPaths.supportDirectoryOverrideKey) names that instance’s folder.",
         ]),
     ]
     public let helpSections = [
@@ -248,7 +248,7 @@ public struct English: Localization {
         HelpSection("LANGUAGE", [
             "The first of your preferred languages that \(app) speaks (English, French), else English.",
             "To choose: \(Language.environmentKey)=en|fr for one command, or for the app and the CLI alike:",
-            "defaults write \(AgentWakeVersion.bundleIdentifier) \(Language.defaultsKey) fr   (defaults delete to undo)",
+            "defaults write \(LastTrackVersion.bundleIdentifier) \(Language.defaultsKey) fr   (defaults delete to undo)",
         ]),
         HelpSection("CAUTION", [
             "shutdown arm really shuts the Mac down after the last agent. Arm it only when asked to.",
@@ -378,7 +378,7 @@ public struct English: Localization {
 
     public let timedOutCurrentState = "timed out, the request may have been applied. Current state:"
     public let timedOutUnknownState = "timed out, state unknown, the request may have been applied."
-    public let noDryRunInstance = "no dry-run instance is running (\(AgentWakeVersion.appExecutableName) --dry-run)."
+    public let noDryRunInstance = "no dry-run instance is running (\(LastTrackVersion.appExecutableName) --dry-run)."
     public let appNotInstalled = "the app is not running and is not installed in ~/Applications."
     public let appLaunchedNoAnswer = "the app was started but does not answer."
     public let appTimedOut = "the app does not answer (timed out)."

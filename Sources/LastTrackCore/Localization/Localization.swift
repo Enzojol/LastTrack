@@ -16,7 +16,7 @@ import Foundation
 public protocol Localization: Sendable {
     // MARK: Shared
 
-    /// "agentwake: ", "Warning: ": a word followed by a colon, as this language punctuates it.
+    /// "lasttrack: ", "Warning: ": a word followed by a colon, as this language punctuates it.
     func colon(_ head: String) -> String
     /// A setting that is on or off: "on", "off".
     var settingOn: String { get }
@@ -46,7 +46,7 @@ public protocol Localization: Sendable {
     var dryRunBadge: String { get }
     /// VoiceOver label of a section label: "switches", "switches, dry run".
     func sectionAccessibility(_ title: String, dryRun: Bool) -> String
-    /// VoiceOver label of the footer menu: "AgentWake menu"
+    /// VoiceOver label of the footer menu: "Last Track menu"
     var menuAccessibility: String { get }
 
     /// Headline with nobody at work: "Nobody at work"
@@ -80,7 +80,7 @@ public protocol Localization: Sendable {
     func powerSummary(onBattery: Bool, percent: Int?, unreadable: Bool, thermal: ThermalLevel) -> String
     /// VoiceOver label of that line: "Power: ..."
     func powerAccessibility(_ summary: String) -> String
-    /// VoiceOver label of the menu-bar item: "AgentWake, 3 agents, shutdown armed"
+    /// VoiceOver label of the menu-bar item: "Last Track, 3 agents, shutdown armed"
     func barAccessibility(symbol: BarSymbol, count: Int?) -> String
     /// Tooltip of "permission needed" and "reinstall permission":
     /// "Opens the administrator prompt that grants the permission"
@@ -154,7 +154,7 @@ public protocol Localization: Sendable {
 
     // MARK: CLI help
 
-    /// First line, after "agentwake: ".
+    /// First line, after "lasttrack: ".
     var helpSummary: String { get }
     var helpUsageTitle: String { get }
     /// Usage after the command name, and the description lines (laid out by `CLIRender`).
@@ -168,18 +168,18 @@ public protocol Localization: Sendable {
 
     // MARK: CLI status
 
-    /// "AgentWake · app running", "AgentWake · app not running (local scan, switches unavailable)"
+    /// "Last Track · app running", "Last Track · app not running (local scan, switches unavailable)"
     func statusTitle(running: Bool) -> String
-    /// Row labels of `agentwake status`.
+    /// Row labels of `lasttrack status`.
     var rowWork: String { get }
     var rowWarning: String { get }
     var rowShutdown: String { get }
     var rowLidClosed: String { get }
     var rowIdleSleep: String { get }
     var rowPower: String { get }
-    /// After a pending sleep: "to stop it: agentwake shutdown cancel"
+    /// After a pending sleep: "to stop it: lasttrack shutdown cancel"
     var pendingFallbackHint: String { get }
-    /// `agentwake agents` with nobody listed: "Nobody at work."
+    /// `lasttrack agents` with nobody listed: "Nobody at work."
     var nobodyAtWorkSentence: String { get }
     /// "1 session", "2 sessions"
     func sessionCount(_ count: Int) -> String
@@ -191,7 +191,7 @@ public protocol Localization: Sendable {
     func shutdownHeldOff(_ reasons: String) -> String
     /// A switch confirmation without a state: "Stay awake with the lid closed: unknown state."
     func unknownState(_ title: String) -> String
-    /// After arming: "The Mac will shut down after the last agent. To cancel: agentwake shutdown disarm"
+    /// After arming: "The Mac will shut down after the last agent. To cancel: lasttrack shutdown disarm"
     var shutdownArmedReminder: String { get }
     /// "already armed (grace 2 min), --grace 10 ignored"
     func graceIgnored(kept: String, requested: Int) -> String
@@ -223,13 +223,13 @@ public protocol Localization: Sendable {
     func appleEventStatus(_ permission: AppleEventPermission) -> String
     func loginItemStatus(_ status: LoginItemStatus) -> String
 
-    // MARK: CLI errors (after "agentwake: ")
+    // MARK: CLI errors (after "lasttrack: ")
 
     func usageProblem(_ problem: UsageProblem) -> String
     var dryRunFlagMismatch: String { get }
     var unexpectedReplyScanningLocally: String { get }
     var badReplyScanningLocally: String { get }
-    /// `agentwake wait` returning: "Nobody at work any more."
+    /// `lasttrack wait` returning: "Nobody at work any more."
     var waitDone: String { get }
     var waitTimedOut: String { get }
     var answeredByDryRun: String { get }

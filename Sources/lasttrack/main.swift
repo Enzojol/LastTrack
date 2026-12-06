@@ -1,18 +1,18 @@
-import AgentWakeControl
-import AgentWakeCore
-import AgentWakeScan
+import LastTrackControl
+import LastTrackCore
+import LastTrackScan
 import Foundation
 
-// Thin shell around AgentWakeControl.CLI: the command logic lives there so the tests can drive it.
-// Without the app, status/agents/wait scan Claude Code's own files through AgentWakeScan.
-// `--dry-run` (or AGENTWAKE_DRY_RUN=1) talks to a dry-run instance only, on its own socket; in dry
-// run AGENTWAKE_SUPPORT_DIR and AGENTWAKE_CLAUDE_ROOT point it at that instance's folders.
-// The language follows the same rule as the app (`Language`): AGENTWAKE_LANGUAGE, then the app's
+// Thin shell around LastTrackControl.CLI: the command logic lives there so the tests can drive it.
+// Without the app, status/agents/wait scan Claude Code's own files through LastTrackScan.
+// `--dry-run` (or LASTTRACK_DRY_RUN=1) talks to a dry-run instance only, on its own socket; in dry
+// run LASTTRACK_SUPPORT_DIR and LASTTRACK_CLAUDE_ROOT point it at that instance's folders.
+// The language follows the same rule as the app (`Language`): LASTTRACK_LANGUAGE, then the app's
 // `language` preference, then the user's preferred languages.
 
 let language = Language.bootstrap()
 let dryRun = DryRun.isRequested()
-let paths = AgentWakePaths.current(dryRun: dryRun)
+let paths = LastTrackPaths.current(dryRun: dryRun)
 let scanner = SessionScanner(paths: paths, processes: SystemProcessInspector())
 
 let environment = CLIEnvironment(
@@ -22,8 +22,8 @@ let environment = CLIEnvironment(
     // Inside the app bundle (the installed symlink points there) that domain is already `.standard`,
     // and Foundation refuses a suite named after the main bundle.
     settings: {
-        let defaults = Bundle.main.bundleIdentifier == AgentWakeVersion.bundleIdentifier
-            ? .standard : UserDefaults(suiteName: AgentWakeVersion.bundleIdentifier) ?? .standard
+        let defaults = Bundle.main.bundleIdentifier == LastTrackVersion.bundleIdentifier
+            ? .standard : UserDefaults(suiteName: LastTrackVersion.bundleIdentifier) ?? .standard
         return Settings.load(from: defaults)
     },
     launchApp: { CLIEnvironment.launchInstalledApp(paths: paths) },

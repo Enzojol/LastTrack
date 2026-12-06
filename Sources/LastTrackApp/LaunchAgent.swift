@@ -1,18 +1,18 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
 /// Where `scripts/install.sh` puts the app, and the LaunchAgent that starts it at login.
 enum InstalledApp {
     static func bundle(home: URL) -> URL {
-        home.appending(path: "Applications/AgentWake.app", directoryHint: .isDirectory)
+        home.appending(path: "Applications/Last Track.app", directoryHint: .isDirectory)
     }
 
     static func executable(home: URL) -> URL {
-        bundle(home: home).appending(path: "Contents/MacOS/AgentWakeApp", directoryHint: .notDirectory)
+        bundle(home: home).appending(path: "Contents/MacOS/LastTrackApp", directoryHint: .notDirectory)
     }
 }
 
-/// `~/Library/LaunchAgents/com.agentwake.app.plist`: RunAtLoad, restarted after a crash only,
+/// `~/Library/LaunchAgents/dev.lasttrack.app.plist`: RunAtLoad, restarted after a crash only,
 /// Aqua sessions only. `scripts/install.sh` writes the same keys.
 ///
 /// The footer toggle only writes or removes the file. It never runs `launchctl`: bootstrapping
@@ -22,7 +22,7 @@ struct LaunchAgentFile: Sendable {
     let url: URL
     let program: URL
 
-    init(paths: AgentWakePaths) {
+    init(paths: LastTrackPaths) {
         url = paths.launchAgentPlist
         program = InstalledApp.executable(home: paths.home)
     }
@@ -31,7 +31,7 @@ struct LaunchAgentFile: Sendable {
 
     var propertyList: [String: Any] {
         [
-            "Label": AgentWakeVersion.bundleIdentifier,
+            "Label": LastTrackVersion.bundleIdentifier,
             "ProgramArguments": [program.path(percentEncoded: false)],
             "RunAtLoad": true,
             "KeepAlive": ["SuccessfulExit": false],

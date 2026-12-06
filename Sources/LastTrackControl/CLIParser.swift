@@ -1,7 +1,7 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 
-/// What the user asked `agentwake` to do.
+/// What the user asked `lasttrack` to do.
 public enum CLICommand: Equatable, Sendable {
     case help
     case version
@@ -37,7 +37,7 @@ public enum CLIParser {
         default:
             break
         }
-        // `agentwake <command> --help` shows the same full help.
+        // `lasttrack <command> --help` shows the same full help.
         if reader.flag("--help") || reader.flag("-h") { return .help }
 
         switch name {

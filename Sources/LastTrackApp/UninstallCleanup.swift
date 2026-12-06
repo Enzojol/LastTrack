@@ -1,18 +1,18 @@
-import AgentWakeControl
-import AgentWakeCore
-import AgentWakePower
+import LastTrackControl
+import LastTrackCore
+import LastTrackPower
 import Foundation
 
-/// `AgentWakeApp --uninstall-cleanup`, run by `scripts/uninstall.sh` after the app has quit, so the
+/// `LastTrackApp --uninstall-cleanup`, run by `scripts/uninstall.sh` after the app has quit, so the
 /// script itself never calls sudo:
-/// 1. resets SleepDisabled to 0 if AgentWake still owns it (through the sudoers rule, no password);
-/// 2. removes `/etc/sudoers.d/agentwake` and the boot-reset daemon
-///    (`/Library/LaunchDaemons/com.agentwake.boot-reset.plist`) through the single administrator
+/// 1. resets SleepDisabled to 0 if Last Track still owns it (through the sudoers rule, no password);
+/// 2. removes `/etc/sudoers.d/lasttrack` and the boot-reset daemon
+///    (`/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist`) through the single administrator
 ///    prompt, unless `--keep-privilege` is given (that prompt also resets SleepDisabled when still
 ///    owned).
 enum UninstallCleanup {
     static func run(dryRun: Bool, keepPrivilege: Bool) -> Int32 {
-        let paths = AgentWakePaths.current(dryRun: dryRun)
+        let paths = LastTrackPaths.current(dryRun: dryRun)
         let t = L10n.current
         if (try? ControlClient(socketPath: paths.controlSocket).send(.status, timeout: 2)) != nil {
             say(t.stillRunning)

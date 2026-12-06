@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prints the single source of truth for the version (AgentWakeVersion.current).
+# Prints the single source of truth for the version (LastTrackVersion.current).
 #
 #   scripts/version.sh                 0.1.0
 #   scripts/version.sh --bundle-id     the bundle identifier

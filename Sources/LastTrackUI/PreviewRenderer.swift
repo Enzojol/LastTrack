@@ -1,4 +1,4 @@
-import AgentWakeCore
+import LastTrackCore
 import Foundation
 import ImageIO
 import SwiftUI
@@ -16,7 +16,7 @@ public enum PreviewRenderError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// Off-screen rendering for `AgentWakeApp --render-preview <png path>`, because build agents
+/// Off-screen rendering for `LastTrackApp --render-preview <png path>`, because build agents
 /// cannot take screenshots. Materials do not draw off screen, so the views are told to use an
 /// opaque stand-in with the same tint.
 public enum PreviewRenderer {
