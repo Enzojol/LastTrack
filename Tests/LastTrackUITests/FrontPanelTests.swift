@@ -261,7 +261,7 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
 
 // MARK: Every state has a home
 
-@Test func everySwitchStateHasALampAndALine() {
+@Test func everySwitchStateHasAMarkAndALine() {
     let lidStates: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal, .releasedTimeLimit]
     for lid in lidStates {
         var state = PopoverState.sampleEmpty()
@@ -272,14 +272,14 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
         switch lid {
         case .needsPermission:
             #expect(model.lid.detail == .permissionLink(state.lidAwakeDetail))
-            #expect(model.lid.lamp == .off)
+            #expect(model.lid.indicator == .off)
         case .holding:
-            #expect(model.lid.lamp == .lit)
-            #expect(model.legends[1].lit)
+            #expect(model.lid.indicator == .active)
+            #expect(model.badges[1].active)
         case .off:
-            #expect(model.lid.lamp == .off)
+            #expect(model.lid.indicator == .off)
         case .ready, .releasedBattery, .releasedThermal, .releasedTimeLimit:
-            #expect(model.lid.lamp == .dim)
+            #expect(model.lid.indicator == .standby)
         }
     }
     let shutdownStates: [ShutdownDisplay] = [.disarmed, .waitingForAgent, .armed(grace: 120), .countdown(secondsLeft: 43)]
@@ -288,8 +288,8 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
         state.shutdown = shutdown
         let model = PanelModel(state)
         #expect(model.shutdown.isOn == shutdown.switchIsOn)
-        #expect(model.shutdown.lamp == (shutdown == .disarmed ? .off : .lit))
-        #expect(model.legends[2].lit == shutdown.switchIsOn)
+        #expect(model.shutdown.indicator == (shutdown == .disarmed ? .off : .active))
+        #expect(model.badges[2].active == shutdown.switchIsOn)
         if case .countdown = shutdown {
             #expect(model.shutdown.detail == .alert(state.shutdownDetail))
         } else {
@@ -309,7 +309,7 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
     #expect(model.lid.detail == .stuck(StuckAwake.line))
     #expect(model.consentLine == AutomationConsent.deniedWarning)
     #expect(model.problemLine == PopoverState.controlSocketUnavailableLine)
-    #expect(model.legends.last == .init(text: L10n.current.dryRunBadge, lit: true, amber: true))
+    #expect(model.badges.last == .init(kind: .dryRun, text: L10n.current.dryRunBadge, active: true, caution: true))
     #expect(model.idleSleepLine != nil)
 
     state = .sampleEmpty()
@@ -321,8 +321,8 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
     state.pendingSleepSecondsLeft = 74
     model = PanelModel(state)
     #expect(model.shutdown.detail == .pending(state.pendingShutdownDetail!))
-    #expect(model.shutdown.lamp == .dim)
-    #expect(model.legends[2].lit)
+    #expect(model.shutdown.indicator == .standby)
+    #expect(model.badges[2].active)
 }
 
 @Test func theIdleDisplaySaysWhatThePanelIsFor() {
@@ -352,13 +352,13 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
 @Test func theHeadlineSplitsOnlyForTheWaitingHold() {
     var state = PopoverState.sampleEmpty()
     #expect(PanelModel(state).subline == nil)
-    #expect(!PanelModel(state).showsTracks)
+    #expect(!PanelModel(state).showsAgents)
     state.waiting = [.init(id: "w", name: "API client", since: Date() - 60)]
     state.waitingHoldSeconds = 420
     let model = PanelModel(state)
     #expect(model.headline == L10n.current.nobodyAtWork)
     #expect(model.subline != nil)
-    #expect(model.showsTracks)
+    #expect(model.showsAgents)
     #expect("\(model.headline) · \(model.subline!)" == state.headline)
 }
 

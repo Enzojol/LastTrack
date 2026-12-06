@@ -29,8 +29,8 @@ struct DisplayPanel: View {
             HStack(alignment: .center, spacing: 8) {
                 // The board's 19 pt (17 pt with nobody at work), one size down when it would wrap.
                 ViewThatFits(in: .horizontal) {
-                    headline(size: model.showsTracks ? 19 : 17).fixedSize()
-                    headline(size: model.showsTracks ? 17 : 15).fixedSize()
+                    headline(size: model.showsAgents ? 19 : 17).fixedSize()
+                    headline(size: model.showsAgents ? 17 : 15).fixedSize()
                     headline(size: 15).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .ignore)
@@ -52,7 +52,7 @@ struct DisplayPanel: View {
                 .accessibilityHidden(true)
             }
 
-            LegendRow(items: model.legends)
+            LegendRow(items: model.badges)
             if let hold = model.manualHoldAccessibility {
                 // The legends are silent for VoiceOver (the switches say the same); the manual hold
                 // has no switch, so its legend speaks.
@@ -65,7 +65,7 @@ struct DisplayPanel: View {
                 .padding(.top, 11)
                 .padding(.bottom, 5)
 
-            if model.showsTracks {
+            if model.showsAgents {
                 AgentList(state: state, now: now, onShowApp: onShowApp)
             } else {
                 IdleWindow(standby: model.standby)
@@ -127,20 +127,20 @@ private struct IdleWindow: View {
 
 /// The legends above the tracks. Each lights with the tube warm-up when its state turns on.
 struct LegendRow: View {
-    let items: [PanelModel.LegendItem]
+    let items: [PanelModel.Badge]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.staticRender) private var staticRender
     @State private var changedAt: [String: Date] = [:]
     @State private var running = false
 
-    private var litKeys: [Bool] { items.map(\.lit) }
+    private var litKeys: [Bool] { items.map(\.active) }
 
     var body: some View {
         TransientClock(running: running) { now in
             FlowLayout(spacing: 5, lineSpacing: 5) {
                 ForEach(items, id: \.text) { item in
-                    Legend(text: item.text, light: light(item, now: now), tube: item.amber ? .amber : .green, detail: item.detail)
+                    Legend(text: item.text, light: light(item, now: now), tube: item.caution ? .amber : .green, detail: item.detail)
                 }
             }
         }
@@ -159,8 +159,8 @@ struct LegendRow: View {
         .accessibilityHidden(true)
     }
 
-    private func light(_ item: PanelModel.LegendItem, now: Date) -> Double {
-        guard let at = changedAt[item.text], !reduceMotion else { return item.lit ? 1 : 0 }
-        return Motion.lamp(isOn: item.lit, age: now.timeIntervalSince(at))
+    private func light(_ item: PanelModel.Badge, now: Date) -> Double {
+        guard let at = changedAt[item.text], !reduceMotion else { return item.active ? 1 : 0 }
+        return Motion.lamp(isOn: item.active, age: now.timeIntervalSince(at))
     }
 }

@@ -15,14 +15,16 @@ private let fontsFolder = URL(filePath: #filePath)
 
 // MARK: End action
 
-@Test func theSwitchTitleAndTheThirdLegendFollowTheEndAction() {
+@Test func theSwitchTitleAndTheThirdBadgeFollowTheEndAction() {
     var state = PopoverState.sampleBusyNight()
     #expect(PanelModel(state).shutdown.title == L10n.current.endActionSwitchTitle(.shutdown))
-    #expect(PanelModel(state).legends[2].text == L10n.current.rowShutdown)
+    #expect(PanelModel(state).badges[2].text == L10n.current.rowShutdown)
+    #expect(PanelModel(state).badges[2].kind == .shutdown)
     state.endAction = .sleep
     let model = PanelModel(state)
     #expect(model.shutdown.title == L10n.current.endActionSwitchTitle(.sleep))
-    #expect(model.legends[2].text == L10n.current.endActionSelectorLabel(.sleep))
+    #expect(model.badges[2].text == L10n.current.endActionSelectorLabel(.sleep))
+    #expect(model.badges[2].kind == .sleep)
     #expect(model.shutdown.detail == .plain(state.shutdownDetail))
     #expect(model.selector == .init(action: .sleep, locked: false))
 }
@@ -36,24 +38,25 @@ private let fontsFolder = URL(filePath: #filePath)
 
 // MARK: Manual hold
 
-@Test func aManualHoldLightsItsOwnLegendWithTheTimeLeft() throws {
+@Test func aManualHoldShowsItsOwnBadgeWithTheTimeLeft() throws {
     var state = PopoverState.sampleEmpty()
     state.dryRun = true
     state.idleSleepPrevented = true
     state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
     let model = PanelModel(state)
-    let legend = model.legends.first { $0.text == L10n.current.manualHoldLegend }
-    #expect(legend?.lit == true)
-    #expect(legend?.detail == "1 h 59")
+    let badge = model.badges.first { $0.kind == .manualHold }
+    #expect(badge?.text == L10n.current.manualHoldLegend)
+    #expect(badge?.active == true)
+    #expect(badge?.detail == "1 h 59")
     // Before the dry-run badge, which stays last.
-    #expect(model.legends.last?.text == L10n.current.dryRunBadge)
+    #expect(model.badges.last?.text == L10n.current.dryRunBadge)
     #expect(model.manualHoldAccessibility == L10n.current.manualHoldAccessibility(remaining: "1 h 59"))
     // With nobody listed, the footer blames the hold, not agents, and the Mac cannot sleep.
     #expect(model.idleSleepLine == L10n.current.manualHoldPreventsSleepLine)
     #expect(model.standby?.canSleep == nil)
 
     state.manualHold = ManualHoldDisplay(endsAt: nil, secondsLeft: nil)
-    #expect(PanelModel(state).legends.first { $0.text == L10n.current.manualHoldLegend }?.detail == nil)
+    #expect(PanelModel(state).badges.first { $0.kind == .manualHold }?.detail == nil)
 }
 
 @Test func aManualHoldAloneRunsNoTimeline() {
@@ -82,7 +85,7 @@ private let fontsFolder = URL(filePath: #filePath)
     #expect(model.displayHeldLine == L10n.current.displayHeldLine)
     #expect(!model.notificationHint)
     #expect(model.lid.detail == .plain(L10n.current.lidAwakeDetail(.releasedTimeLimit)))
-    #expect(model.lid.lamp == .dim)
+    #expect(model.lid.indicator == .standby)
     #expect(model.standby?.canSleep == nil, "the display kept on means the Mac is not idle")
 }
 

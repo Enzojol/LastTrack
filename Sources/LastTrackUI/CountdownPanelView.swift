@@ -52,13 +52,15 @@ public struct CountdownPanelView: View {
         L10n.current.countdownSpoken(secondsLeft: secondsLeft, pending: pending)
     }
 
-    private var legends: [PanelModel.LegendItem] {
-        let word = kind == .endAction(.sleep) ? L10n.current.endActionSelectorLabel(.sleep) : L10n.current.rowShutdown
+    private var legends: [PanelModel.Badge] {
+        let end = kind == .endAction(.sleep)
+            ? PanelModel.Badge(kind: .sleep, text: L10n.current.endActionSelectorLabel(.sleep), active: true, caution: true)
+            : PanelModel.Badge(kind: .shutdown, text: L10n.current.rowShutdown, active: true, caution: true)
         var items = [
-            PanelModel.LegendItem(text: word, lit: true, amber: true),
-            PanelModel.LegendItem(text: L10n.current.agentsSection, lit: false, amber: true),
+            end,
+            PanelModel.Badge(kind: .agents, text: L10n.current.agentsSection, active: false, caution: true),
         ]
-        if simulation { items.append(.init(text: L10n.current.dryRunBadge, lit: true, amber: true)) }
+        if simulation { items.append(.init(kind: .dryRun, text: L10n.current.dryRunBadge, active: true, caution: true)) }
         return items
     }
 
@@ -70,7 +72,7 @@ public struct CountdownPanelView: View {
             VStack(alignment: .leading, spacing: 0) {
                 FlowLayout(spacing: 5, lineSpacing: 5) {
                     ForEach(legends, id: \.text) { item in
-                        Legend(text: item.text, light: item.lit ? 1 : 0, tube: .amber)
+                        Legend(text: item.text, light: item.active ? 1 : 0, tube: .amber)
                     }
                 }
                 .accessibilityHidden(true)

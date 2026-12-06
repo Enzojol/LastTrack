@@ -69,6 +69,17 @@ struct StripNote: View {
     }
 }
 
+private extension PanelModel.Indicator {
+    /// How bright the pilot lamp burns for this state.
+    var lampLevel: Double {
+        switch self {
+        case .off: 0
+        case .standby: 0.45
+        case .active: 1
+        }
+    }
+}
+
 private struct SwitchRow: View {
     let model: PanelModel.SwitchModel
     let onChange: @MainActor (Bool) -> Void
@@ -81,7 +92,7 @@ private struct SwitchRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 11) {
-            PilotLamp(level: model.lamp.level, amber: model.amberLamp)
+            PilotLamp(level: model.indicator.lampLevel, amber: model.caution)
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.title)
                     .font(Typeface.label.font(size: 14, weight: 600))

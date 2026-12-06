@@ -1,45 +1,53 @@
 import LastTrackCore
 
-/// What the front panel shows for a `PopoverState`, decided in one place so every state has a
-/// home and the tests can check it without drawing: legends, lamps, the line under each switch
-/// and what kind of line it is, the warnings. The text all comes from `L10n.current`.
+/// What the menu-bar panel shows for a `PopoverState`, decided in one place so every state has a
+/// home and the tests can check it without drawing: the badges, the state mark and the line under
+/// each switch and what kind of line it is, the warnings. The text all comes from `L10n.current`.
 struct PanelModel: Equatable {
-    struct LegendItem: Equatable {
+    /// One of the small status badges under the headline.
+    struct Badge: Equatable {
+        /// Which state the badge stands for, so the panel can give it its symbol.
+        enum Kind: Equatable {
+            case agents
+            case lidHold
+            case shutdown
+            case sleep
+            case manualHold
+            case dryRun
+        }
+
+        var kind: Kind
         var text: String
-        var lit: Bool
-        var amber: Bool
-        /// Printed after the word inside the frame, as it is (the manual hold's time left).
+        /// The state is on; only active badges show.
+        var active: Bool
+        /// Drawn in the caution colour (the end action, a dry run).
+        var caution: Bool
+        /// Shown after the word, as it is (the manual hold's time left).
         var detail: String? = nil
     }
 
-    /// The two-position selector beside the end-action switch.
+    /// The end-action choice (shut down or sleep) under the first switch.
     struct Selector: Equatable {
         var action: EndAction
-        /// A countdown runs: the selector cannot move.
+        /// A countdown runs: the choice cannot change.
         var locked: Bool
     }
 
-    enum Lamp: Equatable {
+    /// The small state mark before a switch's line.
+    enum Indicator: Equatable {
         case off
         /// Switch on, holding nothing right now (ready, paused by a guard, a fired shutdown's
         /// follow-up).
-        case dim
-        case lit
-
-        var level: Double {
-            switch self {
-            case .off: 0
-            case .dim: 0.45
-            case .lit: 1
-            }
-        }
+        case standby
+        /// Switch on and doing its job.
+        case active
     }
 
     /// The line under a switch.
     enum Detail: Equatable {
-        /// Grey print: the state.
+        /// Secondary text: the state.
         case plain(String)
-        /// Amber print: a countdown runs.
+        /// Caution text: a countdown runs.
         case alert(String)
         /// The lid rule is missing: the line is a button that opens the administrator prompt.
         case permissionLink(String)
@@ -63,35 +71,37 @@ struct PanelModel: Equatable {
     struct SwitchModel: Equatable {
         var title: String
         var isOn: Bool
-        var lamp: Lamp
-        var amberLamp: Bool
+        var indicator: Indicator
+        /// The active mark takes the caution colour (the end action) rather than the working one.
+        var caution: Bool
         var detail: Detail
     }
 
     var headline: String
     /// The part of the headline after " · " (the waiting hold), on its own smaller line.
     var subline: String?
-    var legends: [LegendItem]
-    var showsTracks: Bool
-    /// Under the dashes of the idle display (nil while tracks show): the bright line only when
+    var badges: [Badge]
+    /// Sessions are listed (at work, waiting, or of unknown state).
+    var showsAgents: Bool
+    /// The empty state while nobody is listed (nil otherwise): "the Mac can sleep" only when
     /// nothing holds the Mac awake or shuts it down, then the invitation to start a session.
     var standby: Standby?
     var shutdown: SwitchModel
     var lid: SwitchModel
     /// Under the shutdown switch: the Automation consent is missing or refused.
     var consentLine: String?
-    /// At the bottom of the strip: the control socket could not be opened.
+    /// After the switches: the control socket could not be opened.
     var problemLine: String?
     var idleSleepLine: String?
     var powerLine: String
-    /// Dry run: VoiceOver hears it with the switches header, the display lights a legend.
+    /// Dry run: VoiceOver hears it with the switches header, and a badge shows it.
     var dryRun: Bool
     var selector: Selector
-    /// The manual hold's legend, for VoiceOver: "keep awake, 1 h 59 left"; nil without a hold.
+    /// The manual hold's badge, for VoiceOver: "keep awake, 1 h 59 left"; nil without a hold.
     var manualHoldAccessibility: String?
-    /// The one quiet line on the plate offering to turn notifications on.
+    /// The one quiet line offering to turn notifications on.
     var notificationHint: Bool
-    /// At the bottom of the display: live sessions whose state cannot be told.
+    /// Under the agents: live sessions whose state cannot be told.
     var uncertainLine: String?
     /// In the footer while the display is kept on.
     var displayHeldLine: String?
@@ -103,25 +113,28 @@ struct PanelModel: Equatable {
         subline = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
 
         let shutdownLit = state.shutdown.switchIsOn || state.pendingSleepSecondsLeft != nil
-        // The third legend names the end action: the shutdown's own word, or the selector's
+        // The third badge names the end action: the shutdown's own word, or the choice's
         // "sleep" while that is the action.
-        let endLegend = state.endAction == .shutdown ? strings.rowShutdown : strings.endActionSelectorLabel(.sleep)
-        legends = [
-            LegendItem(text: strings.agentsSection, lit: state.agentCount > 0, amber: false),
-            LegendItem(text: strings.rowLidClosed, lit: state.lidAwake == .holding, amber: false),
-            LegendItem(text: endLegend, lit: shutdownLit, amber: true),
+        let endBadge = state.endAction == .shutdown
+            ? Badge(kind: .shutdown, text: strings.rowShutdown, active: shutdownLit, caution: true)
+            : Badge(kind: .sleep, text: strings.endActionSelectorLabel(.sleep), active: shutdownLit, caution: true)
+        badges = [
+            Badge(kind: .agents, text: strings.agentsSection, active: state.agentCount > 0, caution: false),
+            Badge(kind: .lidHold, text: strings.rowLidClosed, active: state.lidAwake == .holding, caution: false),
+            endBadge,
         ]
         if let hold = state.manualHold {
-            legends.append(LegendItem(text: strings.manualHoldLegend, lit: true, amber: false, detail: hold.remaining))
+            badges.append(Badge(
+                kind: .manualHold, text: strings.manualHoldLegend, active: true, caution: false, detail: hold.remaining))
             manualHoldAccessibility = strings.manualHoldAccessibility(remaining: hold.remaining)
         } else {
             manualHoldAccessibility = nil
         }
         if state.dryRun {
-            legends.append(LegendItem(text: strings.dryRunBadge, lit: true, amber: true))
+            badges.append(Badge(kind: .dryRun, text: strings.dryRunBadge, active: true, caution: true))
         }
-        showsTracks = !state.isEmpty
-        if showsTracks {
+        showsAgents = !state.isEmpty
+        if showsAgents {
             standby = nil
         } else {
             // "The Mac can sleep" would be false while the lid rule holds, sleep is stuck off,
@@ -141,18 +154,18 @@ struct PanelModel: Equatable {
         } else {
             shutdownDetail = .plain(state.shutdownDetail)
         }
-        let shutdownLamp: Lamp = switch state.shutdown {
-        case .disarmed: state.pendingSleepSecondsLeft != nil ? .dim : .off
-        case .waitingForAgent, .armed, .countdown: .lit
+        let shutdownIndicator: Indicator = switch state.shutdown {
+        case .disarmed: state.pendingSleepSecondsLeft != nil ? .standby : .off
+        case .waitingForAgent, .armed, .countdown: .active
         }
         shutdown = SwitchModel(
-            title: state.shutdownSwitchTitle, isOn: state.shutdown.switchIsOn, lamp: shutdownLamp, amberLamp: true,
-            detail: shutdownDetail)
+            title: state.shutdownSwitchTitle, isOn: state.shutdown.switchIsOn, indicator: shutdownIndicator,
+            caution: true, detail: shutdownDetail)
 
-        let lidLamp: Lamp = switch state.lidAwake {
+        let lidIndicator: Indicator = switch state.lidAwake {
         case .off, .needsPermission: .off
-        case .holding: .lit
-        case .ready, .releasedBattery, .releasedThermal, .releasedTimeLimit: .dim
+        case .holding: .active
+        case .ready, .releasedBattery, .releasedThermal, .releasedTimeLimit: .standby
         }
         let lidDetail: Detail = if state.sleepDisabledStuck {
             .stuck(state.lidAwakeDetail)
@@ -162,8 +175,8 @@ struct PanelModel: Equatable {
             .plain(state.lidAwakeDetail)
         }
         lid = SwitchModel(
-            title: strings.lidAwakeSwitchTitle, isOn: state.lidAwake.switchIsOn, lamp: lidLamp, amberLamp: false,
-            detail: lidDetail)
+            title: strings.lidAwakeSwitchTitle, isOn: state.lidAwake.switchIsOn, indicator: lidIndicator,
+            caution: false, detail: lidDetail)
 
         consentLine = state.automationConsentLine
         problemLine = state.controlSocketProblem
