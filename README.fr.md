@@ -9,18 +9,30 @@
 **Une app de barre de menus pour macOS qui montre quels agents Claude Code travaillent en ce moment, garde le Mac éveillé pendant qu'ils travaillent, et peut l'éteindre quand le dernier a fini.**
 
 <p align="center">
-  <img src="docs/images/popover.png" alt="Le menu : une liste de sessions au travail avec leurs sous-agents et leurs durées, et deux interrupteurs" width="360">
+  <img src="docs/images/popover-dark-fr.png" alt="Le menu en mode sombre : un afficheur à points qui liste deux sessions au travail comme des pistes, avec leurs sous-agents et des durées en sept segments, une session en attente en ambre, et deux interrupteurs à glissière en dessous" width="320">
+  <img src="docs/images/popover-light-fr.png" alt="Le même menu en mode clair, sur une façade en aluminium" width="320">
 </p>
 
 ## Ce que ça fait
 
-**Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part sont affichées à part, en grisé.
+**Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part viennent après, comme des pistes en pause, en ambre.
 
 **Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous 15 % ou que le Mac chauffe.
 
 **Fermer boutique après le dernier.** Un troisième interrupteur éteint le Mac quand tous les agents ont fini. Il n'est jamais armé au lancement. Quand le dernier agent est resté inactif pendant un délai de grâce (2 minutes par défaut), un panneau avec un son et un grand bouton d'annulation compte 60 secondes, puis macOS reçoit une demande d'extinction normale, qui laisse les apps proposer d'enregistrer.
 
 Un client en ligne de commande, `lasttrack`, et une skill Claude Code permettent à un agent de lire le même état et d'actionner les mêmes interrupteurs.
+
+## L'apparence
+
+Le menu est dessiné comme la façade d'une mini-chaîne hi-fi du milieu des années 2000 : les agents au travail défilent comme des pistes sur un afficheur fluorescent bleu-vert avec des durées en sept segments, au-dessus d'interrupteurs à glissière avec leurs voyants, sur une façade en aluminium (graphite en mode sombre). Le texte est composé en Doto et Barlow Semi Condensed, polices fournies avec l'app sous SIL Open Font License 1.1. Rien ne bouge quand personne ne travaille, et les animations suivent le réglage Réduire les animations.
+
+<p align="center">
+  <img src="docs/images/popover-motion.gif" alt="Deux secondes du menu pendant que des agents travaillent : les barres de niveau bougent, le signe pause de la session en attente respire, et la durée d'un sous-agent passe de 52 à 54 secondes" width="320">
+  <img src="docs/images/countdown-fr.png" alt="Le panneau de compte à rebours : EXTINCTION DU MAC, 43 secondes en grands chiffres ambre à sept segments, une réglette qui se vide, et une touche Annuler sur toute la largeur" width="420">
+</p>
+
+L'icône, le logotype, les couleurs et la façon de les redessiner sont dans [docs/brand](docs/brand/README.md) (en anglais). Les images de cette page sont dessinées par l'app elle-même à partir de données d'exemple (`scripts/make-screenshots.sh`).
 
 Aucun hook n'est nécessaire. L'app lit les fichiers que Claude Code écrit déjà sous `~/.claude`.
 
@@ -219,6 +231,7 @@ La documentation détaillée est en anglais.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : modules, le tick, la politique, la chaîne de sécurité.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) : quels fichiers et champs de Claude Code sont lus.
 - [docs/TESTING.md](docs/TESTING.md) : les vérifications manuelles qui demandent votre mot de passe, votre capot ou une vraie extinction.
+- [docs/brand](docs/brand/README.md) : l'icône, le logotype, les couleurs, les polices et la façon de les redessiner.
 - [CONTRIBUTING.md](CONTRIBUTING.md) et [CHANGELOG.md](CHANGELOG.md).
 
 ## Indépendance
@@ -227,4 +240,4 @@ Last Track est un projet open source indépendant. Il n'est ni affilié à Anthr
 
 ## Licence
 
-[MIT](LICENSE). Les polices fournies avec l’app (Doto, Barlow Semi Condensed, Michroma) sont sous SIL Open Font License 1.1 ; leurs licences sont dans [Resources/Fonts](Resources/Fonts).
+[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). Les polices fournies avec l'app (Doto, Barlow Semi Condensed, Michroma) sont sous SIL Open Font License 1.1 ; leurs licences sont dans [Resources/Fonts](Resources/Fonts), et les copies qui servent à redessiner les visuels ont les leurs dans [Assets/fonts](Assets/fonts).

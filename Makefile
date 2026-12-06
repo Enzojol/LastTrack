@@ -1,6 +1,6 @@
 # Thin wrappers over the scripts in scripts/. `make help` lists the targets.
 
-.PHONY: help build test app install uninstall preview check-version release-zip clean
+.PHONY: help build test app install uninstall preview screenshots check-version release-zip clean
 
 help:
 	@echo "make build          debug build of every target (swift build)"
@@ -9,6 +9,7 @@ help:
 	@echo "make install        install for the current user (scripts/install.sh)"
 	@echo "make uninstall      remove it again (scripts/uninstall.sh; ARGS=--purge and the like)"
 	@echo "make preview        render the popover from sample data to build/preview.png"
+	@echo "make screenshots    render the README screenshots into docs/images (needs make app, python3 with Pillow)"
 	@echo "make check-version  fail when the source, the bundle and the CLI disagree on the version"
 	@echo "make release-zip    dist/<name>-<version>.zip and dist/SHA256SUMS (never tags or uploads)"
 	@echo "make clean          remove build/, dist/ and .build/"
@@ -30,6 +31,9 @@ uninstall:
 
 preview:
 	scripts/preview.sh
+
+screenshots:
+	scripts/make-screenshots.sh
 
 check-version:
 	scripts/check-version.sh

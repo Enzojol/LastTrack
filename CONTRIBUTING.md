@@ -22,6 +22,7 @@ The `Makefile` wraps the same commands and the other scripts; `make help` lists 
 | `make test` | `swift test` |
 | `make app` | `scripts/build-app.sh` (`CODESIGN_IDENTITY` and `NOTARIZE` are read from the environment, see the script header) |
 | `make preview` | `scripts/preview.sh`: renders the popover from sample data to `build/preview.png` |
+| `make screenshots` | `scripts/make-screenshots.sh`: renders the README screenshots and the animation from the built app into `docs/images` (needs `make app` and python3 with Pillow) |
 | `make check-version` | `scripts/check-version.sh`: fails when the bundle or the CLI disagree with the version in the source |
 | `make release-zip` | `scripts/release.sh`: `dist/LastTrack-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
 | `make install`, `make uninstall` | `scripts/install.sh`, `scripts/uninstall.sh`, with flags passed as `ARGS=...` |

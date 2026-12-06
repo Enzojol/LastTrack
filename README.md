@@ -9,18 +9,30 @@
 **A macOS menu-bar app that shows which Claude Code agents are working right now, keeps the Mac awake while they do, and can shut it down once the last one is done.**
 
 <p align="center">
-  <img src="docs/images/popover.png" alt="The popover: a list of working sessions with their subagents and elapsed times, and two switches" width="360">
+  <img src="docs/images/popover-dark.png" alt="The popover in Dark mode: a dot-matrix display listing two working sessions as tracks, with their subagents and seven-segment times, a waiting session in amber, and two slide switches below" width="320">
+  <img src="docs/images/popover-light.png" alt="The same popover in Light mode, on an aluminium plate" width="320">
 </p>
 
 ## What it does
 
-**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are shown separately and muted.
+**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are listed after them as paused tracks, in amber.
 
 **Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 % or the Mac runs hot.
 
 **Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save.
 
 A command-line client, `lasttrack`, and a Claude Code skill let an agent read the same state and flip the same switches.
+
+## The look
+
+The popover is drawn as the front panel of a mid-2000s mini hi-fi: the agents at work play as tracks on a blue-green fluorescent display with seven-segment times, above slide switches with pilot lamps on an aluminium plate (graphite in Dark mode). The text is set in Doto and Barlow Semi Condensed, bundled with the app under the SIL Open Font License 1.1. Nothing moves while nobody works, and motion follows Reduce Motion.
+
+<p align="center">
+  <img src="docs/images/popover-motion.gif" alt="Two seconds of the popover while agents work: the level bars move, the waiting session's pause mark breathes, and a subagent's time ticks from 52 to 54 seconds" width="320">
+  <img src="docs/images/countdown.png" alt="The countdown panel: SHUTTING DOWN, 43 seconds in large amber seven-segment digits, a draining rule, and a full-width Cancel key" width="420">
+</p>
+
+The icon, the wordmark, the colours and how to redraw them are in [docs/brand](docs/brand/README.md). The images on this page are rendered by the app itself from sample data (`scripts/make-screenshots.sh`).
 
 No hook is needed. The app reads the files Claude Code already writes under `~/.claude`.
 
@@ -217,6 +229,7 @@ These are directions, not promises. Open a feature request to weigh in.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, the tick, the policy, the safety chain.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): which Claude Code files and fields are read.
 - [docs/TESTING.md](docs/TESTING.md): the manual checks that need your password, your lid or a real shutdown.
+- [docs/brand](docs/brand/README.md): the icon, the wordmark, colours, faces and how to redraw them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Independence
@@ -225,4 +238,4 @@ Last Track is an independent open-source project. It is not affiliated with, end
 
 ## Licence
 
-[MIT](LICENSE). The fonts bundled with the app (Doto, Barlow Semi Condensed, Michroma) are under the SIL Open Font License 1.1; their licence texts are in [Resources/Fonts](Resources/Fonts).
+[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The fonts bundled with the app (Doto, Barlow Semi Condensed, Michroma) are under the SIL Open Font License 1.1; their licence texts are in [Resources/Fonts](Resources/Fonts), and the copies used to redraw the artwork carry theirs in [Assets/fonts](Assets/fonts).
