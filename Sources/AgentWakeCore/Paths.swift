@@ -7,7 +7,7 @@ public struct AgentWakePaths: Equatable, Sendable {
     /// Claude Code state folder, `~/.claude` unless overridden.
     public var claudeDirectory: URL
     /// A dry-run instance names every per-instance file differently (socket, lock, ownership flags,
-    /// shutdown marker), so it can run next to the real app without answering for it.
+    /// shutdown marker, log), so it can run next to the real app without answering for it.
     public var dryRun: Bool
     /// Replaces `~/Library/Application Support/AgentWake` (and the log folder) when set.
     public var supportDirectoryOverride: URL?
@@ -127,7 +127,8 @@ public struct AgentWakePaths: Equatable, Sendable {
     public var logsDirectory: URL {
         supportDirectoryOverride ?? home.appending(path: "Library/Logs/AgentWake", directoryHint: .isDirectory)
     }
-    public var logFile: URL { logsDirectory.appending(path: "agentwake.log", directoryHint: .notDirectory) }
+    /// `agentwake-dry-run.log` in dry run, so a dry run never appends to or rotates the real log.
+    public var logFile: URL { logsDirectory.appending(path: "agentwake\(instanceSuffix).log", directoryHint: .notDirectory) }
     public var launchAgentPlist: URL {
         home.appending(path: "Library/LaunchAgents/\(AgentWakeVersion.bundleIdentifier).plist", directoryHint: .notDirectory)
     }

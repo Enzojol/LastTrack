@@ -229,12 +229,14 @@ let tickingCases: [(Double, String)] = [
         let pairs = [
             (paths.controlSocket, dry.controlSocket), (paths.controlLock, dry.controlLock),
             (paths.sleepDisabledOwnershipFlag, dry.sleepDisabledOwnershipFlag),
-            (paths.shutdownPendingMarker, dry.shutdownPendingMarker),
+            (paths.shutdownPendingMarker, dry.shutdownPendingMarker), (paths.logFile, dry.logFile),
         ]
         for (real, dryRun) in pairs { #expect(real != dryRun) }
         #expect(dry.controlSocket.lastPathComponent == "control-dry-run.sock")
         #expect(dry.controlLock.lastPathComponent == "control-dry-run.lock")
         #expect(paths.controlLock.lastPathComponent == "control.lock")
+        // Same folder, so the installed app's log is neither appended to nor rotated by a dry run.
+        #expect(dry.logFile.path == "/Users/me/Library/Logs/AgentWake/agentwake-dry-run.log")
     }
 
     @Test func environmentOverridesApplyOnlyInDryRun() {
@@ -242,7 +244,7 @@ let tickingCases: [(Double, String)] = [
         let dry = AgentWakePaths.current(dryRun: true, environment: environment)
         #expect(dry.claudeSessions.path == "/private/tmp/fake-claude/sessions")
         #expect(dry.controlSocket.path == "/private/tmp/aw-dry/control-dry-run.sock")
-        #expect(dry.logFile.path == "/private/tmp/aw-dry/agentwake.log")
+        #expect(dry.logFile.path == "/private/tmp/aw-dry/agentwake-dry-run.log")
         #expect(dry.overriddenSettingsSuite == "/private/tmp/aw-dry/settings")
         #expect(AgentWakePaths.ignoredOverrides(dryRun: true, environment: environment).isEmpty)
 

@@ -42,7 +42,7 @@ Arming a Mac that is already armed keeps the grace already set: when `--grace` d
 
 ## Dry run (testing without touching the real Mac)
 
-To try a switch without any real effect, use a dry-run instance, never the installed app. Start one with `AgentWakeApp --dry-run` (it gets its own socket and runs next to the installed app), then add `--dry-run` to every command: `agentwake --dry-run shutdown arm --grace 10`, `agentwake --dry-run status --json` (shows `"dryRun": true`). If that instance was started with `AGENTWAKE_SUPPORT_DIR=<folder>`, pass the same variable to `agentwake`. A dry-run command never reaches or starts the installed app: with no dry-run instance running it exits 1 ("aucune instance dry-run lancée"). If a plain `agentwake` command prints a warning that a simulation answered, nothing changed for real; tell the user.
+To try a switch without any real effect, use a dry-run instance, never the installed app. Start one with `AgentWakeApp --dry-run` (it gets its own socket and runs next to the installed app), then add `--dry-run` to every command: `agentwake --dry-run shutdown arm --grace 10`, `agentwake --dry-run status --json` (shows `"dryRun": true`). What it would have done is written to `~/Library/Logs/AgentWake/agentwake-dry-run.log` (in the `AGENTWAKE_SUPPORT_DIR` folder when that is set), never to the installed app's `agentwake.log`. If that instance was started with `AGENTWAKE_SUPPORT_DIR=<folder>`, pass the same variable to `agentwake`. A dry-run command never reaches or starts the installed app: with no dry-run instance running it exits 1 ("aucune instance dry-run lancée"). If a plain `agentwake` command prints a warning that a simulation answered, nothing changed for real; tell the user.
 
 ## Exit codes
 

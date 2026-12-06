@@ -2,7 +2,8 @@ import AgentWakeCore
 import Foundation
 import Synchronization
 
-/// Appends one timestamped line per event to `~/Library/Logs/AgentWake/agentwake.log`.
+/// Appends one timestamped line per event to `~/Library/Logs/AgentWake/agentwake.log`
+/// (`agentwake-dry-run.log` for a dry-run instance, see `AgentWakePaths.logFile`).
 ///
 /// Callers pass English lines about state changes only; session names and transcript contents
 /// never reach this file. The file is rotated once to `.1` when it passes `maxBytes`, at open and
