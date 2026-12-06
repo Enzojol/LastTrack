@@ -49,6 +49,30 @@ import Testing
     #expect(power.privilegeStatus() == .installed)
 }
 
+/// A probe with a fixed battery answer and a fixed presence answer.
+private struct BatteryProbe: PowerProbing {
+    var reading: BatteryReading?
+    var present: Bool
+    func sleepDisabled() -> Bool? { false }
+    func lidClosed() -> Bool? { false }
+    func battery() -> BatteryReading? { reading }
+    func thermal() -> ThermalLevel { .nominal }
+    func batteryPresent() -> Bool { present }
+}
+
+@Test func anUnreadableBatteryIsReportedOnlyWhenOneExists() {
+    // A laptop whose source cannot be read, or whose charge is missing.
+    #expect(BatteryProbe(reading: nil, present: true).readings().batteryUnreadable)
+    #expect(BatteryProbe(reading: BatteryReading(onBattery: false, percent: nil), present: true).readings().batteryUnreadable)
+    // On battery without a charge, whatever the presence check says.
+    #expect(BatteryProbe(reading: BatteryReading(onBattery: true, percent: nil), present: false).readings().batteryUnreadable)
+    // Readable, or a desktop: false.
+    #expect(!BatteryProbe(reading: BatteryReading(onBattery: true, percent: 40), present: true).readings().batteryUnreadable)
+    #expect(!BatteryProbe(reading: nil, present: false).readings().batteryUnreadable)
+    #expect(!BatteryProbe(reading: BatteryReading(onBattery: false, percent: nil), present: false).readings().batteryUnreadable)
+    #expect(!FakeProbe().readings().batteryUnreadable, "a probe that does not say is a desktop")
+}
+
 /// Read-only IOKit, IOPS and thermal probes on this Mac. Opt-in so the suite stays machine-independent:
 /// `AGENTWAKE_LIVE_PROBE=1 swift test --filter liveProbe`.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["AGENTWAKE_LIVE_PROBE"] == "1"))

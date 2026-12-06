@@ -15,7 +15,9 @@ import Foundation
 ///   `lastWorkAt = now` is recorded when present.
 /// - Lid-awake: `.off` when the switch is off; `.needsPermission` when on and
 ///   `input.privilege != .installed`; guards (battery: on battery and percent < batteryFloor;
-///   thermal: `isHot`) move to `.releasedBattery(percent)` / `.releasedThermal` and leave only when
+///   thermal: `isHot`; a battery that exists but cannot be read for `Tunables.batteryUnreadableTicks`
+///   steps in a row, counted in `batteryUnreadableTicks`) move to `.releasedBattery(percent)` /
+///   `.releasedThermal` and leave only when
 ///   the guard clears with hysteresis (on AC or percent >= floor + `Tunables.batteryHysteresis`;
 ///   thermal `hasCooledDown`); otherwise `.holding` when scope is `always`, or work is present, or
 ///   `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`. Hold <=> state is `.holding`.
@@ -66,6 +68,7 @@ public enum Policy {
             apply(command, work: work, state: &state, settings: &settings, effects: &effects)
         }
 
+        state.batteryUnreadableTicks = input.power.batteryUnreadable ? previous.batteryUnreadableTicks + 1 : 0
         if let last = state.lastWorkAt, last > now { state.lastWorkAt = now }
         if work { state.lastWorkAt = now }
 
@@ -144,7 +147,9 @@ public enum Policy {
             next = .off
         } else if input.privilege != .installed {
             next = .needsPermission
-        } else if let released = guardRelease(previous: previous, settings: settings, power: input.power) {
+        } else if let released = guardRelease(
+            previous: previous, settings: settings, power: input.power, unreadableTicks: state.batteryUnreadableTicks
+        ) {
             next = released
         } else if settings.lidAwakeScope == .always || work || withinTail(state.lastWorkAt, now: input.now) {
             next = .holding
@@ -196,17 +201,24 @@ public enum Policy {
     }
 
     private static func detail(of state: LidAwakeState) -> String {
-        if case .releasedBattery(let percent) = state { return " (battery \(percent) %)" }
+        if case .releasedBattery(let percent) = state {
+            return percent.map { " (battery \($0) %)" } ?? " (battery unreadable)"
+        }
         return ""
     }
 
     /// The guard state to show, or nil when no guard is active. A guard that was already
     /// releasing needs its hysteresis to clear; thermal hysteresis is the hot/cool split itself.
+    /// A battery that exists but cannot be read for `Tunables.batteryUnreadableTicks` steps in a
+    /// row counts as low: nothing proves the charge is above the floor.
     private static func guardRelease(
-        previous: LidAwakeState, settings: Settings, power: PowerReadings
+        previous: LidAwakeState, settings: Settings, power: PowerReadings, unreadableTicks: Int
     ) -> LidAwakeState? {
+        let unreadable = power.batteryUnreadable && unreadableTicks >= Tunables.batteryUnreadableTicks
         var batteryRelease: LidAwakeState?
-        if case .releasedBattery(let shown) = previous {
+        if unreadable {
+            batteryRelease = .releasedBattery(percent: nil)
+        } else if case .releasedBattery(let shown) = previous {
             if power.onBattery {
                 if let percent = power.batteryPercent {
                     if percent < settings.batteryFloor + Tunables.batteryHysteresis {

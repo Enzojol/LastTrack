@@ -39,16 +39,36 @@ public struct PowerReadings: Codable, Equatable, Sendable {
     public var lidClosed: Bool
     /// Actual `SleepDisabled` from `IOPMrootDomain` (not what we asked for).
     public var sleepDisabled: Bool
+    /// A battery is known to exist (or the Mac runs on battery) but its source or charge could not
+    /// be read. Always false on a Mac without a battery. A hold is released after
+    /// `Tunables.batteryUnreadableTicks` such readings in a row.
+    public var batteryUnreadable: Bool
 
     public init(
         onBattery: Bool, batteryPercent: Int?, thermal: ThermalLevel, lidClosed: Bool,
-        sleepDisabled: Bool
+        sleepDisabled: Bool, batteryUnreadable: Bool = false
     ) {
         self.onBattery = onBattery
         self.batteryPercent = batteryPercent
         self.thermal = thermal
         self.lidClosed = lidClosed
         self.sleepDisabled = sleepDisabled
+        self.batteryUnreadable = batteryUnreadable
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case onBattery, batteryPercent, thermal, lidClosed, sleepDisabled, batteryUnreadable
+    }
+
+    /// `batteryUnreadable` is optional on the wire: a report from an older app lacks it.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        onBattery = try c.decode(Bool.self, forKey: .onBattery)
+        batteryPercent = try c.decodeIfPresent(Int.self, forKey: .batteryPercent)
+        thermal = try c.decode(ThermalLevel.self, forKey: .thermal)
+        lidClosed = try c.decode(Bool.self, forKey: .lidClosed)
+        sleepDisabled = try c.decode(Bool.self, forKey: .sleepDisabled)
+        batteryUnreadable = try c.decodeIfPresent(Bool.self, forKey: .batteryUnreadable) ?? false
     }
 
     /// Safe neutral value before the first read: on AC, cool, lid open, sleep allowed.
@@ -60,7 +80,11 @@ public struct PowerReadings: Codable, Equatable, Sendable {
     /// Footer line: "Secteur · 82 % · température normale".
     public var frenchSummary: String {
         var parts = [onBattery ? "Batterie" : "Secteur"]
-        if let batteryPercent { parts.append("\(batteryPercent) %") }
+        if let batteryPercent {
+            parts.append("\(batteryPercent) %")
+        } else if batteryUnreadable {
+            parts.append("charge illisible")
+        }
         parts.append("température \(thermal.frenchLabel)")
         return parts.joined(separator: " · ")
     }

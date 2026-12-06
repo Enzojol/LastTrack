@@ -146,9 +146,13 @@ private func run(
     return (state, settings)
 }
 
-private func battery(_ percent: Int?, onBattery: Bool = true, thermal: ThermalLevel = .nominal) -> PowerReadings {
+/// `unreadable` defaults to what the probe reports: on battery without a charge.
+private func battery(
+    _ percent: Int?, onBattery: Bool = true, thermal: ThermalLevel = .nominal, unreadable: Bool? = nil
+) -> PowerReadings {
     PowerReadings(
-        onBattery: onBattery, batteryPercent: percent, thermal: thermal, lidClosed: false, sleepDisabled: false)
+        onBattery: onBattery, batteryPercent: percent, thermal: thermal, lidClosed: false, sleepDisabled: false,
+        batteryUnreadable: unreadable ?? (onBattery && percent == nil))
 }
 
 private let lidOn = UserCommand.setLidAwake(on: true, scope: nil)
@@ -456,8 +460,51 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
             Row(2, working: 1, power: battery(nil), lid: .releasedBattery(percent: 10), effects: []),
             Row(4, working: 1, power: battery(nil, onBattery: false), lid: .holding, effects: hold),
         ], settings: lidSettings())
-    // An unreadable charge never trips the guard by itself.
+    // One unreadable reading never trips the guard by itself.
     run([Row(0, working: 1, power: battery(nil), lid: .holding, effects: hold)], settings: lidSettings())
+}
+
+@Test func anExistingBatteryThatCannotBeReadReleasesAfterThreeTicks() {
+    let unreadable = battery(nil, onBattery: false, unreadable: true)
+    run(
+        [
+            Row(0, working: 1, lid: .holding, effects: hold),
+            Row(2, working: 1, power: unreadable, lid: .holding, effects: []),
+            Row(4, working: 1, power: unreadable, lid: .holding, effects: []),
+            Row(6, working: 1, power: unreadable, lid: .releasedBattery(percent: nil), effects: release),
+            Row(8, working: 1, power: unreadable, lid: .releasedBattery(percent: nil), effects: []),
+            // Readable again but under floor + hysteresis: still released.
+            Row(10, working: 1, power: battery(18), lid: .releasedBattery(percent: 18), effects: []),
+            Row(12, working: 1, power: battery(20), lid: .holding, effects: hold),
+        ], settings: lidSettings())
+    // On battery without a charge counts as unreadable too.
+    run(
+        [
+            Row(0, working: 1, power: battery(nil), lid: .holding),
+            Row(2, working: 1, power: battery(nil), lid: .holding),
+            Row(4, working: 1, power: battery(nil), lid: .releasedBattery(percent: nil)),
+        ], settings: lidSettings())
+    #expect(LidAwakeState.releasedBattery(percent: nil).detail == "coupé : batterie illisible")
+}
+
+@Test func aDesktopWithUnknownReadingsHolds() {
+    run(
+        [
+            Row(0, working: 1, power: .unknown, lid: .holding, effects: hold),
+            Row(100, working: 1, power: .unknown, lid: .holding, effects: []),
+        ], settings: lidSettings())
+}
+
+@Test func theUnreadableCountRestartsAfterAGoodReading() {
+    let unreadable = battery(nil, onBattery: false, unreadable: true)
+    run(
+        [
+            Row(0, working: 1, power: unreadable, lid: .holding),
+            Row(2, working: 1, power: unreadable, lid: .holding),
+            Row(4, working: 1, power: battery(80, onBattery: false), lid: .holding),
+            Row(6, working: 1, power: unreadable, lid: .holding),
+            Row(8, working: 1, power: unreadable, lid: .holding),
+        ], settings: lidSettings())
 }
 
 @Test func batteryFloorFromSettingsIsUsed() {

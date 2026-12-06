@@ -36,6 +36,8 @@ public enum Tunables {
     public static let clockGapThreshold: TimeInterval = 10
     /// Battery guard re-acquires only above `batteryFloor + batteryHysteresis` (or on AC).
     public static let batteryHysteresis = 5
+    /// Consecutive ticks with an existing battery that cannot be read before a hold is released.
+    public static let batteryUnreadableTicks = 3
     /// A subagent silent this long is dropped unless its parent session is busy.
     public static let staleSubagentAge: TimeInterval = 30 * 60
     /// Wait after the graceful shutdown request before the forced tier.

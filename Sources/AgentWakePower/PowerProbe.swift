@@ -2,6 +2,7 @@ import AgentWakeCore
 import Foundation
 import IOKit
 import IOKit.ps
+import Synchronization
 
 public struct BatteryReading: Equatable, Sendable {
     public var onBattery: Bool
@@ -19,17 +20,28 @@ public protocol PowerProbing: Sendable {
     func lidClosed() -> Bool?
     func battery() -> BatteryReading?
     func thermal() -> ThermalLevel
+    /// This Mac is known to have an internal battery, whether or not it can be read right now.
+    func batteryPresent() -> Bool
 }
 
 extension PowerProbing {
-    /// Missing values fall back to `PowerReadings.unknown`.
+    /// A probe that does not say has no battery: a desktop never reads as unreadable.
+    public func batteryPresent() -> Bool { false }
+
+    /// Missing values fall back to `PowerReadings.unknown`. `batteryUnreadable` is set when a
+    /// battery is known to exist but neither source nor charge could be read, and when the Mac runs
+    /// on battery without a charge.
     public func readings() -> PowerReadings {
         var readings = PowerReadings.unknown
         if let value = sleepDisabled() { readings.sleepDisabled = value }
         if let value = lidClosed() { readings.lidClosed = value }
-        if let battery = battery() {
+        let battery = battery()
+        if let battery {
             readings.onBattery = battery.onBattery
             readings.batteryPercent = battery.percent
+        }
+        if readings.batteryPercent == nil {
+            readings.batteryUnreadable = readings.onBattery || batteryPresent()
         }
         readings.thermal = thermal()
         return readings
@@ -39,6 +51,19 @@ extension PowerProbing {
 /// IORegistry `IOPMrootDomain`, IOPS and `ProcessInfo.thermalState`.
 public struct IOKitPowerProbe: PowerProbing {
     public init() {}
+
+    /// Set once an internal battery has been listed by IOPS, so a later failed read is not taken
+    /// for a desktop.
+    private static let sawInternalBattery = Atomic<Bool>(false)
+
+    /// An `AppleSmartBattery` service in the IORegistry, or an internal battery seen earlier.
+    public func batteryPresent() -> Bool {
+        if Self.sawInternalBattery.load(ordering: .relaxed) { return true }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != IO_OBJECT_NULL else { return false }
+        IOObjectRelease(service)
+        return true
+    }
 
     public func sleepDisabled() -> Bool? { rootDomainBool("SleepDisabled") }
 
@@ -53,7 +78,10 @@ public struct IOKitPowerProbe: PowerProbing {
             for source in sources {
                 guard
                     let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
-                    description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                    description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
+                else { continue }
+                Self.sawInternalBattery.store(true, ordering: .relaxed)
+                guard
                     let current = description[kIOPSCurrentCapacityKey] as? Int,
                     let max = description[kIOPSMaxCapacityKey] as? Int, max > 0
                 else { continue }

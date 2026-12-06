@@ -26,7 +26,7 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///                "pendingFallback": {"pid": 4242 | null, "firedAt": "..."} | null} | null,
 ///   "power": {"onBattery": false, "batteryPercent": 82 | null,
 ///             "thermal": "nominal" | "fair" | "serious" | "critical",
-///             "lidClosed": false, "sleepDisabled": true} | null,
+///             "lidClosed": false, "sleepDisabled": true, "batteryUnreadable": false} | null,
 ///   "sessions": [{"id": "...", "pid": 11773, "name": "...", "status": "busy" | "idle" | "waiting" | "unknown",
 ///                 "since": "...", "elapsedSeconds": 3840, "cwd": "/Users/...", "backgroundShells": 0,
 ///                 "children": [{"id": "...", "name": "...", "kind": "agent" | "workflow",
@@ -212,7 +212,9 @@ public struct StatusReport: Codable, Equatable, Sendable {
         let value: PowerReadings
         init(_ value: PowerReadings) { self.value = value }
 
-        private enum CodingKeys: String, CodingKey { case onBattery, batteryPercent, thermal, lidClosed, sleepDisabled }
+        private enum CodingKeys: String, CodingKey {
+            case onBattery, batteryPercent, thermal, lidClosed, sleepDisabled, batteryUnreadable
+        }
 
         func encode(to encoder: any Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
@@ -221,6 +223,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
             try c.encode(value.thermal, forKey: .thermal)
             try c.encode(value.lidClosed, forKey: .lidClosed)
             try c.encode(value.sleepDisabled, forKey: .sleepDisabled)
+            try c.encode(value.batteryUnreadable, forKey: .batteryUnreadable)
         }
     }
 

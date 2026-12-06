@@ -10,8 +10,9 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
     case ready
     /// SleepDisabled requested.
     case holding
-    /// Released by the battery guard; `percent` is refreshed every tick while released.
-    case releasedBattery(percent: Int)
+    /// Released by the battery guard; `percent` is refreshed every tick while released, nil when
+    /// the battery exists but cannot be read.
+    case releasedBattery(percent: Int?)
     /// Released by the thermal guard.
     case releasedThermal
 
@@ -34,7 +35,8 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
         case .needsPermission: "autorisation requise"
         case .ready: "prêt, aucun agent"
         case .holding: "actif"
-        case .releasedBattery(let percent): "coupé : batterie \(percent) %"
+        case .releasedBattery(let percent?): "coupé : batterie \(percent) %"
+        case .releasedBattery(nil): "coupé : batterie illisible"
         case .releasedThermal: "coupé : température"
         }
     }
@@ -70,13 +72,16 @@ public struct PolicyState: Codable, Equatable, Sendable {
     public var lastTickAt: Date?
     /// Last time a lost hold was re-asserted (`.setSleepDisabled(true)` while already requested).
     public var sleepDisabledReassertedAt: Date?
+    /// Consecutive steps whose readings had `batteryUnreadable`; 0 once a reading succeeds.
+    public var batteryUnreadableTicks: Int
 
     public init(
         lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
         sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil,
-        lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil
+        lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil, batteryUnreadableTicks: Int = 0
     ) {
         self.sleepDisabledReassertedAt = sleepDisabledReassertedAt
+        self.batteryUnreadableTicks = batteryUnreadableTicks
         self.lidAwake = lidAwake
         self.shutdown = shutdown
         self.sleepDisabledRequested = sleepDisabledRequested
