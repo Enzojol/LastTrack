@@ -80,7 +80,12 @@ public final class SystemPowerController: PowerControlling {
     public func readings() -> PowerReadings { environment.probe.readings() }
 
     public func privilegeStatus() -> PrivilegeStatus {
-        environment.runner.run(PowerCommands.privilegeCheck).succeeded ? .installed : .missing
+        let result = environment.runner.run(PowerCommands.privilegeCheck)
+        if result.timedOut {
+            log.log("privilege check timed out after \(Int(PowerCommands.probeTimeout)) s")
+            return .unknown
+        }
+        return result.succeeded ? .installed : .missing
     }
 
     // MARK: SleepDisabled
@@ -164,9 +169,15 @@ public final class SystemPowerController: PowerControlling {
         return last
     }
 
+    /// A write that times out is not an error: its effect is unknown, and the read-back that
+    /// follows decides what happened.
     private func runSudo(_ command: ExternalCommand) throws {
         let result = environment.runner.run(command)
         guard !result.succeeded else { return }
+        if result.timedOut {
+            log.log("command timed out, the read-back decides: \(command.commandLine)")
+            return
+        }
         // sudo -n reports its own refusals on stderr with a "sudo:" prefix; pmset failures do not.
         if result.stderr.hasPrefix("sudo:") {
             log.log("permission missing for \(command.commandLine)")

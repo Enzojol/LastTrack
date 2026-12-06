@@ -88,6 +88,13 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         if power.privilegeStatus() == .installed {
             log.log("still running: shutdown tier sudoShutdown")
             let result = runner.run(PowerCommands.sudoShutdown)
+            if result.timedOut {
+                // The shutdown may be under way: never retried, and nothing else is tried after it.
+                log.log("sudo shutdown timed out, not retried")
+                results.append(ShutdownTierResult(tier: .sudoShutdown, outcome: .failed("timeout")))
+                results.append(ShutdownTierResult(tier: .sleepNow, outcome: .skipped("sudo shutdown timed out")))
+                return results
+            }
             if result.succeeded {
                 results.append(ShutdownTierResult(tier: .sudoShutdown, outcome: .performed))
                 results.append(ShutdownTierResult(tier: .sleepNow, outcome: .skipped("sudo shutdown accepted")))

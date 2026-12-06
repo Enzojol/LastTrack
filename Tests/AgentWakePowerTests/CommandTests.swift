@@ -37,6 +37,30 @@ import Testing
         }
     }
 
+    /// `sleep` is harmless: this exercises the real deadline path.
+    @Test func runnerGivesUpAtTheDeadline() {
+        let started = ContinuousClock.now
+        let result = SystemCommandRunner().run(ExternalCommand("/bin/sleep", ["30"], timeout: 1))
+        let elapsed = ContinuousClock.now - started
+        #expect(result.status == 124)
+        #expect(result.timedOut && !result.succeeded)
+        #expect(result.stderr == "timeout")
+        #expect(elapsed < .seconds(2))
+    }
+
+    @Test func runnerStillCollectsOutputWithinTheDeadline() {
+        let result = SystemCommandRunner().run(ExternalCommand("/bin/echo", ["bonjour"], timeout: 5))
+        #expect(result == CommandResult(status: 0, stdout: "bonjour\n"))
+    }
+
+    @Test func everyCommandHasADeadlineButTheAdministratorPrompt() {
+        #expect(PowerCommands.privilegeCheck.timeout == 5)
+        #expect(PowerCommands.setSleepDisabled(true).timeout == 15)
+        #expect(PowerCommands.sudoShutdown.timeout != nil)
+        #expect(PowerCommands.sleepNow.timeout != nil)
+        #expect(PowerCommands.administratorPrompt(shellScript: "true", prompt: "p").timeout == nil)
+    }
+
     @Test func appleScriptLiteralEscapesQuotesAndBackslashes() {
         #expect(PowerCommands.appleScriptLiteral(#"a"b\c"#) == #""a\"b\\c""#)
         #expect(PowerCommands.appleScriptLiteral("l'été") == "\"l'été\"")

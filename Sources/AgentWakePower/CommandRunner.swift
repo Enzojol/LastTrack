@@ -6,10 +6,25 @@ import Synchronization
 public struct ExternalCommand: Equatable, Hashable, Sendable {
     public var executable: String
     public var arguments: [String]
+    /// Seconds `run` waits before giving up on the process; nil waits for ever (only the
+    /// administrator prompt, which stays open while the owner reads it).
+    public var timeout: TimeInterval?
 
-    public init(_ executable: String, _ arguments: [String]) {
+    /// Default deadline: long enough for a pmset write, short enough that a hung sudo cannot
+    /// freeze a tick or a quit.
+    public static let defaultTimeout: TimeInterval = 15
+
+    public init(_ executable: String, _ arguments: [String], timeout: TimeInterval? = ExternalCommand.defaultTimeout) {
         self.executable = executable
         self.arguments = arguments
+        self.timeout = timeout
+    }
+
+    /// The same command with another deadline.
+    public func withTimeout(_ seconds: TimeInterval?) -> ExternalCommand {
+        var copy = self
+        copy.timeout = seconds
+        return copy
     }
 
     public var argv: [String] { [executable] + arguments }
@@ -22,14 +37,20 @@ public struct CommandResult: Equatable, Sendable {
     public var status: Int32
     public var stdout: String
     public var stderr: String
+    /// The deadline passed: the outcome is unknown (the process may still be running).
+    public var timedOut: Bool
 
-    public init(status: Int32, stdout: String = "", stderr: String = "") {
+    public init(status: Int32, stdout: String = "", stderr: String = "", timedOut: Bool = false) {
         self.status = status
         self.stdout = stdout
         self.stderr = stderr
+        self.timedOut = timedOut
     }
 
-    public var succeeded: Bool { status == 0 }
+    public var succeeded: Bool { status == 0 && !timedOut }
+
+    /// What `run` returns when `command.timeout` passed.
+    public static let timeout = CommandResult(status: 124, stderr: "timeout", timedOut: true)
 }
 
 public enum CommandRunnerError: Error, Equatable, Sendable {
@@ -40,7 +61,8 @@ public enum CommandRunnerError: Error, Equatable, Sendable {
 /// The only way AgentWakePower starts a process. Injected so tests assert the exact argv and
 /// nothing is ever executed by them.
 public protocol CommandRunning: Sendable {
-    /// Runs to completion with stdin closed and returns its status and output.
+    /// Runs with stdin closed and returns its status and output, or `CommandResult.timeout` once
+    /// `command.timeout` has passed (the process is then signalled and left behind, never joined).
     func run(_ command: ExternalCommand) -> CommandResult
     /// Starts a process in its own session that outlives the app; returns its pid.
     func spawnDetached(_ command: ExternalCommand) throws -> Int32
@@ -66,28 +88,51 @@ public struct SystemCommandRunner: CommandRunning {
         let err = Pipe()
         process.standardOutput = out
         process.standardError = err
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+
+        // Both pipes are drained by readability handlers, so neither can fill up and block the
+        // child, and nothing here blocks in read(2): a timeout can drop the handlers and close.
+        let outData = PipeCollector(out.fileHandleForReading)
+        let errData = PipeCollector(err.fileHandleForReading)
         do {
             try process.run()
         } catch {
+            outData.abandon()
+            errData.abandon()
             return CommandResult(status: 127, stderr: "\(error)")
         }
-        // Drain stderr concurrently so neither pipe can fill up and block the child.
-        let errData = Mutex<Data>(Data())
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global().async {
-            let data = err.fileHandleForReading.readDataToEndOfFile()
-            errData.withLock { $0 = data }
-            group.leave()
+
+        let deadline: DispatchTime = command.timeout.map { .now() + max(0, $0) } ?? .distantFuture
+        guard exited.wait(timeout: deadline) == .success else {
+            Self.stop(process, exited: exited)
+            outData.abandon()
+            errData.abandon()
+            return .timeout
         }
-        let outData = out.fileHandleForReading.readDataToEndOfFile()
-        group.wait()
-        process.waitUntilExit()
+        // The process is gone; a grandchild may still hold a pipe open, so EOF is awaited only
+        // until the same deadline.
+        let finished = outData.waitForEnd(until: deadline) && errData.waitForEnd(until: deadline)
+        if !finished {
+            outData.abandon()
+            errData.abandon()
+        }
         return CommandResult(
             status: process.terminationStatus,
-            stdout: String(decoding: outData, as: UTF8.self),
-            stderr: String(decoding: errData.withLock { $0 }, as: UTF8.self)
+            stdout: String(decoding: outData.data, as: UTF8.self),
+            stderr: String(decoding: errData.data, as: UTF8.self)
         )
+    }
+
+    /// SIGTERM, then SIGKILL after a short grace. A setuid child (sudo) may refuse both with
+    /// EPERM, so the caller never waits for the outcome beyond this.
+    private static func stop(_ process: Process, exited: DispatchSemaphore) {
+        let pid = process.processIdentifier
+        guard pid > 0 else { return }
+        kill(pid, SIGTERM)
+        if exited.wait(timeout: .now() + 0.5) == .success { return }
+        kill(pid, SIGKILL)
+        _ = exited.wait(timeout: .now() + 0.5)
     }
 
     public func spawnDetached(_ command: ExternalCommand) throws -> Int32 {
@@ -144,5 +189,56 @@ public struct SystemCommandRunner: CommandRunning {
             if waitpid(pid, &status, WNOHANG) != 0 { return }
             usleep(20_000)
         }
+    }
+}
+
+/// Collects everything a pipe delivers through its readability handler, until EOF or `abandon`.
+private final class PipeCollector: Sendable {
+    private struct State {
+        var data = Data()
+        var ended = false
+    }
+
+    private let handle: FileHandle
+    private let state = Mutex(State())
+    private let ended = DispatchSemaphore(value: 0)
+
+    init(_ handle: FileHandle) {
+        self.handle = handle
+        handle.readabilityHandler = { [weak self] handle in
+            guard let self else { return }
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                self.finish()
+            } else {
+                self.state.withLock { $0.data.append(chunk) }
+            }
+        }
+    }
+
+    var data: Data { state.withLock { $0.data } }
+
+    /// True once EOF was seen before `deadline`.
+    func waitForEnd(until deadline: DispatchTime) -> Bool {
+        if state.withLock({ $0.ended }) { return true }
+        guard ended.wait(timeout: deadline) == .success else { return false }
+        ended.signal()
+        return true
+    }
+
+    /// Stops reading and closes the read end; whatever arrived so far is kept.
+    func abandon() {
+        finish()
+    }
+
+    private func finish() {
+        let first = state.withLock { state -> Bool in
+            defer { state.ended = true }
+            return !state.ended
+        }
+        guard first else { return }
+        handle.readabilityHandler = nil
+        try? handle.close()
+        ended.signal()
     }
 }

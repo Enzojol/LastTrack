@@ -357,3 +357,56 @@ private func shortSupportFolder() throws -> URL {
     #expect(AppDependencies.settingsSuite(dryRun: true, paths: paths) == "/private/tmp/aw-support/settings")
     #expect(AppDependencies.settingsSuite(dryRun: true, paths: AgentWakePaths(home: paths.home, dryRun: true)) == "com.agentwake.app.dry-run")
 }
+
+// MARK: Hung commands
+
+/// Every command hangs until its deadline (scaled down to 0.2 s) and times out.
+private final class HangingRunner: CommandRunning {
+    func run(_ command: ExternalCommand) -> CommandResult {
+        Thread.sleep(forTimeInterval: min(command.timeout ?? 0.2, 0.2))
+        return .timeout
+    }
+    func spawnDetached(_ command: ExternalCommand) throws -> Int32 { throw CommandRunnerError.spawnFailed(command: command.commandLine, errno: EPERM) }
+    func isDetachedRunning(pid: Int32) -> Bool { false }
+    func terminateDetached(pid: Int32) {}
+}
+
+private struct QuietProbe: PowerProbing {
+    func sleepDisabled() -> Bool? { false }
+    func lidClosed() -> Bool? { false }
+    func battery() -> BatteryReading? { nil }
+    func thermal() -> ThermalLevel { .nominal }
+}
+
+private struct NoAssertions: IdleAssertionCreating {
+    func create(name: String) -> Result<UInt32, IdleAssertionError> { .success(1) }
+    func release(_ id: UInt32) {}
+}
+
+@MainActor
+@Test func aHungSudoNeitherFreezesATickNorTheQuit() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "aw-hung-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let log = MemoryEventLog()
+    let paths = AgentWakePaths(home: home)
+    let power = SystemPowerController(
+        paths: paths, log: log,
+        environment: SystemPowerEnvironment(
+            runner: HangingRunner(), probe: QuietProbe(), assertions: NoAssertions(), appPID: getpid(), userName: "alice"))
+    let dependencies = AppDependencies(
+        paths: paths, scan: { .empty(at: Date()) }, power: power,
+        shutdown: DryRunShutdownExecutor(power: DryRunPowerController(log: log), log: log), log: log,
+        clock: SystemWallClock(), dryRun: false, settingsSuite: home.appending(path: "settings").path, writesLaunchAgent: false)
+    let store = AppStore(dependencies: dependencies, countdown: CountdownRecorder())
+
+    let started = ContinuousClock.now
+    await store.tickNow()
+    #expect(ContinuousClock.now - started < .seconds(3))
+    #expect(store.privilege == .unknown, "a hung probe never reads as a missing rule")
+
+    _ = store.start()
+    let stopping = ContinuousClock.now
+    store.stop()
+    #expect(ContinuousClock.now - stopping < .seconds(3))
+}

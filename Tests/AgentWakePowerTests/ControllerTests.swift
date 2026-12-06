@@ -124,6 +124,27 @@ import Testing
         #expect(missing.controller.privilegeStatus() == .missing)
     }
 
+    @Test func aTimedOutPrivilegeProbeIsUnknownNotMissing() throws {
+        let rig = try ControllerRig(results: [PowerCommands.privilegeCheck: .timeout])
+        #expect(rig.controller.privilegeStatus() == .unknown)
+    }
+
+    @Test func aTimedOutWriteIsDecidedByTheReadBack() throws {
+        // The write hung but did not apply: reported as a mismatch, never assumed applied.
+        let notApplied = try ControllerRig(results: [PowerCommands.setSleepDisabled(true): .timeout])
+        let write = try notApplied.controller.setSleepDisabled(true)
+        #expect(!write.actual && write.isMismatch)
+        #expect(notApplied.flagExists, "kept so a later release may still reset it")
+
+        // The release hung but the value reads 0: done, flag removed.
+        let applied = try ControllerRig(results: [PowerCommands.setSleepDisabled(false): .timeout])
+        _ = try applied.controller.setSleepDisabled(true)
+        applied.probe.setSleepDisabled(false)
+        let release = try applied.controller.setSleepDisabled(false)
+        #expect(!release.actual && !release.isMismatch)
+        #expect(!applied.flagExists)
+    }
+
     @Test func installRunsOneAdministratorPromptThenChecks() throws {
         let rig = try ControllerRig()
         try rig.controller.installPrivilegeRule()

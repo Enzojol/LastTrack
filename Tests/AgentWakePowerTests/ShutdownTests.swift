@@ -65,6 +65,13 @@ final class CancellingPauser: ShutdownPausing {
         #expect(runner.commands == [PowerCommands.sudoShutdown, PowerCommands.sleepNow])
     }
 
+    @Test func aTimedOutSudoShutdownIsNeverRetried() async {
+        let (executor, runner, _, _, _) = executor(privilege: .installed, results: [PowerCommands.sudoShutdown: .timeout])
+        let results = await executor.execute()
+        #expect(runner.commands == [PowerCommands.sudoShutdown])
+        #expect(results.last?.outcome == .skipped("sudo shutdown timed out"))
+    }
+
     @Test func aFailedAppleEventGoesStraightToTheForcedTier() async {
         let (executor, runner, events, _, _) = executor(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
 
