@@ -43,6 +43,7 @@ struct AgentList: View {
     static let rowPadding: CGFloat = 6
 
     @Environment(\.staticRender) private var staticRender
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var rowIDs: [String] {
         state.sessions.flatMap { [$0.id] + $0.children.map(\.id) } + state.waiting.map(\.id)
@@ -59,7 +60,6 @@ struct AgentList: View {
                 ViewThatFits(in: .vertical) {
                     content
                     ScrollView(.vertical) { content }
-                        .softBottomScrollEdge()
                 }
                 .frame(maxHeight: Self.maxHeight)
             }
@@ -68,7 +68,7 @@ struct AgentList: View {
         // rest of the panel and keeps the panel's spacing above and below.
         .padding(.horizontal, -Self.rowInset)
         .padding(.vertical, -Self.rowPadding)
-        .animation(.snappy, value: rowIDs)
+        .animation(reduceMotion ? nil : .snappy, value: rowIDs)
     }
 
     private var content: some View {
@@ -489,16 +489,5 @@ private struct OwnerAppClick: ViewModifier {
             .onHover { hovering = $0 && pid > 0 }
             .onTapGesture { if pid > 0 { onShowApp(pid) } }
             .help(tooltip)
-    }
-}
-
-private extension View {
-    /// The soft scroll edge exists from macOS 26; older systems keep the plain edge.
-    @ViewBuilder func softBottomScrollEdge() -> some View {
-        if #available(macOS 26, *) {
-            scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            self
-        }
     }
 }
