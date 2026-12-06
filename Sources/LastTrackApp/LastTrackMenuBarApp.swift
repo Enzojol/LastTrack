@@ -25,8 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = AppStore(
         dependencies: .live(dryRun: DryRun.isRequested()), countdown: CountdownPanelController(dryRun: DryRun.isRequested()))
     private var signalSources: [any DispatchSourceSignal] = []
-    private let settingsWindow = PlateWindow()
-    private let clockWindow = PlateWindow()
+    private let settingsWindow = TitledWindow()
+    private let clockWindow = TitledWindow()
     private var wakeObserver: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = clockWindow
         window.show(title: L10n.current.manualHoldClockPrompt, size: NSSize(width: ClockChooserView.width, height: 0)) {
             ClockChooserView(
-                initial: Date().addingTimeInterval(3600), topInset: SettingsView.titleBand,
+                initial: Date().addingTimeInterval(3600),
                 onStart: { span in
                     store.perform(.startManualHold(span))
                     window.close()
