@@ -30,6 +30,35 @@ enum FileProbe {
         (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
     }
 
+    enum Listing: Equatable {
+        case entries([String])
+        /// ENOENT: the folder does not exist, which is the same as empty.
+        case missing
+        /// Any other error (EACCES, ENOTDIR, ...): the folder exists but cannot be read.
+        case failed(errno: Int32)
+
+        var names: [String] {
+            if case .entries(let names) = self { return names }
+            return []
+        }
+    }
+
+    /// Like `list`, but tells a missing folder from one that cannot be read.
+    static func listing(_ directory: String) -> Listing {
+        guard let stream = opendir(directory) else {
+            return errno == ENOENT ? .missing : .failed(errno: errno)
+        }
+        defer { closedir(stream) }
+        var names: [String] = []
+        while let entry = readdir(stream) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            if name != ".", name != ".." { names.append(name) }
+        }
+        return .entries(names)
+    }
+
     /// Reads a small whole file. Refuses anything that is not a regular file, so a FIFO or a
     /// socket dropped in the tree can never block a scan.
     static func readSmallFile(_ path: String, limit: Int64 = 1 << 20) -> Data? {

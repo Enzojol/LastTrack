@@ -5,7 +5,8 @@ import Foundation
 /// Production `ProcessInspecting`, built on `kill(2)`, `sysctl(3)` and libproc. No subprocess.
 ///
 /// - `isAlive`: `kill(pid, 0) == 0 || errno == EPERM`.
-/// - `isClaude`: alive, the binary looks like Claude Code (process name `claude`, an executable
+/// - `isClaude`: alive, and either the session's `procStart` names the kernel's start second, or
+///   the binary looks like Claude Code (process name `claude`, an executable
 ///   under `claude/versions/` or a desktop-bundled `claude-code/`, or an npm `@anthropic-ai/claude-code`
 ///   entry point), and when `procStart` is given it names the same start second as the kernel's
 ///   record (pid-reuse guard). Claude Code writes `procStart` as `ps -o lstart=` output in UTC and
@@ -24,13 +25,23 @@ public struct SystemProcessInspector: ProcessInspecting {
 
     public func isClaude(pid: Int32, procStart: String?) -> Bool {
         guard isAlive(pid: pid), let info = Self.kernelInfo(pid: pid) else { return false }
-        guard Self.looksLikeClaude(
-            name: info.name,
-            executablePath: Self.executablePath(pid: pid),
-            arguments: { Self.arguments(pid: pid) }
-        ) else { return false }
-        guard let procStart, let start = info.start else { return true }
-        return Self.startTimeMatches(procStart: procStart, start: start) != false
+        let startMatch = procStart.flatMap { procStart in
+            info.start.flatMap { Self.startTimeMatches(procStart: procStart, start: $0) }
+        }
+        return Self.decide(
+            startMatch: startMatch,
+            looksLikeClaude: Self.looksLikeClaude(
+                name: info.name,
+                executablePath: Self.executablePath(pid: pid),
+                arguments: { Self.arguments(pid: pid) }))
+    }
+
+    /// A session file whose `procStart` names this process's start second is believed even when
+    /// the binary is not recognised (a new install path). Otherwise the binary must look like
+    /// Claude Code, and a start time that parses must not contradict it (stale file, reused pid).
+    static func decide(startMatch: Bool?, looksLikeClaude: Bool) -> Bool {
+        if startMatch == true { return true }
+        return looksLikeClaude && startMatch != false
     }
 
     public func listProcesses() -> [ProcessEntry] {

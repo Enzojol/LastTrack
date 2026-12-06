@@ -8,7 +8,10 @@ import Synchronization
 /// - Sessions: `sessions/*.json` only (never the sibling `.key` files). A file is kept only when
 ///   `processes.isClaude(pid:procStart:)` holds, which drops files left behind by a crash and pids
 ///   reused by another program. A malformed file is skipped. Live files sharing a `sessionId` are
-///   merged into one session (see `merge`), their background shells summed.
+///   merged into one session (see `merge`), their background shells summed. A `<pid>.json` that
+///   does not parse, from a pid that still passes `isClaude`, counts as unrecognized (it may be
+///   working). A sessions folder that exists but cannot be read, or an empty process table while
+///   a session is idle or unknown, marks the snapshot `scanFailed`.
 /// - Name: latest `ai-title` line of `projects/*/<sessionId>.jsonl`, else `name`, else the last
 ///   path component of `cwd`. The transcript is read incrementally: only bytes appended since the
 ///   previous scan are read, and only short `ai-title` lines are parsed.
@@ -49,12 +52,11 @@ public final class SessionScanner: Sendable {
 
     public func scan() -> Snapshot {
         let now = clock.now()
-        let sessions = state.withLock { state -> [AgentSession] in
+        return state.withLock { state -> Snapshot in
             state.beginPass()
             defer { state.endPass() }
             return scanSessions(now: now, state: &state)
         }
-        return Snapshot(takenAt: now, sessions: sessions)
     }
 
     /// What the last scan read, for tests and measurements.
@@ -66,12 +68,19 @@ public final class SessionScanner: Sendable {
     private var sessionsPath: String { Self.directoryPath(paths.claudeSessions) }
     private var projectsPath: String { Self.directoryPath(paths.claudeProjects) }
 
-    private func scanSessions(now: Date, state: inout ScanState) -> [AgentSession] {
-        let files = liveSessionFiles()
-        guard !files.isEmpty else { return [] }
+    private func scanSessions(now: Date, state: inout ScanState) -> Snapshot {
+        let live = liveSessionFiles()
+        let files = live.files
+        guard !files.isEmpty else {
+            return Snapshot(takenAt: now, sessions: [], unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed)
+        }
 
+        let table = processes.listProcesses()
+        // No process at all cannot be true (this very scan runs in one): the shells under an idle
+        // or unknown session, which would be its only sign of work, went unseen.
+        let blindToShells = table.isEmpty && files.contains { $0.file.status == .idle || $0.file.status == .unknown }
         let shells = ShellCounter.count(
-            processes.listProcesses(),
+            table,
             sessionPIDs: Set(files.map(\.file.pid)),
             markers: ShellCounter.markers(claudeDirectory: claudeDirectoryPath)
         )
@@ -110,22 +119,37 @@ public final class SessionScanner: Sendable {
                 children: children
             ))
         }
-        return sessions.sorted { ($0.since, $0.pid) < ($1.since, $1.pid) }
+        return Snapshot(
+            takenAt: now, sessions: sessions.sorted { ($0.since, $0.pid) < ($1.since, $1.pid) },
+            unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed || blindToShells)
     }
 
-    /// Every live session file, several per sessionId possibly.
-    private func liveSessionFiles() -> [(file: SessionFile, stat: FileStat)] {
+    /// Every live session file, several per sessionId possibly; the live Claude processes whose
+    /// file could not be parsed; and whether the folder itself could not be read.
+    private func liveSessionFiles() -> (files: [(file: SessionFile, stat: FileStat)], unrecognized: Int, failed: Bool) {
+        let listing = FileProbe.listing(sessionsPath)
         var live: [(file: SessionFile, stat: FileStat)] = []
-        for entry in FileProbe.list(sessionsPath) where entry.hasSuffix(".json") {
+        var unrecognized: Set<Int32> = []
+        for entry in listing.names where entry.hasSuffix(".json") {
             let path = Self.join(sessionsPath, entry)
+            let namePID = Int32(entry.dropLast(".json".count))
             guard let info = FileProbe.info(path), info.isRegularFile,
-                  let data = FileProbe.readSmallFile(path),
-                  let file = SessionFile.parse(data, fallbackPID: Int32(entry.dropLast(".json".count)))
+                  let data = FileProbe.readSmallFile(path)
             else { continue }
+            guard let file = SessionFile.parse(data, fallbackPID: namePID) else {
+                // A format we do not know, from a process that is still a live Claude Code (the
+                // binary check and the start time rule out a stale file and a reused pid).
+                if let pid = namePID, pid > 0,
+                   processes.isClaude(pid: pid, procStart: SessionFile.rawProcStart(data)) {
+                    unrecognized.insert(pid)
+                }
+                continue
+            }
             guard processes.isClaude(pid: file.pid, procStart: file.procStart) else { continue }
             live.append((file, info))
         }
-        return live.sorted { $0.file.pid < $1.file.pid }
+        if case .failed = listing { return (live, unrecognized.count, true) }
+        return (live.sorted { $0.file.pid < $1.file.pid }, unrecognized.count, false)
     }
 
     /// One file standing for the group: the most active member (busy > waiting > idle > unknown,

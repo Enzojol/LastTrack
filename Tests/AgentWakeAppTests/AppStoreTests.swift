@@ -228,6 +228,23 @@ private struct Harness {
 }
 
 @MainActor
+@Test func doctorAndLogSayWhenTheScanIsUncertainOrBlind() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(Snapshot(takenAt: h.clock.now(), sessions: [], unrecognizedSessionCount: 2, scanFailed: true))
+    await h.store.tickNow()
+
+    let doctor = try #require(await h.store.respond(to: .doctor).doctor)
+    #expect(doctor.notes.contains { $0.contains("Format de session non reconnu") && $0.contains("2 session(s)") })
+    #expect(doctor.notes.contains { $0.contains("Lecture des sessions impossible") })
+    #expect(h.log.lines.contains { $0.contains("scan: sessions unreadable; 2 sessions in an unknown state or format; shutdown held off") })
+
+    h.snapshots.set(.empty(at: h.clock.now()))
+    await h.store.tickNow()
+    #expect(h.log.lines.contains("scan: clean again"))
+}
+
+@MainActor
 @Test func stopReleasesWhatIsHeld() async throws {
     let h = try Harness()
     defer { h.cleanUp() }

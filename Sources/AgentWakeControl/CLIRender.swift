@@ -68,6 +68,7 @@ enum CLIRender {
         lines.append("")
 
         var rows: [(String, String)] = [("Travail", workLine(report))]
+        if let health = scanHealth(report.work) { rows.append(("Attention", health)) }
         if let shutdown = report.shutdown {
             let cancel = shutdown.pendingFallback == nil ? "" : " · pour l'empêcher : agentwake shutdown cancel"
             rows.append(("Extinction", shutdown.detail + cancel))
@@ -101,6 +102,20 @@ enum CLIRender {
             line += " · \(sessions) session\(sessions > 1 ? "s" : "")"
         }
         return line
+    }
+
+    static let unrecognizedFormat = "format de session non reconnu"
+    static let scanFailed = "lecture des sessions impossible"
+
+    /// Why the shutdown may be held off although nobody is listed, nil when the scan is clean.
+    static func scanHealth(_ work: StatusReport.Work) -> String? {
+        var parts: [String] = []
+        if work.scanFailed { parts.append(scanFailed) }
+        if work.uncertainCount > 0 {
+            parts.append("\(work.uncertainCount) session\(work.uncertainCount > 1 ? "s" : "") à l'état inconnu (\(unrecognizedFormat) ?)")
+        }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: " · ") + " : l'extinction attend"
     }
 
     private static func scopeLabel(_ scope: LidAwakeScope) -> String {

@@ -517,3 +517,14 @@ import Testing
         #expect(capture.err.contains("simulation (dry-run)"))
     }
 }
+
+@Test func statusSaysWhyTheShutdownWaitsWhenTheScanIsUncertainOrBlind() {
+    let clean = CLIRender.status(sampleReport())
+    #expect(!clean.contains("Attention"))
+
+    let uncertain = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], unrecognizedSessionCount: 1)))
+    #expect(uncertain.contains("1 session à l'état inconnu (format de session non reconnu ?) : l'extinction attend"))
+
+    let blind = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], scanFailed: true)))
+    #expect(blind.contains("lecture des sessions impossible : l'extinction attend"))
+}

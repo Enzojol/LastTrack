@@ -60,7 +60,8 @@ One line, keys always present, unknown values `null`:
   "app": "running",
   "generatedAt": "2026-12-06T02:00:00Z",
   "dryRun": false,
-  "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1},
+  "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1,
+           "uncertainCount": 0, "scanFailed": false},
   "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "actif"},
   "shutdown": {"state": "armed", "detail": "armé, extinction 2 min après le dernier agent",
                "graceSeconds": 120, "secondsLeft": null, "pendingFallback": null},
@@ -79,7 +80,7 @@ One line, keys always present, unknown values `null`:
 ```
 
 - `app`: `running` or `notRunning`. When `notRunning`, `dryRun`, `lidAwake`, `shutdown` and `power` are `null` and only the agents are real.
-- `work.present` is the answer to "is anything still working": true when a session is busy or has running subagents or background shells, or when a session started waiting for the user less than 10 minutes ago. `agentCount` = working sessions + their running subagents.
+- `work.present` is the answer to "is anything still working": true when a session is busy or has running subagents or background shells, or when a session started waiting for the user less than 10 minutes ago. `agentCount` = working sessions + their running subagents. `uncertainCount` counts live Claude Code sessions whose state cannot be told (unknown status, or a session file in a format AgentWake does not know); `scanFailed` is true when the sessions could not be read. Either one holds the shutdown off (it never starts the grace period) without counting as work, so `present` can be false while the shutdown still waits.
 - `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`.
 - `shutdown.state`: `disarmed`, `waitingForAgent` (armed, no work seen yet), `armed`, `countdown` (`secondsLeft` is set). `graceSeconds` is set while armed or counting.
 - `shutdown.pendingFallback`: `{"pid": …, "firedAt": "…"}` right after a shutdown fired, while a helper may still put the Mac to sleep if an app refused the shutdown (`detail` then reads "veille dans N s si le Mac est encore allumé"). `agentwake shutdown cancel` stops it. Otherwise `null`.

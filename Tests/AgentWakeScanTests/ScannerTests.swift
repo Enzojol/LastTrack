@@ -321,3 +321,72 @@ import Testing
     let session = try #require(scanner.scan().sessions.first)
     #expect(session.children.map(\.id) == ["c0000000000000001"])
 }
+
+// MARK: Formats we do not know, and blind scans
+
+@Test func anUnknownStatusIsUncertainAndBlocksTheShutdownButIsNotAnAgent() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/60.json", #"{"pid":60,"sessionId":"old","cwd":"/w/a","status":"idle","statusUpdatedAt":1796520000000}"#)
+    try home.write("sessions/61.json", #"{"pid":61,"sessionId":"new","cwd":"/w/b","status":"working","statusUpdatedAt":1796525000000}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [60, 61], processes: [
+        ProcessEntry(pid: 60, parentPID: 1, commandLine: "claude"), ProcessEntry(pid: 61, parentPID: 1, commandLine: "claude"),
+    ]), clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+    #expect(snapshot.agentCount == 0)
+    #expect(snapshot.uncertainCount == 1)
+    #expect(!WorkRule.isWorkPresent(snapshot.summary, now: FixtureHome.now, waitingPatience: 600))
+    #expect(WorkRule.blocksShutdown(snapshot.summary, now: FixtureHome.now, waitingPatience: 600))
+}
+
+@Test func aFileWithoutSessionIDFromALiveClaudeBlocksTheShutdown() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/70.json", #"{"pid":70,"session":{"id":"renamed"},"status":"busy"}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [70]), clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+    #expect(snapshot.sessions.isEmpty)
+    #expect(snapshot.unrecognizedSessionCount == 1)
+    #expect(WorkRule.blocksShutdown(snapshot.summary, now: FixtureHome.now, waitingPatience: 600))
+}
+
+@Test func aStaleUnparsableFileWhosePidIsNoLongerClaudeDoesNotBlock() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/71.json", #"{"pid":71,"status":"busy"}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [71], claude: []), clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+    #expect(snapshot.unrecognizedSessionCount == 0)
+    #expect(!WorkRule.blocksShutdown(snapshot.summary, now: FixtureHome.now, waitingPatience: 600))
+}
+
+@Test func anUnreadableSessionsFolderIsABlindScanAMissingOneIsNot() throws {
+    let home = try FixtureHome.empty()
+    defer {
+        chmod(home.path("sessions"), 0o755)
+        home.remove()
+    }
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(), clock: ManualWallClock(FixtureHome.now))
+
+    #expect(chmod(home.path("sessions"), 0o000) == 0)
+    #expect(scanner.scan().scanFailed)
+    #expect(WorkRule.blocksShutdown(scanner.scan().summary, now: FixtureHome.now, waitingPatience: 600))
+
+    chmod(home.path("sessions"), 0o755)
+    try FileManager.default.removeItem(at: home.url("sessions"))
+    #expect(!scanner.scan().scanFailed)
+}
+
+@Test func anEmptyProcessTableIsBlindOnlyWhileASessionIsIdleOrUnknown() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/80.json", #"{"pid":80,"sessionId":"s","cwd":"/w/a","status":"busy","statusUpdatedAt":1796520000000}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [80], processes: []), clock: ManualWallClock(FixtureHome.now))
+    #expect(!scanner.scan().scanFailed)
+
+    try home.write("sessions/80.json", #"{"pid":80,"sessionId":"s","cwd":"/w/a","status":"idle","statusUpdatedAt":1796520000000}"#)
+    #expect(scanner.scan().scanFailed)
+}

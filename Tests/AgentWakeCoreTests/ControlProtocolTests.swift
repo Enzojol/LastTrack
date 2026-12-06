@@ -95,7 +95,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
     @Test func appNotRunningHasNullSwitches() throws {
         let report = StatusReport(app: .notRunning, snapshot: .empty(at: t0), now: t0)
         #expect(try line(report) == #"""
-            {"app":"notRunning","dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","lidAwake":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"sessionCount":0,"waitingCount":0}}
+            {"app":"notRunning","dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","lidAwake":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"scanFailed":false,"sessionCount":0,"uncertainCount":0,"waitingCount":0}}
             """# + "\n")
     }
 
@@ -127,7 +127,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
             "since":"2026-12-06T01:28:20Z","status":"busy"}],\#
             "shutdown":{"detail":"armé, extinction 2 min après le dernier agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
             "waiting":[{"elapsedSeconds":120,"id":"s2","name":"Gym tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
-            "work":{"agentCount":3,"present":true,"sessionCount":1,"waitingCount":1}}
+            "work":{"agentCount":3,"present":true,"scanFailed":false,"sessionCount":1,"uncertainCount":0,"waitingCount":1}}
             """#
         #expect(try line(report) == expected + "\n")
     }

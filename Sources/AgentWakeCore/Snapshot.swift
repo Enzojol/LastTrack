@@ -98,10 +98,18 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
 public struct Snapshot: Codable, Equatable, Sendable {
     public var takenAt: Date
     public var sessions: [AgentSession]
+    /// Live Claude processes whose session file could not be understood (a new format): they
+    /// may be working, so they hold off a shutdown without counting as agents.
+    public var unrecognizedSessionCount: Int
+    /// The sessions folder could not be read (other than missing), or the process table came
+    /// back empty while a session's activity depended on it: the scan is blind.
+    public var scanFailed: Bool
 
-    public init(takenAt: Date, sessions: [AgentSession]) {
+    public init(takenAt: Date, sessions: [AgentSession], unrecognizedSessionCount: Int = 0, scanFailed: Bool = false) {
         self.takenAt = takenAt
         self.sessions = sessions
+        self.unrecognizedSessionCount = unrecognizedSessionCount
+        self.scanFailed = scanFailed
     }
 
     public static func empty(at date: Date) -> Snapshot {
@@ -117,10 +125,18 @@ public struct Snapshot: Codable, Equatable, Sendable {
         workingSessions.reduce(0) { $0 + 1 + $1.children.count }
     }
 
+    /// Live sessions whose state cannot be told: status `.unknown` and not working through
+    /// children or shells, plus unrecognized session files.
+    public var uncertainCount: Int {
+        sessions.filter { $0.status == .unknown && !$0.isWorking }.count + unrecognizedSessionCount
+    }
+
     public var summary: SnapshotSummary {
         SnapshotSummary(
             workingCount: workingSessions.count,
-            waiting: waitingSessions.map { WaitingSession(sessionID: $0.id, since: $0.since) }
+            waiting: waitingSessions.map { WaitingSession(sessionID: $0.id, since: $0.since) },
+            uncertainCount: uncertainCount,
+            scanFailed: scanFailed
         )
     }
 }
@@ -141,10 +157,16 @@ public struct SnapshotSummary: Codable, Equatable, Sendable {
     /// Working sessions (see `AgentSession.isWorking`).
     public var workingCount: Int
     public var waiting: [WaitingSession]
+    /// See `Snapshot.uncertainCount`.
+    public var uncertainCount: Int
+    /// See `Snapshot.scanFailed`.
+    public var scanFailed: Bool
 
-    public init(workingCount: Int, waiting: [WaitingSession] = []) {
+    public init(workingCount: Int, waiting: [WaitingSession] = [], uncertainCount: Int = 0, scanFailed: Bool = false) {
         self.workingCount = workingCount
         self.waiting = waiting
+        self.uncertainCount = uncertainCount
+        self.scanFailed = scanFailed
     }
 
     public static let none = SnapshotSummary(workingCount: 0)
@@ -158,5 +180,14 @@ public enum WorkRule {
     ) -> Bool {
         if summary.workingCount > 0 { return true }
         return summary.waiting.contains { now.timeIntervalSince($0.since) < waitingPatience }
+    }
+
+    /// What holds off the shutdown: work present, or a session whose state cannot be told, or a
+    /// blind scan. Never counted as work seen, never a reason to hold the Mac awake.
+    public static func blocksShutdown(
+        _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
+    ) -> Bool {
+        isWorkPresent(summary, now: now, waitingPatience: waitingPatience)
+            || summary.uncertainCount > 0 || summary.scanFailed
     }
 }

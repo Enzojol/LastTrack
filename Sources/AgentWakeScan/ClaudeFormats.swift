@@ -21,6 +21,11 @@ struct SessionFile: Equatable, Sendable {
     var procStart: String?
     var entrypoint: String?
 
+    /// `procStart` of a file that does not parse as a session, when it has one.
+    static func rawProcStart(_ data: Data) -> String? {
+        JSONValue.object(data).flatMap { JSONValue.string($0["procStart"]) }
+    }
+
     static func parse(_ data: Data, fallbackPID: Int32?) -> SessionFile? {
         guard let object = JSONValue.object(data) else { return nil }
         guard let pid = JSONValue.int32(object["pid"]) ?? fallbackPID, pid > 0 else { return nil }

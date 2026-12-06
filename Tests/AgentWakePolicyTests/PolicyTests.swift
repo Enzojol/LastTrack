@@ -871,3 +871,48 @@ private func holdingInput(_ t: TimeInterval, sleepDisabled: Bool, owns: Bool) ->
         state = notOurs.state
     }
 }
+
+// MARK: - Sessions whose state cannot be told
+
+private func summaryInput(_ t: TimeInterval, _ summary: SnapshotSummary, settings: Settings = .defaults, commands: [UserCommand] = []) -> PolicyInput {
+    PolicyInput(now: at(t), work: summary, power: .unknown, settings: settings, privilege: .installed, commands: commands)
+}
+
+@Test func anUncertainSessionAfterWorkNeverLetsTheCountdownStart() {
+    // An old-format session was busy at arming; then a new-format one reports "working" (decoded
+    // as unknown) while the old one goes idle.
+    var state = Policy.step(.initial, summaryInput(0, SnapshotSummary(workingCount: 1), commands: [.armShutdown(grace: 10)])).state
+    for t in stride(from: 2.0, through: 600, by: 2) {
+        let step = Policy.step(state, summaryInput(t, SnapshotSummary(workingCount: 0, uncertainCount: 1)))
+        #expect(!step.effects.contains { if case .countdownStarted = $0 { return true }; return false })
+        #expect(!step.effects.contains(.shutdown))
+        state = step.state
+    }
+    #expect(state.shutdown == .armed(grace: 10, workSeen: true, idleSince: nil))
+}
+
+@Test func aBlindScanCancelsARunningCountdown() {
+    let state = PolicyState(shutdown: .countdown(grace: 10, endsAt: at(50)), lastTickAt: at(0))
+    let step = Policy.step(state, summaryInput(2, SnapshotSummary(workingCount: 0, scanFailed: true)))
+    #expect(step.state.shutdown == .armed(grace: 10, workSeen: true, idleSince: nil))
+    #expect(nonLog(step.effects) == [.countdownStopped])
+}
+
+@Test func uncertaintyAloneIsNeitherWorkSeenNorAReasonToHold() {
+    let settings = Settings(lidAwake: true, lidAwakeScope: .agents)
+    var state = Policy.step(.initial, summaryInput(0, .none, settings: settings, commands: [.armShutdown(grace: 10)])).state
+    for t in stride(from: 2.0, through: 100, by: 2) {
+        let step = Policy.step(state, summaryInput(t, SnapshotSummary(workingCount: 0, uncertainCount: 2, scanFailed: true), settings: settings))
+        #expect(!step.effects.contains(.setSleepDisabled(true)))
+        state = step.state
+    }
+    #expect(state.shutdown == .armed(grace: 10, workSeen: false, idleSince: nil))
+    #expect(state.lidAwake == .ready)
+}
+
+@Test func theGraceStartsOnceTheUncertaintyClears() {
+    var state = Policy.step(.initial, summaryInput(0, SnapshotSummary(workingCount: 1), commands: [.armShutdown(grace: 10)])).state
+    state = Policy.step(state, summaryInput(2, SnapshotSummary(workingCount: 0, uncertainCount: 1))).state
+    state = Policy.step(state, summaryInput(4, .none)).state
+    #expect(state.shutdown == .armed(grace: 10, workSeen: true, idleSince: at(4)))
+}

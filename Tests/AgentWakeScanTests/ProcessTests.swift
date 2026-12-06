@@ -82,3 +82,10 @@ import Testing
         #expect(ShellCounter.markers(claudeDirectory: "/Users/u/.claude") == [ShellCounter.marker])
     }
 }
+
+@Test func aMatchingStartTimeIsBelievedOverTheBinaryHeuristic() {
+    #expect(SystemProcessInspector.decide(startMatch: true, looksLikeClaude: false), "a new install path")
+    #expect(!SystemProcessInspector.decide(startMatch: false, looksLikeClaude: true), "a reused pid")
+    #expect(!SystemProcessInspector.decide(startMatch: nil, looksLikeClaude: false), "a stale file, another program")
+    #expect(SystemProcessInspector.decide(startMatch: nil, looksLikeClaude: true))
+}

@@ -27,6 +27,9 @@ import Foundation
 ///   countdown reaching `endsAt` -> `.setSleepDisabled(false)` (and `.holdIdleAssertion(false)`) if
 ///   held, then `.shutdown`, state `.disarmed`. No `.countdownStopped` is emitted at zero: the
 ///   panel stays up until the Mac goes down.
+/// - Blocked = `WorkRule.blocksShutdown` (work, or an uncertain session, or a blind scan). While
+///   armed with work seen, blocked holds the grace period off (`idleSince = nil`) and cancels a
+///   countdown back to armed. It never sets `workSeen` and never holds anything awake.
 /// - Clock gaps (correction C). `lastTickAt` is `now` of the previous step, updated at the end of
 ///   every step, disarmed ones included. A gap of more than `Tunables.clockGapThreshold` (the Mac
 ///   slept, or the app was frozen) while a grace period runs sets `idleSince = now`, the full grace
@@ -67,7 +70,9 @@ public enum Policy {
 
         // The shutdown outcome is computed first so the lid stage can release before a shutdown,
         // but its effects are appended after the lid effects.
-        let shutdown = advanceShutdown(state.shutdown, work: work, now: now, lastTickAt: previous.lastTickAt)
+        let blocked = WorkRule.blocksShutdown(input.work, now: now, waitingPatience: settings.waitingPatience)
+        let shutdown = advanceShutdown(
+            state.shutdown, work: work, blocked: blocked, now: now, lastTickAt: previous.lastTickAt)
         advanceLid(
             &state, settings: settings, input: input, work: work,
             forbidHold: shutdown.fires || shutdownIssued, effects: &effects)
@@ -230,7 +235,7 @@ public enum Policy {
     }
 
     private static func advanceShutdown(
-        _ current: ShutdownState, work: Bool, now: Date, lastTickAt: Date?
+        _ current: ShutdownState, work: Bool, blocked: Bool, now: Date, lastTickAt: Date?
     ) -> ShutdownOutcome {
         let gap = lastTickAt.map { now.timeIntervalSince($0) }
         let clockWentBack = (gap ?? 0) < 0
@@ -250,6 +255,14 @@ public enum Policy {
             }
             // Armed with no work yet seen: wait for work to start first.
             guard workSeen else { return ShutdownOutcome(state: current) }
+            // A session that cannot be told idle, or a blind scan: no grace runs meanwhile.
+            if blocked {
+                var outcome = ShutdownOutcome(state: .armed(grace: grace, workSeen: true, idleSince: nil))
+                if idleSince != nil {
+                    outcome.effects.append(.log("shutdown: session state unknown or scan failed, grace period held off"))
+                }
+                return outcome
+            }
 
             var outcome = ShutdownOutcome(state: current)
             var idle = idleSince ?? now
@@ -274,10 +287,11 @@ public enum Policy {
             return outcome
 
         case .countdown(let grace, let endsAt):
-            if work {
+            if work || blocked {
+                let why = work ? "work resumed" : "session state unknown or scan failed"
                 return ShutdownOutcome(
                     state: .armed(grace: grace, workSeen: true, idleSince: nil),
-                    effects: [.countdownStopped, .log("shutdown: countdown cancelled, work resumed")])
+                    effects: [.countdownStopped, .log("shutdown: countdown cancelled, \(why)")])
             }
             let remaining = endsAt.timeIntervalSince(now)
             if clockWentBack || remaining > Tunables.countdownDuration {

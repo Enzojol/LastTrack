@@ -58,6 +58,7 @@ final class AppStore {
     /// marker file. Set at fire time, or adopted at launch from a fresh marker.
     private(set) var pendingShutdown: ShutdownPending?
     @ObservationIgnored private var lastWorkPresent: Bool?
+    @ObservationIgnored private var lastScanHealth: String?
     @ObservationIgnored private var lastFailure: String?
 
     /// `sudo -n -l` is a process launch and leaves a line in the auth log, so it is not run every tick.
@@ -232,6 +233,7 @@ final class AppStore {
         let step = Policy.step(policy, input, shutdownIssued: shutdownIssued)
         policy = step.state
         logWorkChange(now: now)
+        logScanHealth()
 
         for effect in step.effects {
             guard !stopped else { return }
@@ -413,6 +415,17 @@ final class AppStore {
         privilegeCheckedAt = now
     }
 
+    /// One line when the scan turns blind or uncertain, and one when it is clean again.
+    private func logScanHealth() {
+        let summary = snapshot.summary
+        var health = ""
+        if summary.scanFailed { health += "sessions unreadable; " }
+        if summary.uncertainCount > 0 { health += "\(summary.uncertainCount) sessions in an unknown state or format; " }
+        guard health != (lastScanHealth ?? "") else { return }
+        log.log(health.isEmpty ? "scan: clean again" : "scan: \(health)shutdown held off")
+        lastScanHealth = health
+    }
+
     private func logWorkChange(now: Date) {
         let present = WorkRule.isWorkPresent(snapshot.summary, now: now, waitingPatience: settings.waitingPatience)
         guard present != lastWorkPresent else { return }
@@ -515,6 +528,12 @@ final class AppStore {
         if deps.dryRun {
             notes.append("Mode simulation : aucune action système n’est exécutée, tout est écrit dans le journal.")
             notes.append("La règle sudo n’est pas vérifiée en simulation (elle est supposée installée).")
+        }
+        if snapshot.scanFailed {
+            notes.append("Lecture des sessions impossible (~/.claude/sessions) : l’extinction attend tant que ça dure.")
+        }
+        if snapshot.uncertainCount > 0 {
+            notes.append("Format de session non reconnu ou état inconnu pour \(snapshot.uncertainCount) session(s) Claude Code : l’extinction attend, ces sessions ne sont pas comptées comme agents.")
         }
         if probed.privilege == .missing {
             notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")

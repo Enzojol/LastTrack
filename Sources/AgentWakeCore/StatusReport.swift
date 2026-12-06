@@ -15,7 +15,8 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///   "app": "running" | "notRunning",
 ///   "generatedAt": "2026-12-06T02:00:00Z",
 ///   "dryRun": false | null,
-///   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1},
+///   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1,
+///            "uncertainCount": 0, "scanFailed": false},
 ///   "lidAwake": {"enabled": true, "scope": "agents" | "always",
 ///                "state": "off" | "needsPermission" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
 ///                "detail": "actif"} | null,
@@ -55,12 +56,22 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var agentCount: Int
         public var sessionCount: Int
         public var waitingCount: Int
+        /// Live sessions whose state cannot be told (unknown status, unrecognized file format):
+        /// they hold off the shutdown.
+        public var uncertainCount: Int
+        /// The sessions could not be read: the shutdown is held off.
+        public var scanFailed: Bool
 
-        public init(present: Bool, agentCount: Int, sessionCount: Int, waitingCount: Int) {
+        public init(
+            present: Bool, agentCount: Int, sessionCount: Int, waitingCount: Int, uncertainCount: Int = 0,
+            scanFailed: Bool = false
+        ) {
             self.present = present
             self.agentCount = agentCount
             self.sessionCount = sessionCount
             self.waitingCount = waitingCount
+            self.uncertainCount = uncertainCount
+            self.scanFailed = scanFailed
         }
     }
 
@@ -230,7 +241,9 @@ public struct StatusReport: Codable, Equatable, Sendable {
             present: WorkRule.isWorkPresent(snapshot.summary, now: now, waitingPatience: settings.waitingPatience),
             agentCount: snapshot.agentCount,
             sessionCount: snapshot.workingSessions.count,
-            waitingCount: snapshot.waitingSessions.count)
+            waitingCount: snapshot.waitingSessions.count,
+            uncertainCount: snapshot.uncertainCount,
+            scanFailed: snapshot.scanFailed)
         if let policy {
             lidAwake = LidAwake(
                 enabled: policy.lidAwake.switchIsOn, scope: settings.lidAwakeScope,
