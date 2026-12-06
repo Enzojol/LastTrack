@@ -43,15 +43,9 @@ struct AgentList: View {
     static let rowPadding: CGFloat = 6
 
     @Environment(\.staticRender) private var staticRender
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var rowIDs: [String] {
         state.sessions.flatMap { [$0.id] + $0.children.map(\.id) } + state.waiting.map(\.id)
-    }
-
-    /// Rows come and go with a short fade and a small move; a fade only with Reduce Motion.
-    private var rowTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6))
     }
 
     var body: some View {
@@ -84,16 +78,16 @@ struct AgentList: View {
             }
             ForEach(state.sessions) { session in
                 SessionBlock(
-                    row: session, now: now, marks: RowMarks(session: session, in: state), transition: rowTransition,
+                    row: session, now: now, marks: RowMarks(session: session, in: state), transition: .rowFade,
                     onShowApp: onShowApp)
-                    .transition(rowTransition)
+                    .transition(.rowFade)
             }
             if !state.waiting.isEmpty {
                 AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.waitingSection, dryRun: false))
             }
             ForEach(state.waiting) { row in
                 WaitingBlock(row: row, now: now, marks: RowMarks(waiting: row, in: state), onShowApp: onShowApp)
-                    .transition(rowTransition)
+                    .transition(.rowFade)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -120,7 +120,7 @@ public struct CountdownPanelView: View {
                 .lineLimit(1)
             Spacer(minLength: 8)
             if simulation {
-                BadgeCapsule(symbol: "testtube.2", text: L10n.current.dryRunBadge, caution: true)
+                BadgeCapsule(symbol: "testtube.2", text: L10n.current.rowDryRun, caution: true)
             }
         }
         .font(.panelHeadline)

@@ -23,7 +23,7 @@ struct SwitchesSection: View {
             if let line = model.consentLine {
                 WarningLine(text: line)
                     .padding(.top, Metrics.sectionSpacing)
-                    .transition(.switchesRow)
+                    .transition(.rowFade)
             }
             SwitchRow(
                 model: model.lid,
@@ -35,7 +35,7 @@ struct SwitchesSection: View {
             if let problem = model.problemLine {
                 WarningLine(text: problem)
                     .padding(.top, Metrics.sectionSpacing)
-                    .transition(.switchesRow)
+                    .transition(.rowFade)
             }
         }
         .animation(.snappy, value: model)
@@ -46,26 +46,6 @@ struct SwitchesSection: View {
 struct StripDivider: View {
     var body: some View {
         Divider().accessibilityHidden(true)
-    }
-}
-
-private extension AnyTransition {
-    /// A line that appears or leaves with a short fade and a small move; Reduce Motion keeps the
-    /// fade only.
-    static var switchesRow: AnyTransition {
-        .modifier(active: SwitchesRowTransition(progress: 0), identity: SwitchesRowTransition(progress: 1))
-    }
-}
-
-private struct SwitchesRowTransition: ViewModifier {
-    let progress: Double
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(progress)
-            .offset(y: reduceMotion ? 0 : (1 - progress) * -6)
     }
 }
 
