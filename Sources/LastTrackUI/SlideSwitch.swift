@@ -165,44 +165,6 @@ struct SlideSwitch: View {
     }
 }
 
-/// The pilot lamp beside a switch: teal or amber, dark when off. It answers a change with the
-/// tube warm-up flicker.
-struct PilotLamp: View {
-    let level: Double
-    let amber: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.staticRender) private var staticRender
-    @State private var change: (from: Double, at: Date)?
-    @State private var running = false
-
-    func light(now: Date) -> Double {
-        guard let change, !reduceMotion else { return level }
-        let age = now.timeIntervalSince(change.at)
-        if level > change.from {
-            return change.from + (level - change.from) * Motion.lamp(isOn: true, age: age)
-        }
-        return level + (change.from - level) * Motion.lamp(isOn: false, age: age)
-    }
-
-    var body: some View {
-        TransientClock(running: running) { now in
-            LampFace(light: light(now: now), amber: amber)
-        }
-        .frame(width: 8, height: 8)
-        .onChange(of: level) { old, _ in
-            guard !reduceMotion, !staticRender else { return }
-            change = (old, Date())
-            running = true
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(Motion.settle))
-                if let change, Date().timeIntervalSince(change.at) >= Motion.settle - 0.01 { running = false }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// The lamp at a given light: 7 pt, recessed when dark, a hot core and a halo when lit.
 struct LampFace: View {
     let light: Double

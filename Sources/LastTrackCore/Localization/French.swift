@@ -516,8 +516,8 @@ public struct French: Localization {
 
     public func endActionSelectorLabel(_ action: EndAction) -> String {
         switch action {
-        case .shutdown: "ÉTEINDRE"
-        case .sleep: "VEILLE"
+        case .shutdown: "Éteindre"
+        case .sleep: "Veille"
         }
     }
 
