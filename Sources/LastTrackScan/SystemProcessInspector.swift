@@ -19,6 +19,9 @@ import Foundation
 ///   roots and their descendants, every other process under its short name. When argv is
 ///   unreadable the process is still listed under its short name, so parent chains stay intact
 ///   for the shell count.
+/// - `arguments`, `environmentValue`: one `KERN_PROCARGS2` sysctl; of the environment only the
+///   named variable is kept. `startTime`, `parentPID`: one `KERN_PROC_PID` sysctl.
+///   `workingDirectory`: `proc_pidinfo(PROC_PIDVNODEPATHINFO)`. All same-user, no privilege.
 public struct SystemProcessInspector: ProcessInspecting {
     public init() {}
 
@@ -103,6 +106,48 @@ public struct SystemProcessInspector: ProcessInspecting {
         return entries
     }
 
+    public func arguments(pid: Int32) -> [String]? {
+        guard pid > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: Self.argumentsMax)
+        return Self.withProcessArguments(pid: pid, buffer: &buffer) { argv, _ in argv }
+    }
+
+    public func environmentValue(_ name: String, pid: Int32) -> String? {
+        guard pid > 0, !name.isEmpty, !name.contains("=") else { return nil }
+        var buffer = [UInt8](repeating: 0, count: Self.argumentsMax)
+        return Self.withProcessArguments(pid: pid, buffer: &buffer) { _, environment in
+            Self.value(of: name, in: environment)
+        } ?? nil
+    }
+
+    public func startTime(pid: Int32) -> Date? {
+        guard pid > 0 else { return nil }
+        return Self.kernelInfo(pid: pid)?.start
+    }
+
+    public func workingDirectory(pid: Int32) -> String? {
+        guard pid > 0 else { return nil }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.stride)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: info.pvi_cdir.vip_path) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return path.isEmpty ? nil : path
+    }
+
+    /// The parent of `pid`; nil when it cannot be read (gone, or another user's).
+    public func parentPID(pid: Int32) -> Int32? {
+        guard pid > 0 else { return nil }
+        return Self.kernelInfo(pid: pid)?.parent
+    }
+
+    /// `pid`'s ancestors, nearest first, up to (not including) launchd. Used to find the
+    /// application a session runs in (a terminal, an editor) without any permission.
+    public func ancestors(of pid: Int32) -> [Int32] {
+        ProcessAncestry.ancestors(of: pid, parent: parentPID(pid:))
+    }
+
     // MARK: Decisions (pure, tested)
 
     static func looksLikeClaude(name: String, executablePath: String?, arguments: () -> [String]?) -> Bool {
@@ -158,7 +203,7 @@ public struct SystemProcessInspector: ProcessInspecting {
         return Int(value)
     }()
 
-    private static func kernelInfo(pid: Int32) -> (name: String, start: Date?, state: Int8)? {
+    private static func kernelInfo(pid: Int32) -> (name: String, start: Date?, state: Int8, parent: Int32)? {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
@@ -167,7 +212,7 @@ public struct SystemProcessInspector: ProcessInspecting {
         let start = time.tv_sec > 0
             ? Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_usec) / 1_000_000)
             : nil
-        return (name(of: info), start, info.kp_proc.p_stat)
+        return (name(of: info), start, info.kp_proc.p_stat, info.kp_eproc.e_ppid)
     }
 
     private static func name(of info: kinfo_proc) -> String {
@@ -184,33 +229,103 @@ public struct SystemProcessInspector: ProcessInspecting {
         return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    /// argv from `KERN_PROCARGS2`: argc, the exec path, padding, then argc NUL-terminated strings.
+    /// argv from `KERN_PROCARGS2` (see `withProcessArguments`).
     private static func arguments(pid: Int32) -> [String]? {
         var buffer = [UInt8](repeating: 0, count: argumentsMax)
         return arguments(pid: pid, buffer: &buffer)
     }
 
     private static func arguments(pid: Int32, buffer: inout [UInt8]) -> [String]? {
+        withProcessArguments(pid: pid, buffer: &buffer) { argv, _ in argv }
+    }
+
+    /// `KERN_PROCARGS2` holds argc, the exec path, padding, argc NUL-terminated arguments, then
+    /// the environment as NUL-terminated `KEY=VALUE` strings up to an empty one. `body` gets argv
+    /// and a lazy view of the environment, so a caller that wants one variable never copies the rest.
+    static func withProcessArguments<T>(
+        pid: Int32, buffer: inout [UInt8], _ body: ([String], EnvironmentStrings) -> T
+    ) -> T? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = buffer.count
         let status = buffer.withUnsafeMutableBytes { sysctl(&mib, 3, $0.baseAddress, &size, nil, 0) }
         guard status == 0, size > MemoryLayout<Int32>.size else { return nil }
-        return buffer.withUnsafeBytes { raw -> [String]? in
+        return buffer.withUnsafeBytes { raw -> T? in
             let bytes = UnsafeRawBufferPointer(rebasing: raw.prefix(size))
-            let argc = Int(bytes.loadUnaligned(as: Int32.self))
-            guard argc > 0 else { return nil }
-            var index = MemoryLayout<Int32>.size
+            guard let parsed = parseProcessArguments(bytes) else { return nil }
+            return body(parsed.argv, EnvironmentStrings(bytes: bytes, start: parsed.environmentStart))
+        }
+    }
+
+    /// Splits a `KERN_PROCARGS2` buffer: argv, and the offset where the environment begins.
+    static func parseProcessArguments(_ bytes: UnsafeRawBufferPointer) -> (argv: [String], environmentStart: Int)? {
+        let size = bytes.count
+        guard size > MemoryLayout<Int32>.size else { return nil }
+        let argc = Int(bytes.loadUnaligned(as: Int32.self))
+        guard argc > 0 else { return nil }
+        var index = MemoryLayout<Int32>.size
+        while index < size, bytes[index] != 0 { index += 1 }
+        while index < size, bytes[index] == 0 { index += 1 }
+        var result: [String] = []
+        result.reserveCapacity(argc)
+        while index < size, result.count < argc {
+            let begin = index
             while index < size, bytes[index] != 0 { index += 1 }
-            while index < size, bytes[index] == 0 { index += 1 }
-            var result: [String] = []
-            result.reserveCapacity(argc)
-            while index < size, result.count < argc {
+            result.append(String(decoding: UnsafeRawBufferPointer(rebasing: bytes[begin..<index]), as: UTF8.self))
+            index += 1
+        }
+        return result.isEmpty ? nil : (result, min(index, size))
+    }
+
+    /// The environment part of a `KERN_PROCARGS2` buffer, walked in place.
+    struct EnvironmentStrings {
+        let bytes: UnsafeRawBufferPointer
+        let start: Int
+
+        /// Calls `body` with each `KEY=VALUE` entry until it returns a value or the list ends.
+        func first<T>(_ body: (UnsafeRawBufferPointer) -> T?) -> T? {
+            var index = start
+            let size = bytes.count
+            while index < size {
                 let begin = index
                 while index < size, bytes[index] != 0 { index += 1 }
-                result.append(String(decoding: UnsafeRawBufferPointer(rebasing: bytes[begin..<index]), as: UTF8.self))
+                if index == begin { return nil }  // the empty string ends the environment
+                if let found = body(UnsafeRawBufferPointer(rebasing: bytes[begin..<index])) { return found }
                 index += 1
             }
-            return result.isEmpty ? nil : result
+            return nil
         }
+    }
+
+    /// The value of `name` in `environment`, or nil. Only that entry is ever turned into a string.
+    static func value(of name: String, in environment: EnvironmentStrings) -> String? {
+        let prefix = Array((name + "=").utf8)
+        return environment.first { entry -> String? in
+            guard entry.count >= prefix.count, zip(entry.prefix(prefix.count), prefix).allSatisfy({ $0 == $1 }) else {
+                return nil
+            }
+            return String(decoding: UnsafeRawBufferPointer(rebasing: entry[prefix.count...]), as: UTF8.self)
+        }
+    }
+}
+
+/// Walks parent links. Shared by the owner-application lookup (F8) and the tests.
+public enum ProcessAncestry {
+    /// Ancestors of `pid`, nearest first, stopping before pid 1 (launchd) and at the first pid
+    /// that cannot be read. At most 64 steps; a cycle in a stale reading cannot loop.
+    public static func ancestors(of pid: Int32, parent: (Int32) -> Int32?) -> [Int32] {
+        var chain: [Int32] = []
+        var seen: Set<Int32> = [pid]
+        var current = pid
+        while chain.count < 64, let next = parent(current), next > 1, seen.insert(next).inserted {
+            chain.append(next)
+            current = next
+        }
+        return chain
+    }
+
+    /// The process that owns `pid` for the owner: `pid` itself or its nearest ancestor for which
+    /// `isApplication` holds (a regular application: a terminal, an editor). Nil when there is none.
+    public static func owner(of pid: Int32, parent: (Int32) -> Int32?, isApplication: (Int32) -> Bool) -> Int32? {
+        ([pid] + ancestors(of: pid, parent: parent)).first(where: isApplication)
     }
 }

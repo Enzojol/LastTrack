@@ -1,0 +1,104 @@
+import LastTrackCore
+import Foundation
+
+/// The CPU rule shared by every reader that judges work by a process tree: background shells,
+/// the busy backstop, Codex's sign of life and the process-only agents. A tree is active when it
+/// used more than `Tunables.shellActivityCPU` seconds within one window of
+/// `Tunables.shellActivityWindow`; `lastActiveAt` is the last time that happened.
+struct CPUActivity: Equatable, Sendable {
+    /// Start of the current measuring window and the tree's CPU then.
+    var baselineAt: Date
+    var baselineCPU: TimeInterval
+    var lastActiveAt: Date
+
+    /// A tree seen for the first time counts as active now.
+    init(cpu: TimeInterval, at now: Date) {
+        baselineAt = now
+        baselineCPU = cpu
+        lastActiveAt = now
+    }
+
+    init(baselineAt: Date, baselineCPU: TimeInterval, lastActiveAt: Date) {
+        self.baselineAt = baselineAt
+        self.baselineCPU = baselineCPU
+        self.lastActiveAt = lastActiveAt
+    }
+
+    mutating func observe(cpu: TimeInterval, at now: Date) {
+        if now < baselineAt || cpu < baselineCPU {
+            // The clock went back, or a descendant exited and took its CPU time with it.
+            baselineAt = now
+            baselineCPU = cpu
+            lastActiveAt = min(lastActiveAt, now)
+        } else if cpu - baselineCPU > Tunables.shellActivityCPU {
+            lastActiveAt = now
+            baselineAt = now
+            baselineCPU = cpu
+        } else if now.timeIntervalSince(baselineAt) >= Tunables.shellActivityWindow {
+            baselineAt = now
+            baselineCPU = cpu
+        }
+    }
+
+    func isActive(at now: Date, within age: TimeInterval) -> Bool {
+        now.timeIntervalSince(lastActiveAt) < age
+    }
+}
+
+/// One process table per scan pass, shared by the providers: the composer hands every provider
+/// of a pass the same `now`, so the table is listed once per tick however many providers ask.
+/// Every command line in it is a short name (`listProcesses(argumentsUnder: [])`): the providers
+/// read argv only for the few processes that need it.
+final class ProcessTableSource: Sendable {
+    let processes: any ProcessInspecting
+    private let memo = Locked<(at: Date, table: [ProcessEntry])?>(nil)
+
+    init(processes: any ProcessInspecting) { self.processes = processes }
+
+    func table(at now: Date) -> [ProcessEntry] {
+        if let cached = memo.withLock({ $0 }), cached.at == now { return cached.table }
+        let table = processes.listProcesses(argumentsUnder: [])
+        memo.withLock { $0 = (now, table) }
+        return table
+    }
+}
+
+/// Parent and child links of one process table.
+struct ProcessTree: Sendable {
+    let parent: [Int32: Int32]
+    let children: [Int32: [Int32]]
+    let names: [Int32: String]
+
+    init(_ table: [ProcessEntry]) {
+        var parent: [Int32: Int32] = [:]
+        var names: [Int32: String] = [:]
+        for process in table {
+            parent[process.pid] = process.parentPID
+            names[process.pid] = process.commandLine
+        }
+        self.parent = parent
+        self.names = names
+        children = ShellCounter.childrenMap(table)
+    }
+
+    /// `roots` and everything below them.
+    func subtrees(of roots: Set<Int32>) -> Set<Int32> {
+        guard !roots.isEmpty else { return [] }
+        var found = Set<Int32>()
+        var pending = Array(roots)
+        while let pid = pending.popLast(), found.count < 100_000 {
+            guard found.insert(pid).inserted else { continue }
+            pending += children[pid] ?? []
+        }
+        return found
+    }
+
+    /// Ancestors nearest first, stopping before launchd. Bounded, cycles cannot loop.
+    func ancestors(of pid: Int32) -> [Int32] {
+        ProcessAncestry.ancestors(of: pid) { parent[$0] }
+    }
+
+    func subtreeCPU(of root: Int32, cpu: (Int32) -> TimeInterval?) -> TimeInterval? {
+        ShellCounter.subtreeCPU(of: root, children: children, cpu: cpu)
+    }
+}
