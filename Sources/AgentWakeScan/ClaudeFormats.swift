@@ -11,6 +11,9 @@ struct SessionFile: Equatable, Sendable {
     var sessionID: String
     var cwd: String
     var name: String?
+    /// Who gave `name`: absent, `user` or `peer` for a name a person chose; `derived` for the
+    /// default `<cwd>-<n>`, which says nothing.
+    var nameSource: String?
     var status: SessionStatus
     var waitingFor: String?
     var statusUpdatedAt: Date?
@@ -20,6 +23,15 @@ struct SessionFile: Equatable, Sendable {
     /// `ps -o lstart=` style string (observed in UTC, C locale), the pid-reuse guard.
     var procStart: String?
     var entrypoint: String?
+
+    /// A name a person gave the session (`nameSource` absent, `user` or `peer`), not the default.
+    var userGivenName: String? {
+        guard let name else { return nil }
+        switch nameSource {
+        case nil, "user", "peer": return name
+        default: return nil
+        }
+    }
 
     /// `procStart` of a file that does not parse as a session, when it has one.
     static func rawProcStart(_ data: Data) -> String? {
@@ -35,6 +47,7 @@ struct SessionFile: Equatable, Sendable {
             sessionID: sessionID,
             cwd: JSONValue.string(object["cwd"]) ?? "",
             name: JSONValue.string(object["name"]),
+            nameSource: JSONValue.string(object["nameSource"]),
             status: SessionStatus(parsing: JSONValue.string(object["status"])),
             waitingFor: JSONValue.string(object["waitingFor"]),
             statusUpdatedAt: JSONValue.epochMilliseconds(object["statusUpdatedAt"]),
@@ -102,16 +115,34 @@ struct JournalEvent: Equatable, Sendable {
 }
 
 enum TranscriptLine {
-    /// Cheap prefilter: an `ai-title` line is tiny, so anything longer is never parsed.
+    /// Cheap prefilters: title lines are tiny, so anything longer than the cap is never parsed.
     static let aiTitleNeedle = Array(#""ai-title""#.utf8)
+    static let customTitleNeedle = Array(#""custom-title""#.utf8)
     static let aiTitleMaxLineBytes = 16 * 1024
 
-    /// The `aiTitle` of an `{"type":"ai-title",...}` line, nil for every other line.
-    static func aiTitle(_ line: UnsafeRawBufferPointer) -> String? {
-        guard LineReader.contains(line, aiTitleNeedle), let object = JSONValue.object(line),
-              JSONValue.string(object["type"]) == "ai-title",
-              let title = JSONValue.string(object["aiTitle"])
-        else { return nil }
+    enum Title: Equatable {
+        /// `{"type":"ai-title","aiTitle":...}`, written by Claude Code several times a session.
+        case ai(String)
+        /// `{"type":"custom-title","customTitle":...}`, written when the user renames the session.
+        case custom(String)
+    }
+
+    /// The title an `ai-title` or `custom-title` line carries, whitespace collapsed; nil for every
+    /// other line and for an empty title.
+    static func title(_ line: UnsafeRawBufferPointer) -> Title? {
+        let isAI = LineReader.contains(line, aiTitleNeedle)
+        guard isAI || LineReader.contains(line, customTitleNeedle), let object = JSONValue.object(line) else {
+            return nil
+        }
+        switch JSONValue.string(object["type"]) {
+        case "ai-title": return cleaned(object["aiTitle"]).map(Title.ai)
+        case "custom-title": return cleaned(object["customTitle"]).map(Title.custom)
+        default: return nil
+        }
+    }
+
+    private static func cleaned(_ value: Any?) -> String? {
+        guard let title = JSONValue.string(value) else { return nil }
         let cleaned = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return cleaned.isEmpty ? nil : cleaned
     }

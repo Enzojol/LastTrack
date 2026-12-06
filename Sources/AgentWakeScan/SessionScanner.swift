@@ -12,9 +12,11 @@ import Synchronization
 ///   does not parse, from a pid that still passes `isClaude`, counts as unrecognized (it may be
 ///   working). A sessions folder that exists but cannot be read, or an empty process table while
 ///   a session is idle or unknown, marks the snapshot `scanFailed`.
-/// - Name: latest `ai-title` line of `projects/*/<sessionId>.jsonl`, else `name`, else the last
-///   path component of `cwd`. The transcript is read incrementally: only bytes appended since the
-///   previous scan are read, and only short `ai-title` lines are parsed.
+/// - Name, first found: the latest `custom-title` line of `projects/*/<sessionId>.jsonl` (a user
+///   rename); `name` when a person gave it (`nameSource` absent, `user` or `peer`); the latest
+///   `ai-title` line; `name` of any other source (the derived `<cwd>-<n>`); the last path
+///   component of `cwd`. The transcript is read incrementally: only bytes appended since the
+///   previous scan are read, and only short title lines are parsed. Titles never go into logs.
 /// - Agent-tool subagent (`<sessionId>/subagents/agent-<id>.meta.json`): running while its meta
 ///   has neither `finished: true` nor `stoppedByUser: true` (the latter is removed on resume).
 /// - Workflow agent (`subagents/workflows/wf_<run>/`): running while the run has no
@@ -102,7 +104,7 @@ public final class SessionScanner: Sendable {
         for (_, members) in groups.sorted(by: { $0.key < $1.key }) {
             let (file, fileStat) = Self.merge(members)
             let transcript = locateTranscript(file, state: &state)
-            let title = transcript.flatMap { latestTitle(path: $0, state: &state) }
+            let titles = transcript.flatMap { latestTitles(path: $0, state: &state) }
             let sessionDirectory = transcript.map { String($0.dropLast(".jsonl".count)) }
                 ?? Self.join(projectsPath, AgentWakePaths.projectFolderName(forCwd: file.cwd), file.sessionID)
 
@@ -127,7 +129,7 @@ public final class SessionScanner: Sendable {
             sessions.append(AgentSession(
                 id: file.sessionID,
                 pid: file.pid,
-                name: title ?? file.name ?? Self.fallbackName(cwd: file.cwd, sessionID: file.sessionID),
+                name: Self.displayName(file, titles: titles),
                 status: file.status,
                 since: since,
                 cwd: file.cwd,
@@ -255,31 +257,44 @@ public final class SessionScanner: Sendable {
         return found
     }
 
-    private func latestTitle(path: String, state: inout ScanState) -> String? {
+    /// The session's name, in the order given in the type's documentation.
+    static func displayName(_ file: SessionFile, titles: TitleCacheEntry?) -> String {
+        titles?.customTitle ?? file.userGivenName ?? titles?.title ?? file.name
+            ?? fallbackName(cwd: file.cwd, sessionID: file.sessionID)
+    }
+
+    /// The latest `ai-title` and `custom-title` of the transcript, read in one incremental pass.
+    private func latestTitles(path: String, state: inout ScanState) -> TitleCacheEntry? {
         guard let info = FileProbe.info(path), info.isRegularFile else { return nil }
         state.seen.insert(path)
-        var entry = state.titles[path] ?? TitleCacheEntry(inode: info.inode, consumed: 0, title: nil)
+        var entry = state.titles[path] ?? TitleCacheEntry(inode: info.inode, consumed: 0)
         if entry.inode != info.inode || info.size < entry.consumed {
-            entry = TitleCacheEntry(inode: info.inode, consumed: 0, title: nil)
+            entry = TitleCacheEntry(inode: info.inode, consumed: 0)
         }
         if info.size > entry.consumed {
             state.statistics.opened.insert(path)
-            var latest = entry.title
+            var latestAI = entry.title
+            var latestCustom = entry.customTitle
             let outcome = LineReader.read(
                 path: path, from: entry.consumed, to: info.size,
                 maxLineBytes: TranscriptLine.aiTitleMaxLineBytes
             ) { line in
-                if let title = TranscriptLine.aiTitle(line) { latest = title }
+                switch TranscriptLine.title(line) {
+                case .ai(let title): latestAI = title
+                case .custom(let title): latestCustom = title
+                case nil: break
+                }
                 return true
             }
             if let outcome {
                 entry.consumed = outcome.consumed
-                entry.title = latest
+                entry.title = latestAI
+                entry.customTitle = latestCustom
                 state.statistics.bytesRead += outcome.bytesRead
             }
         }
         state.titles[path] = entry
-        return entry.title
+        return entry
     }
 
     // MARK: Children
@@ -524,7 +539,10 @@ struct ScanStatistics: Equatable, Sendable {
 struct TitleCacheEntry: Equatable, Sendable {
     var inode: UInt64
     var consumed: Int64
+    /// Latest non-empty `aiTitle`.
     var title: String?
+    /// Latest non-empty `customTitle` (a user rename).
+    var customTitle: String?
 }
 
 struct MetaCacheEntry: Equatable, Sendable {

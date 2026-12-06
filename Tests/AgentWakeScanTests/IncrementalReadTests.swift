@@ -16,7 +16,7 @@ private func messageLine(_ index: Int) -> String {
 
 private func makeHome() throws -> FixtureHome {
     let home = try FixtureHome.empty()
-    try home.write("sessions/44.json", #"{"pid":44,"sessionId":"\#(sessionID)","cwd":"/w/t","name":"t-1","status":"busy"}"#)
+    try home.write("sessions/44.json", #"{"pid":44,"sessionId":"\#(sessionID)","cwd":"/w/t","name":"t-1","nameSource":"derived","status":"busy"}"#)
     return home
 }
 
@@ -178,4 +178,56 @@ private func scanner(_ home: FixtureHome) -> SessionScanner {
     }
 
     #expect(results.allSatisfy { $0 == expected })
+}
+
+private func customTitleLine(_ title: String) -> String {
+    #"{"type":"custom-title","customTitle":"\#(title)","sessionId":"\#(sessionID)"}"# + "\n"
+}
+
+private func sessionFile(name: String, nameSource: String?) -> String {
+    let source = nameSource.map { #","nameSource":"\#($0)""# } ?? ""
+    return #"{"pid":44,"sessionId":"\#(sessionID)","cwd":"/w/t","name":"\#(name)""# + source + #","status":"busy"}"#
+}
+
+@Test func aRenameBeatsTheAITitleAndALaterRenameWins() throws {
+    let home = try makeHome()
+    defer { home.remove() }
+    try home.write(transcript, titleLine("Titre IA") + customTitleLine("Mon   nom"))
+    let scanner = scanner(home)
+
+    #expect(try #require(scanner.scan().session(pid: 44)).name == "Mon nom")
+
+    // A later ai-title does not take over a rename; a later rename does.
+    try home.append(transcript, titleLine("Autre titre IA"))
+    #expect(try #require(scanner.scan().session(pid: 44)).name == "Mon nom")
+    try home.append(transcript, customTitleLine("Nouveau nom") + messageLine(1))
+    #expect(try #require(scanner.scan().session(pid: 44)).name == "Nouveau nom")
+}
+
+@Test func aRenameBeatsAUserGivenName() throws {
+    let home = try makeHome()
+    defer { home.remove() }
+    try home.write("sessions/44.json", sessionFile(name: "nom donné", nameSource: "user"))
+    try home.write(transcript, customTitleLine("Renommée"))
+
+    #expect(try #require(scanner(home).scan().session(pid: 44)).name == "Renommée")
+}
+
+@Test func aUserGivenNameBeatsTheAITitleAndADerivedOneLoses() throws {
+    for (source, expected) in [("user", "nom donné"), ("peer", "nom donné"), (nil, "nom donné"), ("derived", "Titre IA")] {
+        let home = try makeHome()
+        defer { home.remove() }
+        try home.write("sessions/44.json", sessionFile(name: "nom donné", nameSource: source))
+        try home.write(transcript, titleLine("Titre IA"))
+
+        #expect(try #require(scanner(home).scan().session(pid: 44)).name == expected, "nameSource \(source ?? "absent")")
+    }
+}
+
+@Test func anEmptyRenameIsIgnored() throws {
+    let home = try makeHome()
+    defer { home.remove() }
+    try home.write(transcript, customTitleLine("Gardé") + customTitleLine("  ") + titleLine("Titre IA"))
+
+    #expect(try #require(scanner(home).scan().session(pid: 44)).name == "Gardé")
 }

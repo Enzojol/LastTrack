@@ -50,7 +50,8 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
     /// `sessionId`.
     public var id: String
     public var pid: Int32
-    /// Latest transcript `aiTitle`, else `name`, else last path component of `cwd`.
+    /// First found: the latest transcript `customTitle` (a user rename), a user-given `name`, the
+    /// latest transcript `aiTitle`, a derived `name`, the last path component of `cwd`.
     public var name: String
     public var status: SessionStatus
     /// Start of the current stretch: `statusUpdatedAt` for busy/idle/waiting. When the session is
