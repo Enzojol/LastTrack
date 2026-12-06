@@ -156,16 +156,34 @@ private func actions(_ effects: [PolicyEffect]) -> [PolicyEffect] {
         let zero = endsAt.timeIntervalSince(t0)
         sim.run(until: zero - 2)
         #expect(sim.state.lidAwake == .holding && !sim.state.idleAssertionHeld, "the idle hold's tail ended at 60 s")
-        let fired = actions(sim.run(until: zero))
+        let fired = actions(sim.run(until: zero)).filter { if case .saveSettings = $0 { false } else { true } }
         #expect(fired == [.setSleepDisabled(false), .sleep])
+        // The sleep ends the scope always; the switch stays on for agents.
+        #expect(sim.settings.lidAwake && sim.settings.lidAwakeScope == .agents)
         // `pmset sleepnow` takes a moment: the next ticks must not set SleepDisabled again.
         let quiet = actions(sim.run(until: zero + 30))
         #expect(!quiet.contains(.setSleepDisabled(true)))
         #expect(sim.state.lidAwake == .ready)
-        // The Mac slept and woke: the switch, still on with scope always, holds again.
-        let woke = actions(sim.sleep(3600))
-        #expect(woke.contains(.setSleepDisabled(true)))
+        // The Mac slept and woke with the lid closed (a dark wake in a bag): nothing holds it awake.
+        sim.power = power(lidClosed: true)
+        let woke = actions(sim.sleep(1800))
+        #expect(!woke.contains(.setSleepDisabled(true)))
+        #expect(sim.state.lidAwake == .ready)
         #expect(sim.state.endActionSleepAt == nil)
+        // Work starting later holds again, under the agents scope.
+        sim.work = busy
+        sim.t += 2
+        #expect(actions(sim.step()).contains(.setSleepDisabled(true)))
+    }
+
+    @Test func aShutdownLeavesTheScopeAlwaysAlone() {
+        var sim = Sim(Settings(lidAwake: true, lidAwakeScope: .always, grace: 0))
+        sim.work = busy
+        sim.step([.armShutdown(grace: nil)])
+        sim.work = nobody
+        sim.run(until: 100)
+        #expect(sim.times(of: .shutdown).count == 1)
+        #expect(sim.settings.lidAwakeScope == .always)
     }
 
     @Test func aSleepThatDidNotHappenLetsTheHoldsBackAfterTheQuietPeriod() {
@@ -177,10 +195,12 @@ private func actions(_ effects: [PolicyEffect]) -> [PolicyEffect] {
         let fired = sim.times(of: .sleep)
         #expect(fired.count == 1)
         guard let zero = fired.first else { return }
+        // Work comes back while the Mac is still up: nothing is held during the quiet period.
+        sim.work = busy
         sim.run(until: zero + Policy.sleepQuietPeriod - 2)
         #expect(sim.state.lidAwake == .ready)
         sim.run(until: zero + Policy.sleepQuietPeriod)
-        #expect(sim.state.lidAwake == .holding, "the Mac did not sleep; the switch holds again")
+        #expect(sim.state.lidAwake == .holding, "the Mac did not sleep; the switch holds again for the work")
     }
 
     @Test func aCommandEndsTheQuietPeriod() {

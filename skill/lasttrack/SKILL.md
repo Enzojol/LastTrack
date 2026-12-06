@@ -24,7 +24,7 @@ Separately from the lid switch, the app keeps the Mac from going to idle sleep w
 |---|---|---|
 | `lasttrack status [--json]` | App state, both switches, power readings, working agents | no (scans by itself, says `app: notRunning`) |
 | `lasttrack agents [--json]` | Working agents and waiting sessions only | no |
-| `lasttrack awake on [--always]` | Keep the Mac awake lid closed. Default scope: only while agents work (plus 60 s). `--always`: whenever the switch is on, until the next `off` | yes |
+| `lasttrack awake on [--always]` | Keep the Mac awake lid closed. Default scope: only while agents work (plus 60 s). `--always`: whenever the switch is on, until the next `off` or until the end action sleep fires | yes |
 | `lasttrack awake off` | Release it. The scope goes back to "while agents work", so a later plain `awake on` never holds for ever | yes |
 | `lasttrack awake idle on\|off` | Idle-sleep prevention while agents work (on by default, no permission needed). Independent of the lid switch | yes |
 | `lasttrack shutdown arm [--grace <s>] [--action shutdown\|sleep]` | Arm the end action. After the last agent has been idle for the grace period (default 120 s, 0 to 3600) a 60 s countdown starts, then the Mac shuts down (or sleeps with `--action sleep`). One-shot: it is disarmed once it has fired. Arming with no agent working waits for work to start first. `--action` also becomes the saved setting; it is refused (exit 3) while a countdown runs | yes |

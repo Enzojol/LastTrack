@@ -54,7 +54,9 @@ import Foundation
 ///   `settings.endAction == .sleep`, `.sleep`; state `.disarmed` (one-shot). No `.countdownStopped`
 ///   is emitted at zero: the panel stays up until the Mac goes down. After `.sleep`,
 ///   `endActionSleepAt` keeps every hold released until the Mac is seen asleep, a command arrives,
-///   or `sleepQuietPeriod` passes, so a hold taken on the next tick cannot stop the sleep.
+///   or `sleepQuietPeriod` passes, so a hold taken on the next tick cannot stop the sleep. The
+///   sleep also ends a lid scope of `always` (back to `agents`, saved), so a later wake with the lid
+///   closed does not hold the Mac awake again.
 /// - Blocked = `WorkRule.blocksShutdown` (work, or an uncertain session, or a blind scan) or the
 ///   manual hold. While armed with work seen, blocked holds the grace period off (`idleSince = nil`)
 ///   and cancels a countdown back to armed. Uncertainty never sets `workSeen` and never holds
@@ -136,6 +138,13 @@ public enum Policy {
             if settings.endAction == .sleep {
                 endAction.effects = [.sleep, .log("end action: countdown elapsed, going to sleep")]
                 state.endActionSleepAt = now
+                // The owner asked for the Mac to sleep: a lid hold of scope `always` ends here, or
+                // the first wake with the lid closed (a dark wake in a bag) would hold it awake again.
+                if settings.lidAwake, settings.lidAwakeScope == .always {
+                    settings.lidAwakeScope = .agents
+                    effects.append(.saveSettings(settings))
+                    effects.append(.log("lid-awake: scope always ended by the end action sleep"))
+                }
             } else {
                 endAction.effects = [.shutdown, .log("shutdown: countdown elapsed, shutting down")]
             }

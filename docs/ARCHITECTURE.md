@@ -70,7 +70,7 @@ The owner-application lookup for a click on a row walks up the parent processes 
 
 `Policy.step` runs its stages in a fixed order: commands, work, lid-awake, idle-awake, display, lock on lid close, end action, notifications. The same input always gives the same output.
 
-- **Commands** update a copy of the settings (and emit `saveSettings`), arm or disarm the shutdown, or cancel a countdown. Turning the lid switch off resets its scope to "while agents work", so "always" never outlives the request that asked for it.
+- **Commands** update a copy of the settings (and emit `saveSettings`), arm or disarm the shutdown, or cancel a countdown. Turning the lid switch off resets its scope to "while agents work", so "always" never outlives the request that asked for it; the end action sleep resets it the same way when it fires, so a wake with the lid closed does not hold the Mac awake again.
 - **Lid-awake** (controls `SleepDisabled` only): off, needs permission (switch on, no rule), ready, holding, released by the battery guard, released by the thermal guard. It holds when the scope is "always", or hold-work is present, or hold-work ended less than 60 seconds ago.
 - **Idle-awake** (the `PreventUserIdleSystemSleep` assertion, no privilege needed, independent of the lid switch): off, ready, holding, released by a guard. It follows hold-work plus the same 60 second tail.
 - **Guards**, shared by both holds: on battery under the floor (15 % by default), a battery that exists but cannot be read for three ticks in a row, a serious or critical thermal state. A released hold is taken again only when the guard clears with hysteresis (battery 5 points above the floor or on AC; thermal back to nominal or fair).
