@@ -45,7 +45,7 @@ The scanner produces a `Snapshot`: sessions (id, pid, name, status, since, worki
 - **Hold-work**: the narrower part that may keep the Mac awake. Suspended sessions and idle background commands (almost no CPU for 30 minutes under a session that is not busy) do not count.
 - **Blocks the shutdown**: work present, or a session whose state cannot be told (unknown status, unrecognized file from a live Claude Code process, a busy session caught by the busy backstop), or a scan that could not read the sessions. These hold the shutdown off without ever counting as work or keeping anything awake.
 
-The busy backstop: a session whose file says busy while its process tree has not been active (by the background commands' CPU rule) and its transcript has not changed size for 30 minutes (`Tunables.busyBackstopAge`) is marked `stalled` by the scanner, which makes it uncertain. It is the same uncertain state, not a second mechanism.
+The busy backstop: a session whose file says busy while the processes below its own (shells, tools, helpers) have not been active (by the background commands' CPU rule; the session process itself is left out, since its terminal redraws alone pass that rule) and its transcript has not changed size for 30 minutes (`Tunables.busyBackstopAge`) is marked `stalled` by the scanner, which makes it uncertain. It is the same uncertain state, not a second mechanism.
 
 ### Other agents
 

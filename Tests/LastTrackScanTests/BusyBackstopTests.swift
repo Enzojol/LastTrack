@@ -68,8 +68,34 @@ import Testing
         #expect(try !session(scanner.scan()).stalled, "30 min not yet reached since the CPU moved")
         clock.advance(by: 11 * 60)
         #expect(try session(scanner.scan()).stalled)
-        setCPU([60: 104, 61: 8])
+        setCPU([60: 104, 61: 12])
         #expect(try !session(scanner.scan()).stalled, "work again: busy again at once")
+    }
+
+    @Test func theSessionProcessRedrawingItsTerminalDoesNotKeepItBusy() throws {
+        defer { home.remove() }
+        let scanner = scanner()
+        _ = scanner.scan()
+        // A hung request: the claude process animates its spinner (about 2 s a minute, measured
+        // on a real busy session), nothing below it moves and the transcript does not grow.
+        var cpu: TimeInterval = 100
+        for _ in 0..<31 {
+            clock.advance(by: 60)
+            cpu += 2
+            setCPU([60: cpu, 61: 5])
+            _ = scanner.scan()
+        }
+        #expect(try session(scanner.scan()).stalled)
+    }
+
+    @Test func aSessionWithoutChildProcessesCanStall() throws {
+        defer { home.remove() }
+        let alone = [ProcessEntry(pid: 60, parentPID: 1, commandLine: "claude")]
+        processes.set(FakeProcessInspector(alive: [60], processes: alone, cpu: [60: 100]))
+        let scanner = scanner()
+        _ = scanner.scan()
+        clock.advance(by: 31 * 60)
+        #expect(try session(scanner.scan()).stalled)
     }
 
     @Test func aGrowingTranscriptKeepsItBusy() throws {

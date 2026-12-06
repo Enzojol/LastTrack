@@ -37,11 +37,13 @@ import Foundation
 ///   by more than `Tunables.shellActivityCPU` within `Tunables.shellActivityWindow` for `staleAfter`,
 ///   while the session is not busy. Idle shells keep the session listed and hold off the shutdown,
 ///   but do not keep the Mac awake (an idle `npm run dev` would otherwise hold it for ever).
-/// - `stalled` (busy backstop): the session says busy, but for `busyBackstopAfter` its process
-///   tree (the session process, its shells and helpers, by the same CPU rule as the shells) has
-///   not been active and its transcript has not changed size. Counted from when this scanner first
-///   saw the busy stretch, so a fresh launch never calls an old session stalled at once. A CPU that
-///   cannot be read never makes a session stalled. A stalled session is uncertain: it keeps nothing
+/// - `stalled` (busy backstop): the session says busy, but for `busyBackstopAfter` the processes
+///   below the session process (its shells, tools and helpers, by the same CPU rule as the shells)
+///   have not been active and its transcript has not changed size. The session process's own CPU
+///   is left out: an interactive session redraws its terminal while it waits on a hung request,
+///   which alone passes the rule. Counted from when this scanner first saw the busy stretch, so a
+///   fresh launch never calls an old session stalled at once. A session process whose CPU cannot
+///   be read never makes a session stalled. A stalled session is uncertain: it keeps nothing
 ///   awake and holds the end action off (`AgentSession.isUncertain`).
 /// - `profile`: the scanned folder's last path component (".claude"); `Snapshot.claudeRoots`
 ///   names the folder.
@@ -268,10 +270,14 @@ public final class SessionScanner: Sendable {
         now: Date, state: inout ScanState
     ) -> Bool {
         let key = "busy:\(sessionID)"
-        let readings = pids.compactMap { ShellCounter.subtreeCPU(of: $0, children: children, cpu: processes.cpuTime(pid:)) }
-        guard !readings.isEmpty else { return false }
+        // Only the descendants count; the session process must still be readable (alive, ours).
+        let readable = pids.filter { processes.cpuTime(pid: $0) != nil }
+        guard !readable.isEmpty else { return false }
         state.seen.insert(key)
-        let cpu = readings.reduce(0, +)
+        let cpu = readable
+            .flatMap { children[$0] ?? [] }
+            .compactMap { ShellCounter.subtreeCPU(of: $0, children: children, cpu: processes.cpuTime(pid:)) }
+            .reduce(0, +)
         var record: BusyWatch
         if let previous = state.busyWatch[key], previous.pids == pids, previous.statusSince == statusSince {
             record = previous

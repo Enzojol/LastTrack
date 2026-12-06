@@ -125,7 +125,7 @@ In short: the supported route exists and is `claude agents --json`; the files La
 The app is built to fail toward doing less damage, in a visible way:
 
 - A file that no longer parses is skipped. A `<pid>.json` that does not parse but belongs to a live Claude Code process is counted as an unrecognized session.
-- A Claude Code session that has said `busy` for 30 minutes while its process tree used no CPU and its transcript did not grow is "uncertain" too, so a session stuck on busy cannot keep the Mac awake forever.
+- A Claude Code session that has said `busy` for 30 minutes while the processes under it (shells, tools, helpers) used no CPU and its transcript did not grow (the session process's own CPU is not counted: it redraws its terminal even while stuck) is "uncertain" too, so a session stuck on busy cannot keep the Mac awake forever.
 - A session whose `status` is a value the app does not know is "uncertain". So is an unrecognized file. An uncertain session is never counted as an agent, never keeps the Mac awake, **and holds the shutdown off**: the grace period does not run and a running countdown is cancelled. `lasttrack status` and `doctor` say how many there are (`uncertainCount`).
 - A sessions folder that exists but cannot be read, or an empty process table while a session claims to be idle or unknown, marks the scan as failed (`scanFailed`). That also holds the shutdown off.
 - Renamed or moved subagent and workflow files make those children disappear from the list. The parent session still shows, and while it is busy it still counts as work. A parent that is idle and only waits on its children would look finished; see the remaining risk below.
