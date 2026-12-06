@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer run on the same branch or pull request replaces the older one.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    # The package targets macOS 26 (platforms: [.macOS("26.0")], Swift tools 6.0, Swift 6 language
+    # mode), so it needs the macOS 26 SDK, which comes with Xcode 26. The hosted image `macos-26`
+    # (arm64, macOS 26) has Xcode 26.6 as its default, with Swift 6.3, so no xcode-select step is
+    # needed. If this ever fails with "the package requires macOS 26", the runner image dropped
+    # that Xcode: pick one that is still installed with
+    #   sudo xcode-select -s /Applications/Xcode_<version>.app
+    # `macos-latest` is not used because it can move to a newer major version without notice.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Build the app bundle and check the version
+        run: |
+          make app
+          make check-version
