@@ -88,18 +88,24 @@ struct Legend: View {
     /// 0 unlit, 1 lit; values between come from the warm-up flicker.
     let light: Double
     var tube: Tube = .green
+    /// Printed after the word as it is, not upper-cased ("1 h 59" for the manual hold).
+    var detail: String? = nil
 
     @Environment(\.colorSchemeContrast) private var contrast
+
+    private var printed: String {
+        detail.map { "\(text.uppercased())  \($0)" } ?? text.uppercased()
+    }
 
     var body: some View {
         let increased = contrast == .increased
         let shape = RoundedRectangle(cornerRadius: 2)
-        Text(text.uppercased())
+        Text(printed)
             .font(Typeface.label.font(size: 10.5, weight: 600))
             .tracking(0.95)
             .foregroundStyle(tube.base.opacity(increased ? 0.45 : 0.3))
             .overlay {
-                Text(text.uppercased())
+                Text(printed)
                     .font(Typeface.label.font(size: 10.5, weight: 600))
                     .tracking(0.95)
                     .foregroundStyle(tube.hot)

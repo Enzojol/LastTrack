@@ -17,7 +17,9 @@ struct SwitchesSection: View {
                 onChange: { actions.setShutdownArmed($0) },
                 onRequestPermission: {},
                 onResetSleep: {},
-                onCancelPending: { actions.cancelCountdown() })
+                onCancelPending: { actions.cancelCountdown() },
+                selector: model.selector,
+                onSelect: { actions.setEndAction($0) })
             if let line = model.consentLine {
                 StripNote(text: line)
                     .padding(.bottom, 10)
@@ -88,6 +90,9 @@ private struct SwitchRow: View {
     let onRequestPermission: @MainActor () -> Void
     let onResetSleep: @MainActor () -> Void
     let onCancelPending: @MainActor () -> Void
+    /// The end-action switch only: its selector, under the line.
+    var selector: PanelModel.Selector? = nil
+    var onSelect: @MainActor (EndAction) -> Void = { _ in }
 
     var body: some View {
         HStack(alignment: .center, spacing: 11) {
@@ -100,6 +105,10 @@ private struct SwitchRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
                 detailLine
+                if let selector {
+                    EndActionSelector(action: selector.action, locked: selector.locked, onChange: onSelect)
+                        .padding(.top, 5)
+                }
             }
             // No Spacer: it would add a third 11 pt gap and push the board's one-line titles to two.
             .frame(maxWidth: .infinity, alignment: .leading)

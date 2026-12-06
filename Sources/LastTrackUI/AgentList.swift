@@ -8,6 +8,7 @@ import SwiftUI
 struct AgentList: View {
     let state: PopoverState
     let now: Date
+    var onShowApp: @MainActor @Sendable (Int32) -> Void = { _ in }
     static let maxHeight: CGFloat = 360
 
     @Environment(\.staticRender) private var staticRender
@@ -63,14 +64,18 @@ struct AgentList: View {
             }
             ForEach(Array(state.sessions.enumerated()), id: \.element.id) { index, session in
                 TrackSeparator(first: index == 0)
-                SessionTrack(row: session, now: now, light: arrival, reduceMotion: reduceMotion)
+                SessionTrack(
+                    row: session, now: now, light: arrival, reduceMotion: reduceMotion,
+                    marks: RowMarks(session: session, in: state), onShowApp: onShowApp)
             }
             if !state.waiting.isEmpty {
                 AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.waitingSection, dryRun: false))
             }
             ForEach(Array(state.waiting.enumerated()), id: \.element.id) { index, row in
                 TrackSeparator(first: index == 0 && state.sessions.isEmpty)
-                WaitingTrack(row: row, now: now, reduceMotion: reduceMotion)
+                WaitingTrack(
+                    row: row, now: now, reduceMotion: reduceMotion, marks: RowMarks(waiting: row, in: state),
+                    onShowApp: onShowApp)
                     .opacity(arrival(row.id))
             }
         }
@@ -153,11 +158,13 @@ private struct SessionTrack: View {
     let now: Date
     let light: (String) -> Double
     let reduceMotion: Bool
+    let marks: RowMarks
+    let onShowApp: @MainActor @Sendable (Int32) -> Void
 
-    /// The same parts as `SessionRow.note`, in the same order.
+    /// The profile and the process-only note first, then the parts of `SessionRow.note`, in its order.
     private var noteParts: [String] {
         typealias Row = PopoverState.SessionRow
-        return [
+        return marks.noteLines + [
             row.suspended ? Row.suspendedLabel : nil, Row.backgroundShellsLabel(row.activeShellCount),
             Row.idleShellsLabel(row.idleShellCount),
         ].compactMap { $0 }
@@ -168,15 +175,19 @@ private struct SessionTrack: View {
             TrackRow {
                 PlayGlyph()
             } name: {
-                DisplayText(text: row.name, size: 14, weight: 700)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(row.name)
+                HStack(spacing: 6) {
+                    DisplayText(text: row.name, size: 14, weight: 700)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
+                    marks.view
+                }
             } time: {
                 ElapsedSegments(since: row.since, now: now, height: 17, unitSize: 11.5, reduceMotion: reduceMotion)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(row.accessibilityLabel(now: now))
+            .accessibilityLabel(marks.spoken(row.accessibilityLabel(now: now)))
+            .ownerAppAction(pid: row.pid, onShowApp: onShowApp)
             .opacity(light(row.id))
 
             // The note's parts (suspended, background commands, idle commands) as dim tracks of
@@ -226,6 +237,7 @@ private struct SessionTrack: View {
                 .accessibilityLabel(L10n.current.moreChildrenAccessibility(row.hiddenChildCount))
             }
         }
+        .ownerAppClick(pid: row.pid, tooltip: RowMarks.tooltip(name: row.name, cwd: row.cwd), onShowApp: onShowApp)
     }
 }
 
@@ -233,12 +245,17 @@ private struct WaitingTrack: View {
     let row: PopoverState.WaitingRow
     let now: Date
     let reduceMotion: Bool
+    let marks: RowMarks
+    let onShowApp: @MainActor @Sendable (Int32) -> Void
 
     private var name: some View {
-        DisplayText(text: row.name, size: 14, weight: 700)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .help(row.name)
+        HStack(spacing: 6) {
+            DisplayText(text: row.name, size: 14, weight: 700)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            marks.view
+        }
     }
 
     private var tag: some View {
@@ -252,23 +269,148 @@ private struct WaitingTrack: View {
         TrackRow(topAligned: true) {
             PauseGlyph(opacity: reduceMotion ? 1 : Motion.breathe(now: now))
         } name: {
-            // The board sets the words after the name; when both do not fit, they go under it.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    name.fixedSize()
-                    tag
+            VStack(alignment: .leading, spacing: 3) {
+                // The board sets the words after the name; when both do not fit, they go under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        name.fixedSize()
+                        tag
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        name
+                        tag
+                    }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    name
-                    tag
+                if !marks.noteLines.isEmpty {
+                    DisplayText(text: marks.noteLines.joined(separator: " · "), size: 12.5, weight: 600, color: Palette.vfdDim, blur: 4)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
         } time: {
             ElapsedSegments(since: row.since, now: now, height: 17, unitSize: 11.5, reduceMotion: reduceMotion)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.current.waitingAccessibility(
-            name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now)))
+        .accessibilityLabel(marks.spoken(L10n.current.waitingAccessibility(
+            name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now))))
+        .ownerAppAction(pid: row.pid, onShowApp: onShowApp)
+        .ownerAppClick(pid: row.pid, tooltip: RowMarks.tooltip(name: row.name, cwd: row.cwd), onShowApp: onShowApp)
+    }
+}
+
+/// What a row carries besides its name and time: its tool when several are present, its Claude
+/// Code folder when several are, and whether it is watched by its process only. Decided here so the
+/// tests can check it without drawing.
+struct RowMarks: Equatable {
+    /// "CODEX", in the display's manner; nil unless `PopoverState.showsToolBadges`.
+    var badge: String?
+    /// The tool, spoken: "Codex"; nil without a badge.
+    var toolName: String?
+    /// ".claude-work"; nil unless `PopoverState.showsProfiles`.
+    var profile: String?
+    var processOnly: Bool
+
+    init(kind: AgentKind, source: SessionSource, profile: String?, in state: PopoverState) {
+        let strings = L10n.current
+        badge = state.showsToolBadges ? strings.agentKindBadge(kind) : nil
+        toolName = state.showsToolBadges ? strings.agentKindName(kind) : nil
+        self.profile = state.showsProfiles ? profile : nil
+        processOnly = source == .process
+    }
+
+    init(session: PopoverState.SessionRow, in state: PopoverState) {
+        self.init(kind: session.kind, source: session.source, profile: session.profile, in: state)
+    }
+
+    init(waiting: PopoverState.WaitingRow, in state: PopoverState) {
+        // A waiting row is never process-only: a process gives no "waiting" signal.
+        self.init(kind: waiting.kind, source: .sessionFile, profile: waiting.profile, in: state)
+    }
+
+    /// The dim line under the name: "watched by its process".
+    var noteLines: [String] {
+        processOnly ? [L10n.current.processOnlyNote] : []
+    }
+
+    /// The marks after the name: the tool, then the profile.
+    @ViewBuilder var view: some View {
+        if let badge { ToolMark(text: badge) }
+        if let profile { ToolMark(text: profile) }
+    }
+
+    /// The row's VoiceOver label with the tool, the profile and the process-only note added.
+    func spoken(_ label: String) -> String {
+        let profileText = profile.map { L10n.current.profileAccessibility($0) }
+        return ([label, toolName, profileText, processOnly ? L10n.current.processOnlyNote : nil] as [String?])
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The row's tooltip: the name, and the project folder under it (home shortened to ~).
+    static func tooltip(name: String, cwd: String) -> String {
+        guard !cwd.isEmpty else { return name }
+        return "\(name)\n\((cwd as NSString).abbreviatingWithTildeInPath)"
+    }
+}
+
+/// A row's tool, framed like a legend but never lit: it names, it does not signal.
+struct ToolMark: View {
+    let text: String
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Text(text)
+            .font(Typeface.label.font(size: 10, weight: 600))
+            .tracking(0.8)
+            .foregroundStyle(Palette.vfdDim)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.top, 2)
+            .padding(.bottom, 1)
+            .padding(.horizontal, 4)
+            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Tube.green.ghost(contrast).opacity(2.4), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
+private extension View {
+    /// VoiceOver: the row's default action and a named one bring the session's app to the front.
+    @ViewBuilder func ownerAppAction(pid: Int32, onShowApp: @escaping @MainActor @Sendable (Int32) -> Void) -> some View {
+        if pid > 0 {
+            accessibilityAddTraits(.isButton)
+                .accessibilityHint(L10n.current.showOwnerAppHint)
+                .accessibilityAction { onShowApp(pid) }
+                .accessibilityAction(named: Text(L10n.current.showOwnerAppAction)) { onShowApp(pid) }
+        } else {
+            self
+        }
+    }
+
+    func ownerAppClick(pid: Int32, tooltip: String, onShowApp: @escaping @MainActor @Sendable (Int32) -> Void) -> some View {
+        modifier(OwnerAppClick(pid: pid, tooltip: tooltip, onShowApp: onShowApp))
+    }
+}
+
+/// A click anywhere on a session's track brings its application to the front; the track lights
+/// faintly under the pointer, and its tooltip names the project folder.
+private struct OwnerAppClick: ViewModifier {
+    let pid: Int32
+    let tooltip: String
+    let onShowApp: @MainActor @Sendable (Int32) -> Void
+
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Palette.vfd.opacity(hovering ? 0.07 : 0))
+                    .padding(.horizontal, -4)
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 && pid > 0 }
+            .onTapGesture { if pid > 0 { onShowApp(pid) } }
+            .help(tooltip)
     }
 }
 

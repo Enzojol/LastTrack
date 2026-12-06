@@ -415,6 +415,8 @@ public protocol Localization: Sendable {
     var clockMinuteAccessibility: String { get }
     /// Placeholder of the field that adds an entry to a list setting: "command name", "folder path".
     func configEntryPlaceholder(_ key: ConfigKey) -> String
+    /// In the footer while a manual hold, not an agent, prevents idle sleep.
+    var manualHoldPreventsSleepLine: String { get }
     /// VoiceOver hint of a session row: "Brings the app that runs this session to the front"
     var showOwnerAppHint: String { get }
 }

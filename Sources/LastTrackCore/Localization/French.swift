@@ -778,5 +778,6 @@ public struct French: Localization {
         key == .extraClaudeRoots ? "chemin du dossier" : "nom de commande"
     }
 
+    public let manualHoldPreventsSleepLine = fr("veille automatique empêchée : maintien éveillé manuel")
     public let showOwnerAppHint = "Met au premier plan l’app qui fait tourner cette session"
 }

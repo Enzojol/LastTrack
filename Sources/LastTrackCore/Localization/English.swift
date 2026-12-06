@@ -748,5 +748,6 @@ public struct English: Localization {
         key == .extraClaudeRoots ? "folder path" : "command name"
     }
 
+    public let manualHoldPreventsSleepLine = "automatic sleep prevented: kept awake by hand"
     public let showOwnerAppHint = "Brings the app that runs this session to the front"
 }

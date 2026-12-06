@@ -5,8 +5,9 @@ import Foundation
 // Flags handled before SwiftUI starts:
 //   --render-preview <png path>   draw the popover from sample data off screen, then exit
 //   --render-review <folder>      draw the review set (every state, both languages, both
-//                                 appearances, the countdown panel, a motion strip, the menu-bar
-//                                 glyphs) off screen into that folder, then exit
+//                                 appearances, the countdown panels, a motion strip, the menu-bar
+//                                 glyphs, the Settings window, the clock-time chooser) off screen
+//                                 into that folder, then exit
 //   --uninstall-cleanup [--keep-privilege]   used by scripts/uninstall.sh, see UninstallCleanup
 //   --dry-run (or LASTTRACK_DRY_RUN=1)   every system action logs instead of acting
 // The language is settled first, so the preview and the cleanup speak it too (see `Language`).
@@ -20,7 +21,8 @@ if let index = arguments.firstIndex(of: "--render-review") {
         exit(CLIExitCode.usage.rawValue)
     }
     do {
-        let files = try PreviewRenderer.renderReviewSet(to: URL(filePath: arguments[index + 1], directoryHint: .isDirectory))
+        let folder = URL(filePath: arguments[index + 1], directoryHint: .isDirectory)
+        let files = try PreviewRenderer.renderReviewSet(to: folder) + PreviewRenderer.renderWindowsSet(to: folder)
         print("wrote \(files.count) images to \(arguments[index + 1])")
         exit(CLIExitCode.ok.rawValue)
     } catch {

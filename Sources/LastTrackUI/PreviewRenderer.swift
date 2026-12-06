@@ -35,6 +35,26 @@ public enum PreviewRenderer {
         try write(CountdownPanelView(secondsLeft: secondsLeft, simulation: simulation, pending: pending, onCancel: {}), to: url)
     }
 
+    /// The countdown panel of a given kind (the end action `sleep` among them).
+    @MainActor
+    public static func renderCountdownPNG(secondsLeft: Int, kind: CountdownKind, simulation: Bool = false, to url: URL) throws {
+        try write(CountdownPanelView(secondsLeft: secondsLeft, simulation: simulation, kind: kind, onCancel: {}), to: url)
+    }
+
+    /// The Settings window's content.
+    @MainActor
+    public static func renderSettingsPNG(_ state: SettingsState, to url: URL, colorScheme: ColorScheme = .dark) throws {
+        try write(SettingsView(state: state, actions: .noop).environment(\.colorScheme, colorScheme), to: url)
+    }
+
+    /// The clock-time chooser of the manual hold, set from `initial`.
+    @MainActor
+    public static func renderClockChooserPNG(initial: Date, to url: URL, colorScheme: ColorScheme = .dark) throws {
+        try write(
+            ClockChooserView(initial: initial, onStart: { _ in }, onCancel: {}).environment(\.colorScheme, colorScheme),
+            to: url)
+    }
+
     // MARK: Review set
 
     /// The states the review set draws: each in English and French, light and dark.
@@ -48,10 +68,26 @@ public enum PreviewRenderer {
         case stuck
         case countdown
         case countdownBlocked = "countdown-blocked"
+        case sleepSelected = "sleep-selected"
+        case sleepCountdown = "sleep-countdown"
+        case manualHold = "manual-hold"
+        case mixedTools = "mixed-tools"
+        case profiles
+        case capReleased = "cap-released"
+        case uncertain
+        case notificationHint = "notification-hint"
     }
 
     /// The popover state of a review case, relative to `now`.
     public static func state(for reviewCase: ReviewCase, now: Date) -> PopoverState {
+        var state = reviewState(for: reviewCase, now: now)
+        // The notification offer shows on a fresh install; only its own case draws it, so the other
+        // cases keep the look they had.
+        state.showsNotificationHint = reviewCase == .notificationHint
+        return state
+    }
+
+    private static func reviewState(for reviewCase: ReviewCase, now: Date) -> PopoverState {
         var state = PopoverState.sampleBusyNight(now: now)
         switch reviewCase {
         case .busy:
@@ -103,8 +139,109 @@ public enum PreviewRenderer {
         case .countdownBlocked:
             state = .sampleEmpty(now: now)
             state.pendingSleepSecondsLeft = 74
+        case .sleepSelected:
+            state.endAction = .sleep
+            state.waiting = []
+        case .sleepCountdown:
+            state = .sampleEmpty(now: now)
+            state.endAction = .sleep
+            state.shutdown = .countdown(secondsLeft: 43)
+            state.endActionLocked = true
+            state.bar = BarItemState(symbol: .shutdownArmed, count: nil)
+        case .manualHold:
+            // Nobody at work, kept awake by hand for two hours, 1 h 59 left; the idle hold follows it.
+            state = .sampleEmpty(now: now)
+            state.manualHold = ManualHoldDisplay(endsAt: now + 7140, secondsLeft: 7140)
+            state.idleSleepPrevented = true
+        case .mixedTools:
+            state.sessions = [
+                .init(
+                    id: "c1", name: "Menu-bar app for the Mac", since: now - (64 * 60 + 12),
+                    children: [
+                        .init(id: "a1", name: "build:scan", kind: .workflow, since: now - 61 * 60),
+                        .init(id: "a2", name: "verify:policy", kind: .workflow, since: now - 9 * 60),
+                    ],
+                    pid: 11773, cwd: "/Users/me/Code/menubar-app"),
+                .init(
+                    id: "codex-0193", name: "billing-service", since: now - 18 * 60, pid: 5120,
+                    cwd: "/Users/me/Code/billing-service", kind: .codex, source: .rollout),
+                .init(
+                    id: ProcessOnlyAgents.sessionID(pid: 7731), name: "gemini", since: now - 7 * 60, pid: 7731,
+                    cwd: "/Users/me/Code/docs-site", kind: .other, source: .process),
+            ]
+            state.waiting = [.init(id: "w-codex", name: "api-client", since: now - 95, pid: 5188, kind: .codex)]
+            state.agentCount = 5
+            state.showsToolBadges = true
+            state.lidAwake = .ready
+        case .profiles:
+            state.sessions = [
+                .init(id: "p1", name: "Portfolio redesign", since: now - 12 * 60, backgroundShellCount: 1, pid: 3220, profile: ".claude"),
+                .init(
+                    id: "p2", name: "Client audit", since: now - 41 * 60,
+                    children: [.init(id: "p2a", name: "link audit", kind: .agent, since: now - 4 * 60)], pid: 6120,
+                    profile: ".claude-work"),
+            ]
+            state.waiting = [.init(id: "pw", name: "Release notes", since: now - 3 * 60, pid: 6400, profile: ".claude-work")]
+            state.agentCount = 3
+            state.showsProfiles = true
+        case .capReleased:
+            // The lid-closed hold ran for its 12 hours: released, the switch still on.
+            state.sessions = Array(state.sessions.prefix(1))
+            state.sessions[0].children = Array(state.sessions[0].children.prefix(2))
+            state.sessions[0].hiddenChildCount = 0
+            state.agentCount = 3
+            state.waiting = []
+            state.lidAwake = .releasedTimeLimit
+            state.power = PowerReadings(onBattery: false, batteryPercent: 100, thermal: .nominal, lidClosed: true, sleepDisabled: false)
+            state.bar = BarItemState(symbol: .shutdownArmed, count: 3)
+        case .uncertain:
+            // A session stuck on "busy" with no sign of life: it keeps nothing awake and holds the
+            // end action off.
+            state.sessions = Array(state.sessions.suffix(1))
+            state.agentCount = 2
+            state.waiting = []
+            state.uncertainCount = 1
+        case .notificationHint:
+            state = .sampleEmpty(now: now)
+            state.displayHeld = false
         }
         return state
+    }
+
+    /// The new windows for the same review: the Settings window (defaults, and a filled-in one with
+    /// notifications refused by macOS), the clock-time chooser and the countdown panel of the end
+    /// action `sleep`, in both languages and both appearances (the panel is always graphite).
+    @MainActor
+    @discardableResult
+    public static func renderWindowsSet(to folder: URL, now: Date = Date()) throws -> [URL] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var written: [URL] = []
+        var filled = Settings(
+            endAction: .sleep, lidHoldCapHours: 0, keepDisplayOn: true, notificationsEnabled: true, notifyWaiting: false,
+            notificationsHideNames: true, customAgentNames: ["crush", "my-agent"], extraClaudeRoots: ["~/.claude-work"])
+        filled.grace = 300
+        let states: [(String, SettingsState)] = [
+            ("settings", SettingsState(settings: .defaults, notificationAuthorization: .notDetermined)),
+            ("settings-filled", SettingsState(settings: filled, notificationAuthorization: .denied, endActionLocked: true)),
+        ]
+        for language in Language.allCases {
+            try Language.withLanguage(language) {
+                for (scheme, name) in [(ColorScheme.light, "light"), (.dark, "dark")] {
+                    for (stem, state) in states {
+                        let url = folder.appending(path: "\(stem)-\(language.rawValue)-\(name).png")
+                        try renderSettingsPNG(state, to: url, colorScheme: scheme)
+                        written.append(url)
+                    }
+                    let clock = folder.appending(path: "clock-chooser-\(language.rawValue)-\(name).png")
+                    try renderClockChooserPNG(initial: now, to: clock, colorScheme: scheme)
+                    written.append(clock)
+                }
+                let panel = folder.appending(path: "sleep-countdown-panel-\(language.rawValue).png")
+                try renderCountdownPNG(secondsLeft: 43, kind: .endAction(.sleep), to: panel)
+                written.append(panel)
+            }
+        }
+        return written
     }
 
     /// Writes the review set to `folder`: every case in both languages and both appearances, the
