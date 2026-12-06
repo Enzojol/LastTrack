@@ -19,7 +19,8 @@ func liveScanOfThisMac() {
     var warm: [Duration] = []
     for _ in 0..<20 { warm.append(clock.measure { snapshot = scanner.scan() }) }
     let warmBytes = scanner.lastStatistics.bytesRead
-    let processes = clock.measure { _ = inspector.listProcesses() }
+    let roots = Set(snapshot.sessions.map(\.pid))
+    let processes = clock.measure { _ = inspector.listProcesses(argumentsUnder: roots) }
 
     print("live: cold scan \(cold), read \(coldBytes) bytes")
     print("live: warm scan median \(warm.sorted()[warm.count / 2]), max \(warm.max()!), last read \(warmBytes) bytes")

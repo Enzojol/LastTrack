@@ -7,7 +7,8 @@ import Synchronization
 public struct ProcessEntry: Codable, Equatable, Sendable {
     public var pid: Int32
     public var parentPID: Int32
-    /// Full command line, arguments joined by spaces.
+    /// Full command line, arguments joined by spaces; the short process name for a process
+    /// outside the roots given to `ProcessInspecting.listProcesses(argumentsUnder:)`.
     public var commandLine: String
 
     public init(pid: Int32, parentPID: Int32, commandLine: String) {
@@ -17,13 +18,43 @@ public struct ProcessEntry: Codable, Equatable, Sendable {
     }
 }
 
+extension ProcessEntry {
+    /// `roots` and every process below one of them in `table`, following parent links down.
+    /// Cycles in a stale table cannot loop.
+    public static func subtrees(of roots: Set<Int32>, in table: [ProcessEntry]) -> Set<Int32> {
+        guard !roots.isEmpty else { return [] }
+        var children: [Int32: [Int32]] = [:]
+        for process in table where process.pid != process.parentPID {
+            children[process.parentPID, default: []].append(process.pid)
+        }
+        var found = Set<Int32>()
+        var pending = Array(roots)
+        while let pid = pending.popLast() {
+            guard found.insert(pid).inserted else { continue }
+            pending += children[pid] ?? []
+        }
+        return found
+    }
+
+    /// The short name a process outside the roots is listed under: the last path component of
+    /// its first word.
+    public var shortName: ProcessEntry {
+        let first = commandLine.split(separator: " ", maxSplits: 1).first.map(String.init) ?? commandLine
+        return ProcessEntry(pid: pid, parentPID: parentPID, commandLine: (first as NSString).lastPathComponent)
+    }
+}
+
 /// Process queries the scanner needs. Production: `kill(pid, 0)`, libproc/sysctl.
 public protocol ProcessInspecting: Sendable {
     func isAlive(pid: Int32) -> Bool
     /// Alive, a Claude Code binary, and (when given) started at `procStart`
     /// (the session file's `ps lstart` string), which rules out pid reuse.
     func isClaude(pid: Int32, procStart: String?) -> Bool
-    func listProcesses() -> [ProcessEntry]
+    /// Every process of the current user with pid and parent pid. The full command line is read
+    /// only for `roots` and the processes below them (the scanner passes the live session pids,
+    /// whose shells it counts); any other process is listed under its short name. Reading argv
+    /// for every process cost one sysctl each, about 500 per tick, most of the app's idle CPU.
+    func listProcesses(argumentsUnder roots: Set<Int32>) -> [ProcessEntry]
     /// Stopped by a signal (SIGSTOP, SIGTSTP, ^Z): it cannot progress until SIGCONT.
     func isStopped(pid: Int32) -> Bool
     /// User plus system CPU seconds the process has used so far (no root); nil when unreadable.
@@ -53,7 +84,12 @@ public struct FakeProcessInspector: ProcessInspecting {
 
     public func isAlive(pid: Int32) -> Bool { alive.contains(pid) }
     public func isClaude(pid: Int32, procStart: String?) -> Bool { alive.contains(pid) && claude.contains(pid) }
-    public func listProcesses() -> [ProcessEntry] { processes }
+    /// Same contract as production: command lines outside the subtrees of `roots` are cut to
+    /// their short name, so a scanner asking for the wrong roots loses its shells in tests too.
+    public func listProcesses(argumentsUnder roots: Set<Int32>) -> [ProcessEntry] {
+        let kept = ProcessEntry.subtrees(of: roots, in: processes)
+        return processes.map { kept.contains($0.pid) ? $0 : $0.shortName }
+    }
     public func isStopped(pid: Int32) -> Bool { alive.contains(pid) && stopped.contains(pid) }
     public func cpuTime(pid: Int32) -> TimeInterval? { cpu[pid] }
 }

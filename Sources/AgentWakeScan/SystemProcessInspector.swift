@@ -14,9 +14,11 @@ import Foundation
 ///   against the process.
 /// - `isStopped`: the kernel's `p_stat` is `SSTOP` (4), as after SIGSTOP or ^Z.
 /// - `cpuTime`: `proc_pid_rusage` user + system time, converted from Mach time units to seconds.
-/// - `listProcesses`: every process of the current user with pid, parent pid and argv
-///   (`KERN_PROCARGS2`). When argv is unreadable the process is still listed under its short name,
-///   so parent chains stay intact for the shell count.
+/// - `listProcesses`: every process of the current user with pid and parent pid (one
+///   `KERN_PROC_UID` sysctl); argv (`KERN_PROCARGS2`, one sysctl per process) only for the given
+///   roots and their descendants, every other process under its short name. When argv is
+///   unreadable the process is still listed under its short name, so parent chains stay intact
+///   for the shell count.
 public struct SystemProcessInspector: ProcessInspecting {
     public init() {}
 
@@ -73,7 +75,7 @@ public struct SystemProcessInspector: ProcessInspecting {
         return looksLikeClaude && startMatch != false
     }
 
-    public func listProcesses() -> [ProcessEntry] {
+    public func listProcesses(argumentsUnder roots: Set<Int32>) -> [ProcessEntry] {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(bitPattern: getuid())]
         var size = 0
         guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
@@ -83,15 +85,20 @@ public struct SystemProcessInspector: ProcessInspecting {
         guard sysctl(&mib, UInt32(mib.count), &table, &size, nil, 0) == 0 else { return [] }
         let count = size / MemoryLayout<kinfo_proc>.stride
 
-        var buffer = [UInt8](repeating: 0, count: Self.argumentsMax)
         var entries: [ProcessEntry] = []
         entries.reserveCapacity(count)
         for info in table.prefix(count) {
             let pid = info.kp_proc.p_pid
             guard pid > 0 else { continue }
-            let commandLine = Self.arguments(pid: pid, buffer: &buffer)?.joined(separator: " ")
-                ?? Self.name(of: info)
-            entries.append(ProcessEntry(pid: pid, parentPID: info.kp_eproc.e_ppid, commandLine: commandLine))
+            entries.append(ProcessEntry(pid: pid, parentPID: info.kp_eproc.e_ppid, commandLine: Self.name(of: info)))
+        }
+        let wanted = ProcessEntry.subtrees(of: roots, in: entries)
+        guard !wanted.isEmpty else { return entries }
+        var buffer = [UInt8](repeating: 0, count: Self.argumentsMax)
+        for index in entries.indices where wanted.contains(entries[index].pid) {
+            if let arguments = Self.arguments(pid: entries[index].pid, buffer: &buffer) {
+                entries[index].commandLine = arguments.joined(separator: " ")
+            }
         }
         return entries
     }

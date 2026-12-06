@@ -9,11 +9,34 @@ import Testing
 
     @Test func ownProcessIsAliveAndListed() throws {
         #expect(inspector.isAlive(pid: getpid()))
-        let processes = inspector.listProcesses()
+        let processes = inspector.listProcesses(argumentsUnder: [getpid()])
         let me = try #require(processes.first { $0.pid == getpid() })
         #expect(me.parentPID == getppid())
         #expect(!me.commandLine.isEmpty)
         #expect(processes.contains { $0.pid == getppid() })
+    }
+
+    /// argv is read only where the shell count needs it: a tick used to read it for every process
+    /// of the user (about 500 sysctls), which was most of the app's idle CPU.
+    @Test func argumentsAreReadOnlyUnderTheRoots() throws {
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        let pid = child.processIdentifier
+        defer {
+            child.terminate()
+            child.waitUntilExit()
+        }
+        let under = try #require(inspector.listProcesses(argumentsUnder: [getpid()]).first { $0.pid == pid })
+        #expect(under.parentPID == getpid())
+        #expect(under.commandLine == "/bin/sleep 30")
+
+        let outside = try #require(inspector.listProcesses(argumentsUnder: []).first { $0.pid == pid })
+        #expect(outside.parentPID == getpid())
+        #expect(outside.commandLine == "sleep")
+        let parent = try #require(inspector.listProcesses(argumentsUnder: [pid]).first { $0.pid == getpid() })
+        #expect(!parent.commandLine.contains(" "), "a process above the root keeps its short name")
     }
 
     @Test func impossiblePidsAreNotAlive() {

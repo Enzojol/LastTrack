@@ -85,7 +85,8 @@ public final class SessionScanner: Sendable {
             return Snapshot(takenAt: now, sessions: [], unrecognizedSessionCount: live.unrecognized, scanFailed: live.failed)
         }
 
-        let table = processes.listProcesses()
+        // argv only under the live sessions: the shells counted below are all there.
+        let table = processes.listProcesses(argumentsUnder: Set(files.map(\.file.pid)))
         // No process at all cannot be true (this very scan runs in one): the shells under an idle
         // or unknown session, which would be its only sign of work, went unseen.
         let blindToShells = table.isEmpty && files.contains { $0.file.status == .idle || $0.file.status == .unknown }

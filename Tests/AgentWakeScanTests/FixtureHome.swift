@@ -148,7 +148,9 @@ final class SwitchableProcesses: ProcessInspecting {
     func isClaude(pid: Int32, procStart: String?) -> Bool {
         current.withLock { $0.isClaude(pid: pid, procStart: procStart) }
     }
-    func listProcesses() -> [ProcessEntry] { current.withLock { $0.listProcesses() } }
+    func listProcesses(argumentsUnder roots: Set<Int32>) -> [ProcessEntry] {
+        current.withLock { $0.listProcesses(argumentsUnder: roots) }
+    }
     func isStopped(pid: Int32) -> Bool { current.withLock { $0.isStopped(pid: pid) } }
     func cpuTime(pid: Int32) -> TimeInterval? { current.withLock { $0.cpuTime(pid: pid) } }
 }

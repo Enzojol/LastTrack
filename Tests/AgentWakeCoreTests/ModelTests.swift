@@ -143,7 +143,38 @@ let tickingCases: [(Double, String)] = [
         #expect(!fake.isClaude(pid: 1, procStart: nil))
         #expect(fake.isClaude(pid: 2, procStart: "x"))
         #expect(!fake.isAlive(pid: 9))
-        #expect(fake.listProcesses().count == 1)
+        #expect(fake.listProcesses(argumentsUnder: [2]).count == 1)
+    }
+
+    @Test func subtreesFollowTheParentLinksAndSurviveCycles() {
+        let table = [
+            ProcessEntry(pid: 10, parentPID: 1, commandLine: "claude"),
+            ProcessEntry(pid: 11, parentPID: 10, commandLine: "zsh"),
+            ProcessEntry(pid: 12, parentPID: 11, commandLine: "make"),
+            ProcessEntry(pid: 20, parentPID: 1, commandLine: "other"),
+            ProcessEntry(pid: 30, parentPID: 31, commandLine: "a"),
+            ProcessEntry(pid: 31, parentPID: 30, commandLine: "b"),
+        ]
+        #expect(ProcessEntry.subtrees(of: [10], in: table) == [10, 11, 12])
+        #expect(ProcessEntry.subtrees(of: [11, 20], in: table) == [11, 12, 20])
+        #expect(ProcessEntry.subtrees(of: [30], in: table) == [30, 31])
+        #expect(ProcessEntry.subtrees(of: [], in: table).isEmpty)
+        #expect(ProcessEntry.subtrees(of: [99], in: table) == [99])
+    }
+
+    @Test func theFakeKeepsFullCommandLinesOnlyUnderTheRoots() {
+        let fake = FakeProcessInspector(processes: [
+            ProcessEntry(pid: 10, parentPID: 1, commandLine: "/opt/claude --resume"),
+            ProcessEntry(pid: 11, parentPID: 10, commandLine: "/bin/zsh -c source ~/.claude/shell-snapshots/s.sh"),
+            ProcessEntry(pid: 20, parentPID: 1, commandLine: "/bin/zsh -c source ~/.claude/shell-snapshots/t.sh"),
+        ])
+        let listed = fake.listProcesses(argumentsUnder: [10])
+        #expect(listed.map(\.pid) == [10, 11, 20])
+        #expect(listed.map(\.parentPID) == [1, 10, 1])
+        #expect(listed.map(\.commandLine) == [
+            "/opt/claude --resume", "/bin/zsh -c source ~/.claude/shell-snapshots/s.sh", "zsh",
+        ])
+        #expect(fake.listProcesses(argumentsUnder: []).map(\.commandLine) == ["claude", "zsh", "zsh"])
     }
 
     @Test func memoryLog() {

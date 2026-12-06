@@ -1,6 +1,7 @@
 import AgentWakeCore
 @testable import AgentWakeScan
 import Foundation
+import Synchronization
 import Testing
 
 @Test func emptyClaudeFolderGivesEmptySnapshot() throws {
@@ -542,4 +543,46 @@ private func shellTable(cpu: TimeInterval, childCPU: TimeInterval = 0) -> FakePr
     let cpu: [Int32: TimeInterval] = [1: 1, 2: 2, 4: 4]
     #expect(ShellCounter.subtreeCPU(of: 1, children: children, cpu: { cpu[$0] }) == 7)
     #expect(ShellCounter.subtreeCPU(of: 9, children: children, cpu: { cpu[$0] }) == nil)
+}
+
+/// Records the roots the scanner asks argv for.
+final class RootRecordingProcesses: ProcessInspecting {
+    let inner: FakeProcessInspector
+    private let roots = Mutex<[Set<Int32>]>([])
+
+    init(_ inner: FakeProcessInspector) { self.inner = inner }
+
+    var askedRoots: [Set<Int32>] { roots.withLock { $0 } }
+
+    func isAlive(pid: Int32) -> Bool { inner.isAlive(pid: pid) }
+    func isClaude(pid: Int32, procStart: String?) -> Bool { inner.isClaude(pid: pid, procStart: procStart) }
+    func listProcesses(argumentsUnder roots: Set<Int32>) -> [ProcessEntry] {
+        self.roots.withLock { $0.append(roots) }
+        return inner.listProcesses(argumentsUnder: roots)
+    }
+    func isStopped(pid: Int32) -> Bool { inner.isStopped(pid: pid) }
+    func cpuTime(pid: Int32) -> TimeInterval? { inner.cpuTime(pid: pid) }
+}
+
+@Test func argumentsAreAskedOnlyUnderTheLiveSessionsAndTheirShellsStillCount() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/50.json", #"{"pid":50,"sessionId":"a","cwd":"/w/a","status":"idle","statusUpdatedAt":1796520000000}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"b","cwd":"/w/b","status":"busy","statusUpdatedAt":1796520000000}"#)
+    try home.write("sessions/70.json", #"{"pid":70,"sessionId":"gone","cwd":"/w/c","status":"busy","statusUpdatedAt":1796520000000}"#)
+    let processes = RootRecordingProcesses(FakeProcessInspector(alive: [50, 51], processes: [
+        ProcessEntry(pid: 50, parentPID: 1, commandLine: "claude"),
+        ProcessEntry(pid: 51, parentPID: 1, commandLine: "claude"),
+        ProcessEntry(pid: 6000, parentPID: 50, commandLine: "/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'make'"),
+        ProcessEntry(pid: 6001, parentPID: 6000, commandLine: "make"),
+        ProcessEntry(pid: 7000, parentPID: 1, commandLine: "/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-2.sh"),
+    ], cpu: [6000: 1, 6001: 1]))
+    let scanner = SessionScanner(paths: home.paths, processes: processes, clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+
+    #expect(processes.askedRoots == [[50, 51]])
+    #expect(snapshot.session(pid: 50)?.backgroundShellCount == 1)
+    #expect(snapshot.session(pid: 50)?.isWorking == true)
+    #expect(snapshot.session(pid: 51)?.backgroundShellCount == 0)
 }
