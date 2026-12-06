@@ -15,15 +15,9 @@ enum Tone {
 
     /// The caution colour as a dynamic `NSColor`, which resolves in the appearance it is drawn in.
     static let cautionColor = NSColor(name: "LastTrack.caution") { appearance in
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let increased = appearance.bestMatch(from: [
-            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
-        ]).map { $0 == .accessibilityHighContrastAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
-        var orange = NSColor.systemOrange
-        appearance.performAsCurrentDrawingAppearance {
-            orange = NSColor.systemOrange.usingColorSpace(.sRGB) ?? .systemOrange
-        }
-        let darkening = cautionDarkening(dark: dark, increasedContrast: increased)
+        let dark = isDark(appearance)
+        let darkening = cautionDarkening(dark: dark, increasedContrast: wantsIncreasedContrast(appearance))
+        let orange = systemOrange(in: appearance)
         return darkening == 0 ? orange : orange.blended(withFraction: darkening, of: .black) ?? orange
     }
 
@@ -31,6 +25,78 @@ enum Tone {
     /// under Increase Contrast, so small orange words keep their contrast on a pale backdrop.
     static func cautionDarkening(dark: Bool, increasedContrast: Bool) -> CGFloat {
         dark ? 0 : (increasedContrast ? 0.35 : 0.25)
+    }
+
+    /// The orange that sits behind white text, such as the alert's Cancel button. Deeper than
+    /// `caution` until white on it reads at `cautionFillContrast`.
+    static let cautionFill = Color(nsColor: cautionFillColor)
+
+    /// The fill orange as a dynamic `NSColor`, resolved in the appearance it is drawn in.
+    static let cautionFillColor = NSColor(name: "LastTrack.cautionFill") { appearance in
+        let base = systemOrange(in: appearance)
+        let rgb = cautionFillRGB(
+            base: (red: Double(base.redComponent), green: Double(base.greenComponent), blue: Double(base.blueComponent)),
+            increasedContrast: wantsIncreasedContrast(appearance))
+        return NSColor(srgbRed: CGFloat(rgb.red), green: CGFloat(rgb.green), blue: CGFloat(rgb.blue), alpha: 1)
+    }
+
+    /// `base` taken toward black just far enough for white on it to reach the fill's contrast.
+    static func cautionFillRGB(
+        base: (red: Double, green: Double, blue: Double), increasedContrast: Bool
+    ) -> (red: Double, green: Double, blue: Double) {
+        let keep = 1 - cautionFillDarkening(base: base, contrast: cautionFillContrast(increasedContrast: increasedContrast))
+        return (base.red * keep, base.green * keep, base.blue * keep)
+    }
+
+    /// The contrast against white that the fill must reach: 3:1 for large, bold button text, and
+    /// 4.5:1 under Increase Contrast.
+    static func cautionFillContrast(increasedContrast: Bool) -> Double {
+        increasedContrast ? 4.5 : 3
+    }
+
+    /// The smallest share of black, from 0 to 1, that `base` must take for white on it to reach
+    /// `contrast` (the WCAG ratio): none when it already does.
+    static func cautionFillDarkening(base: (red: Double, green: Double, blue: Double), contrast: Double) -> Double {
+        func ratio(_ darkening: Double) -> Double {
+            let keep = 1 - darkening
+            let luminance = relativeLuminance(red: base.red * keep, green: base.green * keep, blue: base.blue * keep)
+            return 1.05 / (luminance + 0.05)
+        }
+        if ratio(0) >= contrast { return 0 }
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 {
+            let middle = (low + high) / 2
+            if ratio(middle) >= contrast { high = middle } else { low = middle }
+        }
+        return high
+    }
+
+    /// WCAG relative luminance of an sRGB colour, components from 0 to 1.
+    static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
+        func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
+    private static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    /// Increase Contrast is on, read from the appearance and from the system setting: a dynamic
+    /// colour is often handed a plain Aqua appearance even while the setting is on.
+    static func wantsIncreasedContrast(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) != nil
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    /// The system orange as sRGB in `appearance`.
+    static func systemOrange(in appearance: NSAppearance) -> NSColor {
+        var orange = NSColor.systemOrange
+        appearance.performAsCurrentDrawingAppearance {
+            orange = NSColor.systemOrange.usingColorSpace(.sRGB) ?? .systemOrange
+        }
+        return orange
     }
 
     /// Working: the small status mark of a session at work, never text.
