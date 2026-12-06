@@ -87,6 +87,19 @@ import Testing
     #expect(Motion.countdownFraction(secondsLeft: 10, total: 0) == 0)
 }
 
+@Test func theDrainBarAimsAtTheValueDueAtTheNextTickSoItAgreesWithTheNumeral() {
+    // Gliding for one tick from the numeral's value, it lands on the next numeral's value.
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 30, total: 60, glides: true) == 29.0 / 60)
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 60, total: 60, glides: true) == 59.0 / 60)
+    // The last second empties the bar as the numeral reaches zero.
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 1, total: 60, glides: true) == 0)
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 0, total: 60, glides: true) == 0)
+    // With Reduce Motion the bar steps with the numeral: no look ahead.
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 30, total: 60, glides: false) == 0.5)
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 1, total: 60, glides: false) == 1.0 / 60)
+    #expect(CountdownPanelView.drainTarget(secondsLeft: 60, total: 60, glides: false) == 1)
+}
+
 @Test func aManualHoldAloneRunsNoTimeline() {
     var state = PopoverState.sampleEmpty()
     state.manualHold = ManualHoldDisplay(endsAt: Date() + 3600, secondsLeft: 3600)
