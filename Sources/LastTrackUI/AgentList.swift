@@ -1,180 +1,274 @@
 import LastTrackCore
 import SwiftUI
 
-/// Working sessions with their subagents (and their note: suspended, background shells), then
-/// waiting sessions. Scrolls past about 360 pt.
-/// One timeline drives every elapsed time in the list.
+/// The tracks on the display: each working session is a track with a play triangle, its name in
+/// dots and its running time in seven segments; its notes, subagents and "+ N more" are indented
+/// tracks under a dotted bracket; each session waiting for you is a paused track in amber.
+/// Scrolls past about 360 pt.
 struct AgentList: View {
     let state: PopoverState
+    let now: Date
     static let maxHeight: CGFloat = 360
+
     @Environment(\.staticRender) private var staticRender
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// When each row was first seen while this view existed, for the arrival warm-up. Rows there
+    /// from the start count as old.
+    @State private var firstSeen: [String: Date] = [:]
+    @State private var knownIDs: Set<String>?
+
+    private var rowIDs: [String] {
+        state.sessions.flatMap { [$0.id] + $0.children.map(\.id) } + state.waiting.map(\.id)
+    }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+        Group {
             if staticRender {
                 // ImageRenderer cannot draw a ScrollView: show the top of the list, clipped.
-                content(now: timeline.date)
+                content
                     .frame(maxHeight: Self.maxHeight, alignment: .top)
                     .clipped()
             } else {
                 ViewThatFits(in: .vertical) {
-                    content(now: timeline.date)
-                    ScrollView(.vertical) { content(now: timeline.date) }
+                    content
+                    ScrollView(.vertical) { content }
                         .scrollIndicators(.never)
                         .softBottomScrollEdge()
                 }
                 .frame(maxHeight: Self.maxHeight)
             }
         }
+        .onAppear { knownIDs = Set(rowIDs) }
+        .onChange(of: rowIDs) { _, ids in
+            guard var known = knownIDs else { knownIDs = Set(ids); return }
+            let arrived = Date()
+            for id in ids where !known.contains(id) {
+                firstSeen[id] = arrived
+                known.insert(id)
+            }
+            knownIDs = known
+        }
     }
 
-    private func content(now: Date) -> some View {
+    /// Light of a row that may have just arrived (1 once settled).
+    private func arrival(_ id: String) -> Double {
+        guard !reduceMotion, let seen = firstSeen[id] else { return 1 }
+        return Motion.arrival(age: now.timeIntervalSince(seen))
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !state.sessions.isEmpty {
-                SectionLabel(title: L10n.current.agentsSection)
-                    .padding(.bottom, 5)
-                ForEach(state.sessions) { session in
-                    SessionRowView(row: session, now: now)
-                        .padding(.bottom, 6)
-                }
+                AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.agentsSection, dryRun: false))
+            }
+            ForEach(Array(state.sessions.enumerated()), id: \.element.id) { index, session in
+                TrackSeparator(first: index == 0)
+                SessionTrack(row: session, now: now, light: arrival, reduceMotion: reduceMotion)
             }
             if !state.waiting.isEmpty {
-                SectionLabel(title: L10n.current.waitingSection)
-                    .padding(.top, state.sessions.isEmpty ? 0 : 4)
-                    .padding(.bottom, 5)
-                ForEach(state.waiting) { row in
-                    WaitingRowView(row: row, now: now)
-                        .padding(.bottom, 4)
-                }
+                AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.waitingSection, dryRun: false))
+            }
+            ForEach(Array(state.waiting.enumerated()), id: \.element.id) { index, row in
+                TrackSeparator(first: index == 0 && state.sessions.isEmpty)
+                WaitingTrack(row: row, now: now, reduceMotion: reduceMotion)
+                    .opacity(arrival(row.id))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-private struct SessionRowView: View {
+/// The dotted line above every top track but the first.
+private struct TrackSeparator: View {
+    let first: Bool
+
+    var body: some View {
+        if !first {
+            DottedRule(color: Palette.vfd.opacity(0.16))
+                .padding(.top, 7)
+                .padding(.bottom, 8)
+        }
+    }
+}
+
+/// Glyph column, name, time: the board's 16 pt | 1fr | auto grid with 6 pt gaps.
+private struct TrackRow<Glyph: View, Name: View, Time: View>: View {
+    var height: CGFloat = 23
+    /// Top-aligned rows keep the glyph and the time on the first line when the name column
+    /// takes two lines.
+    var topAligned = false
+    @ViewBuilder let glyph: () -> Glyph
+    @ViewBuilder let name: () -> Name
+    @ViewBuilder let time: () -> Time
+
+    var body: some View {
+        if topAligned {
+            HStack(alignment: .top, spacing: 6) {
+                glyph().frame(width: 16, height: 10).padding(.top, 4)
+                name().frame(maxWidth: .infinity, alignment: .leading)
+                time()
+            }
+            .padding(.vertical, 3)
+            .frame(minHeight: height)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(alignment: .center, spacing: 6) {
+                glyph().frame(width: 16, height: 10)
+                name().frame(maxWidth: .infinity, alignment: .leading)
+                time()
+            }
+            .frame(minHeight: height)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The time column: the elapsed time since `since` in seven segments, with its afterglow.
+private struct ElapsedSegments: View {
+    let since: Date
+    let now: Date
+    let height: CGFloat
+    let unitSize: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        let change = Motion.elapsedChange(since: since, now: now)
+        SegmentTime(
+            text: change.current, previous: reduceMotion ? nil : change.previous, age: change.age, height: height,
+            unitSize: unitSize)
+            .fixedSize()
+    }
+}
+
+private struct ChildBracket: View {
+    var body: some View {
+        BracketGlyph()
+            .frame(width: 16, alignment: .leading)
+            .offset(x: 5, y: -3)
+    }
+}
+
+private struct SessionTrack: View {
     let row: PopoverState.SessionRow
     let now: Date
+    let light: (String) -> Double
+    let reduceMotion: Bool
+
+    /// The same parts as `SessionRow.note`, in the same order.
+    private var noteParts: [String] {
+        typealias Row = PopoverState.SessionRow
+        return [
+            row.suspended ? Row.suspendedLabel : nil, Row.backgroundShellsLabel(row.activeShellCount),
+            Row.idleShellsLabel(row.idleShellCount),
+        ].compactMap { $0 }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(row.name)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Palette.primary)
+            TrackRow {
+                PlayGlyph()
+            } name: {
+                DisplayText(text: row.name, size: 14, weight: 700)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(row.name)
-                Spacer(minLength: 4)
-                elapsedText(since: row.since, now: now, size: 12.5, weight: .semibold)
-                    .foregroundStyle(Palette.amber)
-                    .fixedSize()
+            } time: {
+                ElapsedSegments(since: row.since, now: now, height: 17, unitSize: 11.5, reduceMotion: reduceMotion)
             }
-            .frame(minHeight: 24)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(row.accessibilityLabel(now: now))
+            .opacity(light(row.id))
 
-            if let note = row.note {
-                Text(note)
-                    .font(.system(size: 11, weight: .regular))
-                    .italic()
-                    .foregroundStyle(Palette.tertiary)
-                    .lineLimit(1)
-                    .padding(.bottom, 2)
+            // The note's parts (suspended, background commands, idle commands) as dim tracks of
+            // their own, as the board draws "1 background command".
+            ForEach(noteParts, id: \.self) { part in
+                DisplayText(text: part, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 22)
+                    .padding(.vertical, 3)
+                    .frame(minHeight: 21)
+                    // A minimum-height frame is flexible: without this, a list under height
+                    // pressure squeezes a two-line note into one line's height.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .overlay(alignment: .topLeading) { ChildBracket().padding(.top, 9) }
                     .accessibilityHidden(true)
             }
 
-            ForEach(Array(row.children.enumerated()), id: \.element.id) { index, child in
-                ChildRowView(
-                    name: child.name, since: child.since, now: now,
-                    isLast: index == row.children.count - 1 && row.hiddenChildrenLabel == nil)
-            }
-            if let more = row.hiddenChildrenLabel {
-                HStack(spacing: 0) {
-                    numericText(more, size: 11.5)
-                        .foregroundStyle(Palette.tertiary)
-                    Spacer(minLength: 0)
+            ForEach(row.children) { child in
+                TrackRow(height: 21) {
+                    ChildBracket()
+                } name: {
+                    DisplayText(text: child.name, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(child.name)
+                } time: {
+                    ElapsedSegments(since: child.since, now: now, height: 13, unitSize: 10.5, reduceMotion: reduceMotion)
                 }
-                .padding(.leading, 18)
-                .frame(minHeight: 21)
-                .background(alignment: .leading) { TreeRail(isLast: true) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.current.childAccessibility(
+                    name: child.name, elapsed: ElapsedFormatter.string(from: child.since, to: now)))
+                .opacity(light(child.id))
+            }
+
+            if let more = row.hiddenChildrenLabel {
+                TrackRow(height: 21) {
+                    ChildBracket()
+                } name: {
+                    DisplayText(text: more, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
+                        .lineLimit(1)
+                } time: {
+                    EmptyView()
+                }
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(L10n.current.moreChildrenAccessibility(row.hiddenChildCount))
             }
         }
     }
 }
 
-private struct ChildRowView: View {
-    let name: String
-    let since: Date
-    let now: Date
-    let isLast: Bool
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(name)
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(name)
-            Spacer(minLength: 4)
-            elapsedText(since: since, now: now, size: 11.5, weight: .regular)
-                .foregroundStyle(Palette.tertiary)
-                .fixedSize()
-        }
-        .padding(.leading, 18)
-        .frame(minHeight: 21)
-        .background(alignment: .leading) { TreeRail(isLast: isLast) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.current.childAccessibility(name: name, elapsed: ElapsedFormatter.string(from: since, to: now)))
-    }
-}
-
-/// The thin rail that ties a subagent to its session, like a ruled line on a time card.
-private struct TreeRail: View {
-    let isLast: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            let x: CGFloat = 4.5
-            path.move(to: CGPoint(x: x, y: 0))
-            path.addLine(to: CGPoint(x: x, y: isLast ? size.height / 2 : size.height))
-            path.move(to: CGPoint(x: x, y: size.height / 2))
-            path.addLine(to: CGPoint(x: x + 6, y: size.height / 2))
-            context.stroke(path, with: .color(Palette.hairline.opacity(2.2)), lineWidth: 1)
-        }
-        .frame(width: 12)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct WaitingRowView: View {
+private struct WaitingTrack: View {
     let row: PopoverState.WaitingRow
     let now: Date
+    let reduceMotion: Bool
+
+    private var name: some View {
+        DisplayText(text: row.name, size: 14, weight: 700)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .help(row.name)
+    }
+
+    private var tag: some View {
+        DisplayText(
+            text: PopoverState.WaitingRow.detail, size: 12.5, weight: 600, color: Palette.amber, glowColor: Palette.amberGlow)
+            .lineLimit(1)
+            .fixedSize()
+    }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.name)
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(row.name)
-                Text(PopoverState.WaitingRow.detail)
-                    .font(.system(size: 11, weight: .regular))
-                    .italic()
-                    .foregroundStyle(Palette.tertiary)
+        TrackRow(topAligned: true) {
+            PauseGlyph(opacity: reduceMotion ? 1 : Motion.breathe(now: now))
+        } name: {
+            // The board sets the words after the name; when both do not fit, they go under it.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    name.fixedSize()
+                    tag
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    name
+                    tag
+                }
             }
-            Spacer(minLength: 4)
-            elapsedText(since: row.since, now: now, size: 11.5, weight: .regular)
-                .foregroundStyle(Palette.tertiary)
-                .fixedSize()
+        } time: {
+            ElapsedSegments(since: row.since, now: now, height: 17, unitSize: 11.5, reduceMotion: reduceMotion)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.current.waitingAccessibility(name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now)))
+        .accessibilityLabel(L10n.current.waitingAccessibility(
+            name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now)))
     }
 }
 

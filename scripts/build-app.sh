@@ -19,7 +19,9 @@
 #   DEVELOPMENT_REGION CFBundleDevelopmentRegion (default en, the base language of the interface)
 #
 # The app icon is Assets/AppIcon.icns, committed; scripts/make-brand.sh redraws it. It goes to
-# Contents/Resources/AppIcon.icns and Info.plist names it with CFBundleIconFile.
+# Contents/Resources/AppIcon.icns and Info.plist names it with CFBundleIconFile. The interface
+# fonts and their licences come from Resources/Fonts and go to Contents/Resources/Fonts. Both are
+# copied before signing, so the signature seals them.
 #
 # CFBundleLocalizations lists the languages of `Language` in Sources/LastTrackCore/Localization, so
 # that System Settings offers a per-app language. The strings themselves are Swift code, not
@@ -64,6 +66,10 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$ICON_SOURCE" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$BIN/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE"
 cp "$BIN/$CLI_NAME" "$APP_BUNDLE/Contents/MacOS/$CLI_NAME"
+
+# The interface's typefaces and their licences (SIL OFL 1.1), registered by the app at launch.
+mkdir -p "$APP_BUNDLE/Contents/Resources/Fonts"
+cp "$ROOT"/Resources/Fonts/*.ttf "$ROOT"/Resources/Fonts/*-OFL.txt "$APP_BUNDLE/Contents/Resources/Fonts/"
 
 # NSAppleEventsUsageDescription: the app asks loginwindow to shut the Mac down (an Apple event),
 # and macOS shows this text in the permission prompt.
