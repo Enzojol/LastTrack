@@ -74,6 +74,7 @@ public final class SessionScanner: Sendable {
         let now = clock.now()
         return state.withLock { state -> Snapshot in
             state.beginPass()
+            state.passAt = now
             defer { state.endPass() }
             return scanSessions(now: now, state: &state)
         }
@@ -81,6 +82,15 @@ public final class SessionScanner: Sendable {
 
     /// What the last scan read, for tests and measurements.
     var lastStatistics: ScanStatistics { state.withLock { $0.statistics } }
+
+    /// The process table the last scan listed, and when (nil when it listed none: no live session
+    /// file). The providers of the same pass reuse it instead of listing the table again: its
+    /// command lines are short names except under the live sessions, which they skip anyway.
+    var lastProcessTable: (at: Date, table: [ProcessEntry])? { state.withLock { $0.processTable } }
+
+    /// The live Claude processes whose session file the last scan could not understand, and when.
+    /// They are already counted as uncertain: the process-only watcher must not list them again.
+    var lastUnrecognizedPIDs: (at: Date, pids: Set<Int32>) { state.withLock { ($0.passAt, $0.unrecognizedPIDs) } }
 
     // MARK: Sessions
 
@@ -92,6 +102,7 @@ public final class SessionScanner: Sendable {
 
     private func scanSessions(now: Date, state: inout ScanState) -> Snapshot {
         let live = liveSessionFiles()
+        state.unrecognizedPIDs = live.unrecognizedPIDs
         let files = live.files
         guard !files.isEmpty else {
             return Snapshot(
@@ -101,6 +112,7 @@ public final class SessionScanner: Sendable {
 
         // argv only under the live sessions: the shells counted below are all there.
         let table = processes.listProcesses(argumentsUnder: Set(files.map(\.file.pid)))
+        state.processTable = (now, table)
         // No process at all cannot be true (this very scan runs in one): the shells under an idle
         // or unknown session, which would be its only sign of work, went unseen.
         let blindToShells = table.isEmpty && files.contains { $0.file.status == .idle || $0.file.status == .unknown }
@@ -173,7 +185,9 @@ public final class SessionScanner: Sendable {
 
     /// Every live session file, several per sessionId possibly; the live Claude processes whose
     /// file could not be parsed; and whether the folder itself could not be read.
-    private func liveSessionFiles() -> (files: [(file: SessionFile, stat: FileStat)], unrecognized: Int, failed: Bool) {
+    private func liveSessionFiles() -> (
+        files: [(file: SessionFile, stat: FileStat)], unrecognized: Int, unrecognizedPIDs: Set<Int32>, failed: Bool
+    ) {
         let listing = FileProbe.listing(sessionsPath)
         var live: [(file: SessionFile, stat: FileStat)] = []
         var unrecognized: Set<Int32> = []
@@ -195,8 +209,8 @@ public final class SessionScanner: Sendable {
             guard processes.isClaude(pid: file.pid, procStart: file.procStart) else { continue }
             live.append((file, info))
         }
-        if case .failed = listing { return (live, unrecognized.count, true) }
-        return (live.sorted { $0.file.pid < $1.file.pid }, unrecognized.count, false)
+        if case .failed = listing { return (live, unrecognized.count, unrecognized, true) }
+        return (live.sorted { $0.file.pid < $1.file.pid }, unrecognized.count, unrecognized, false)
     }
 
     /// One file standing for the group: the most active member (busy > unknown > waiting > idle,
@@ -684,6 +698,9 @@ struct BusyWatch: Equatable, Sendable {
 struct ScanState: Sendable {
     var shellActivity: [String: ShellActivity] = [:]
     var busyWatch: [String: BusyWatch] = [:]
+    var processTable: (at: Date, table: [ProcessEntry])?
+    var passAt = Date.distantPast
+    var unrecognizedPIDs: Set<Int32> = []
     var titles: [String: TitleCacheEntry] = [:]
     var metas: [String: MetaCacheEntry] = [:]
     var journals: [String: JournalCacheEntry] = [:]
@@ -695,6 +712,8 @@ struct ScanState: Sendable {
     mutating func beginPass() {
         seen.removeAll(keepingCapacity: true)
         statistics = ScanStatistics()
+        processTable = nil
+        unrecognizedPIDs = []
     }
 
     /// Forgets whatever the pass did not touch, so ended sessions and finished runs free their entries.

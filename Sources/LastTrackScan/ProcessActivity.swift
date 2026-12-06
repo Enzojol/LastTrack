@@ -48,18 +48,40 @@ struct CPUActivity: Equatable, Sendable {
 /// One process table per scan pass, shared by the providers: the composer hands every provider
 /// of a pass the same `now`, so the table is listed once per tick however many providers ask.
 /// Every command line in it is a short name (`listProcesses(argumentsUnder: [])`): the providers
-/// read argv only for the few processes that need it.
+/// read argv only for the few processes that need it. When `primary` listed the table at the same
+/// instant (the composer was given the snapshot's `takenAt`), that table is used: its only full
+/// command lines are under the live sessions, which every provider skips.
 final class ProcessTableSource: Sendable {
     let processes: any ProcessInspecting
-    private let memo = Locked<(at: Date, table: [ProcessEntry])?>(nil)
+    let primary: SessionScanner?
+    private let memo = Locked<(at: Date, table: [ProcessEntry], tree: ProcessTree)?>(nil)
 
-    init(processes: any ProcessInspecting) { self.processes = processes }
+    init(processes: any ProcessInspecting, primary: SessionScanner? = nil) {
+        self.processes = processes
+        self.primary = primary
+    }
 
-    func table(at now: Date) -> [ProcessEntry] {
-        if let cached = memo.withLock({ $0 }), cached.at == now { return cached.table }
-        let table = processes.listProcesses(argumentsUnder: [])
-        memo.withLock { $0 = (now, table) }
-        return table
+    func table(at now: Date) -> [ProcessEntry] { pass(at: now).table }
+
+    /// Live Claude processes with an unrecognized session file in `primary`'s folder at this
+    /// instant: already uncertain, so never a process-only row too.
+    func primaryUnrecognized(at now: Date) -> Set<Int32> {
+        guard let reading = primary?.lastUnrecognizedPIDs, reading.at == now else { return [] }
+        return reading.pids
+    }
+
+    /// The table and its links, built once per pass.
+    func pass(at now: Date) -> (table: [ProcessEntry], tree: ProcessTree) {
+        if let cached = memo.withLock({ $0 }), cached.at == now { return (cached.table, cached.tree) }
+        let table: [ProcessEntry]
+        if let shared = primary?.lastProcessTable, shared.at == now {
+            table = shared.table
+        } else {
+            table = processes.listProcesses(argumentsUnder: [])
+        }
+        let tree = ProcessTree(table)
+        memo.withLock { $0 = (now, table, tree) }
+        return (table, tree)
     }
 }
 
