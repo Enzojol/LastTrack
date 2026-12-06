@@ -132,6 +132,10 @@ public struct LastTrackPaths: Equatable, Sendable {
             .sorted()
             .map { applicationSupport.appending(path: $0, directoryHint: .notDirectory) }
     }
+    /// The lid-closed hold's running count (`LidHoldRecord`), so a crash relaunch keeps the time limit.
+    public var lidHoldRecord: URL {
+        applicationSupport.appending(path: "lid-hold\(instanceSuffix).json", directoryHint: .notDirectory)
+    }
     /// Written when a shutdown fires; holds the time and the follow-up helper's pid.
     public var shutdownPendingMarker: URL {
         applicationSupport.appending(path: "shutdown-pending\(instanceSuffix)", directoryHint: .notDirectory)

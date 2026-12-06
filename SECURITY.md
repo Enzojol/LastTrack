@@ -100,7 +100,7 @@ What the app keeps:
 | Where | What |
 |---|---|
 | Memory only | Session titles, working directories, ids and states, shown in the popover and returned by `lasttrack status` and `agents` |
-| `~/Library/Application Support/LastTrack/` | The socket and lock, ownership flags (small marker files holding process ids), a marker for a shutdown that just fired (a time and a helper's pid) |
+| `~/Library/Application Support/LastTrack/` | The socket and lock, ownership flags (small marker files holding process ids), a marker for a shutdown that just fired (a time and a helper's pid), and while the lid-closed hold runs, its start time and the boot time (so a crash relaunch keeps the time limit; removed when the hold ends or the app quits) |
 | `~/Library/Logs/LastTrack/lasttrack.log` | One English line per state change and per system action; no session names, no working directories, no transcript contents. A line about a failure can include the path of a file the app manages (its socket, a marker, the login item), which is under your home folder and so contains your user name. Rotated once at 2 MiB |
 | The `dev.lasttrack.app` preferences domain | The settings: lid-closed switch and scope, idle-sleep setting, battery floor, grace period, waiting patience, end action, lid-closed time limit, display and lock options, countdown sound, notification switches, extra agent command names and Claude Code folders, the dismissed notification hint, and the `language` key (written only when you pick a language in Settings or with `lasttrack config set language`). The shutdown switch and the manual keep-awake are never saved |
 

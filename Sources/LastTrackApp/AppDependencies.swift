@@ -34,6 +34,8 @@ struct AppDependencies: Sendable {
     var notifier: any Notifying = RecordingNotifier(authorization: .unavailable)
     /// A click on a session row.
     var activator: any ApplicationActivating = RecordingApplicationActivator()
+    /// When the Mac booted: a `LidHoldRecord` from an earlier boot is ignored.
+    var bootTime: @Sendable () -> Date? = { SystemBoot.time() }
     /// A language chosen in Settings becomes the process language. Off in tests, which share one.
     var appliesLanguage = false
 

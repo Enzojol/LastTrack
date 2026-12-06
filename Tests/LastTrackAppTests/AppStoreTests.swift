@@ -109,6 +109,7 @@ private struct Harness {
         notifier: any Notifying = RecordingNotifier(authorization: .unavailable),
         activator: any ApplicationActivating = RecordingApplicationActivator(),
         extras: AppExtras = AppExtras(),
+        bootTime: Date? = Harness.boot,
         prepare: (LastTrackPaths, UserDefaults) throws -> Void = { _, _ in },
         controller: ((LastTrackPaths, ManualWallClock) -> any PowerControlling)? = nil
     ) throws {
@@ -132,13 +133,16 @@ private struct Harness {
             log: log, clock: clock,
             dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false, agentProviders: extras.providers,
             sleeper: extras.sleeper, displayHold: extras.displayHold, screenLocker: extras.screenLocker,
-            notifier: notifier, activator: activator)
+            notifier: notifier, activator: activator, bootTime: { bootTime })
         store = AppStore(dependencies: dependencies, countdown: countdown)
     }
 
     func cleanUp() {
         try? FileManager.default.removeItem(at: home)
     }
+
+    /// The boot time the store is told, unless a test gives another.
+    static let boot = Date(timeIntervalSince1970: 1_799_990_000)
 
     func busy(_ count: Int = 1) -> Snapshot {
         let now = clock.now()
@@ -1635,4 +1639,88 @@ func theSleepIsNotAskedForWhenTheReleaseBeforeItFailed(permissionMissing: Bool) 
     await h.store.execute(.sleep)
     for _ in 0..<50 where extras.sleeper.requests == 0 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(extras.sleeper.requests == 1)
+}
+
+// MARK: Lid time limit across a crash relaunch
+
+@MainActor
+private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Harness {
+    try Harness(prepare: { paths, defaults in
+        settings.save(to: defaults)
+        try record?.write(to: paths.lidHoldRecord)
+    })
+}
+
+@MainActor
+@Test func aCrashRelaunchKeepsTheLidHoldCount() async throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let record = LidHoldRecord(since: now - 11 * 3600 - 1800, timeLimitReached: false, bootTime: Harness.boot)
+    let h = try lidHarness(record: record, settings: Settings(lidAwake: true, lidAwakeScope: .always, lidHoldCapHours: 12))
+    defer { h.cleanUp() }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .holding)
+    #expect(h.store.policy.lidHoldSince == record.since, "the count goes on from before the crash")
+    await tick(h, seconds: 1800)
+    #expect(h.store.policy.lidAwake == .releasedTimeLimit)
+    #expect(LidHoldRecord.read(from: h.store.dependencies.paths.lidHoldRecord)?.timeLimitReached == true)
+}
+
+@MainActor
+@Test func aCrashRelaunchAfterTheLimitStaysReleased() async throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let record = LidHoldRecord(since: now - 13 * 3600, timeLimitReached: true, bootTime: Harness.boot)
+    let h = try lidHarness(record: record, settings: Settings(lidAwake: true, lidAwakeScope: .always, lidHoldCapHours: 12))
+    defer { h.cleanUp() }
+    for _ in 0..<3 { await tick(h) }
+    #expect(h.store.policy.lidAwake == .releasedTimeLimit)
+    #expect(!h.log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1"))
+    // Turning the switch on again starts a new count, as without the crash.
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(h.store.policy.lidAwake == .holding)
+    #expect(LidHoldRecord.read(from: h.store.dependencies.paths.lidHoldRecord)?.timeLimitReached == false)
+}
+
+@MainActor
+@Test func aRecordFromAnotherBootOrWithTheSwitchOffIsDropped() async throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let oldBoot = LidHoldRecord(since: now - 13 * 3600, timeLimitReached: true, bootTime: Harness.boot - 86_400)
+    let h = try lidHarness(record: oldBoot, settings: Settings(lidAwake: true, lidAwakeScope: .always, lidHoldCapHours: 12))
+    defer { h.cleanUp() }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .holding)
+    #expect(h.store.policy.lidHoldSince == h.store.dependencies.clock.now())
+
+    let sameBoot = LidHoldRecord(since: now - 13 * 3600, timeLimitReached: true, bootTime: Harness.boot)
+    let off = try lidHarness(record: sameBoot, settings: Settings(lidAwake: false))
+    defer { off.cleanUp() }
+    #expect(!FileManager.default.fileExists(atPath: off.store.dependencies.paths.lidHoldRecord.path(percentEncoded: false)))
+}
+
+@MainActor
+@Test func theRecordFollowsTheHoldAndACleanQuitRemovesIt() async throws {
+    let h = try lidHarness(record: nil, settings: Settings(lidAwake: true, lidAwakeScope: .always))
+    defer { h.cleanUp() }
+    let url = h.store.dependencies.paths.lidHoldRecord
+    _ = h.store.start()
+    await tick(h)
+    let written = try #require(LidHoldRecord.read(from: url))
+    #expect(written.since == h.store.policy.lidHoldSince && !written.timeLimitReached && written.bootTime == Harness.boot)
+    _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
+    #expect(LidHoldRecord.read(from: url) == nil, "the hold ended")
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(LidHoldRecord.read(from: url) != nil)
+    h.store.stop()
+    #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+}
+
+@Test func theBootTimeReadsAndARecordRoundTrips() throws {
+    let boot = try #require(SystemBoot.time())
+    #expect(boot < Date() && boot > Date(timeIntervalSince1970: 1_600_000_000))
+    let record = LidHoldRecord(since: Date(timeIntervalSince1970: 1_800_000_000), timeLimitReached: true, bootTime: boot)
+    let url = FileManager.default.temporaryDirectory.appending(path: "lt-lid-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try record.write(to: url)
+    let read = try #require(LidHoldRecord.read(from: url))
+    #expect(read.since == record.since && read.timeLimitReached)
+    #expect(read.isFromBoot(boot) && !read.isFromBoot(boot + 5) && !read.isFromBoot(nil))
 }

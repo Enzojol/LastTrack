@@ -329,7 +329,9 @@ public enum Policy {
         if forbidHold && next == .holding { next = .ready }
 
         if next == .holding {
-            let since = (previous == .holding && !restarted ? state.lidHoldSince : nil) ?? input.now
+            // `lidHoldSince` is nil unless the hold was already running, or carried over by the app
+            // from a run that crashed (`LidHoldRecord`).
+            let since = (restarted ? nil : state.lidHoldSince) ?? input.now
             state.lidHoldSince = since
             let cap = TimeInterval(settings.lidHoldCapHours) * 3600
             if settings.lidHoldCapHours > 0, input.now.timeIntervalSince(since) >= cap {

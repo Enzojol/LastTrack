@@ -91,6 +91,9 @@ final class AppStore {
     /// marker file. Set at fire time, or adopted at launch from a fresh marker.
     private(set) var pendingShutdown: ShutdownPending?
     @ObservationIgnored private var lastWorkPresent: Bool?
+    /// The `LidHoldRecord` last written (or restored), nil when none is on disk.
+    @ObservationIgnored private var lidHoldRecorded: LidHoldRecord?
+    @ObservationIgnored private let bootTime: Date?
     @ObservationIgnored private var lastScanHealth: String?
     @ObservationIgnored private var lastFailure: String?
 
@@ -131,6 +134,7 @@ final class AppStore {
         self.countdown = countdown
         defaults = dependencies.settingsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         launchAgent = LaunchAgentFile(paths: dependencies.paths)
+        bootTime = dependencies.bootTime()
         let now = dependencies.clock.now()
         let settings = Settings.load(from: defaults)
         self.settings = settings
@@ -140,6 +144,7 @@ final class AppStore {
             snapshot: .empty(at: now), policy: .initial, settings: settings, power: .unknown, now: now,
             launchAtLogin: launchAgent.isInstalled, dryRun: dependencies.dryRun)
         adoptPendingShutdown(now: now)
+        restoreLidHold()
     }
 
     private var log: any EventLogging { dependencies.log }
@@ -215,6 +220,8 @@ final class AppStore {
         if policy.idleAssertionHeld {
             try? dependencies.power.setIdleAssertion(false)
         }
+        // A clean quit ends the hold, so the next launch starts a new count.
+        try? FileManager.default.removeItem(at: dependencies.paths.lidHoldRecord)
         log.log("quit: Last Track stopped")
     }
 
@@ -338,6 +345,7 @@ final class AppStore {
             commands: commands, ownsSleepDisabled: gathered.ownsSleepDisabled, sleptFor: sleptFor)
         let step = Policy.step(policy, input, shutdownIssued: shutdownIssued)
         policy = step.state
+        recordLidHold(now: now)
         logWorkChange(now: now)
         logScanHealth()
 
@@ -637,6 +645,48 @@ final class AppStore {
         shutdownIssued = true
         pendingShutdown = marker
         log.log("launch: shutdown fired \(Int(age)) s ago, holding nothing; follow-up helper \(marker.helper.map { String($0.pid) } ?? "none")")
+    }
+
+    /// At launch, after a crash (the file outlives only an unclean exit, in this boot): the lid
+    /// hold's count, or its reached time limit, carries over while the switch is still on, so a
+    /// KeepAlive relaunch cannot renew the limit.
+    private func restoreLidHold() {
+        let url = dependencies.paths.lidHoldRecord
+        guard let record = LidHoldRecord.read(from: url) else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        guard settings.lidAwake, record.isFromBoot(bootTime) else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        lidHoldRecorded = record
+        if record.timeLimitReached {
+            policy.lidAwake = .releasedTimeLimit
+            log.log("launch: the lid-closed hold had reached its time limit before the relaunch, still released")
+        } else {
+            policy.lidHoldSince = record.since
+            log.log("launch: the lid-closed hold's time limit counts on from before the relaunch")
+        }
+    }
+
+    /// Mirrors the lid hold's count to disk, written only when it changes.
+    private func recordLidHold(now: Date) {
+        let wanted: LidHoldRecord? = if policy.lidAwake == .releasedTimeLimit {
+            LidHoldRecord(since: lidHoldRecorded?.since ?? now, timeLimitReached: true, bootTime: bootTime)
+        } else if let since = policy.lidHoldSince {
+            LidHoldRecord(since: since, timeLimitReached: false, bootTime: bootTime)
+        } else {
+            nil
+        }
+        guard wanted != lidHoldRecorded else { return }
+        let url = dependencies.paths.lidHoldRecord
+        do {
+            if let wanted { try wanted.write(to: url) } else { try? FileManager.default.removeItem(at: url) }
+            lidHoldRecorded = wanted
+        } catch {
+            logFailure("lid hold record not written: \(error)")
+        }
     }
 
     /// Ends the pending state once it has outlived its follow-up, and cancels it when work is back.
