@@ -19,7 +19,8 @@ import Synchronization
 ///   lacks `finished: true`.
 /// - Workflow agent (`subagents/workflows/wf_<run>/`): running while the run has no
 ///   `<sessionId>/workflows/wf_<run>.json` summary and the journal has `started` without `result`
-///   for it. Workflow metas have no `finished` field. A completed run can hold agents that started
+///   or `failed` for it (a `failed` ends that agent id only; see `JournalCacheEntry.apply`).
+///   Workflow metas have no `finished` field. A completed run can hold agents that started
 ///   and never got a result (cancelled or failed): the summary file alone settles it.
 /// - Every child: dropped when its `.jsonl` was last written before the session process started
 ///   (it belongs to an earlier process of a resumed session, so it cannot be running), or when it
@@ -557,10 +558,17 @@ struct JournalCacheEntry: Equatable, Sendable {
     var finishedIDs: Set<String> = []
     var finishedKeys: Set<String> = []
 
+    /// A `result` settles both its agent and its key. A `failed` settles its agent only: the
+    /// workflow retries a failed key under the same key, so the key must stay open. A `started`
+    /// reopens its key, so a later attempt is listed even after a `result` for that key; the
+    /// agents that key had already settled stay settled.
     mutating func apply(_ event: JournalEvent) {
         switch event.kind {
         case .started:
             guard let id = event.agentID else { return }
+            if let key = event.key, finishedKeys.remove(key) != nil {
+                for agent in started where agent.key == key { finishedIDs.insert(agent.id) }
+            }
             let agent = StartedAgent(id: id, key: event.key, label: event.label, phase: event.phase)
             if let index = startedIndex[id] {
                 started[index] = agent
@@ -571,6 +579,8 @@ struct JournalCacheEntry: Equatable, Sendable {
         case .result:
             if let id = event.agentID { finishedIDs.insert(id) }
             if let key = event.key { finishedKeys.insert(key) }
+        case .failed:
+            if let id = event.agentID { finishedIDs.insert(id) }
         case .other:
             break
         }

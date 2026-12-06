@@ -67,8 +67,9 @@ struct AgentMeta: Equatable, Sendable {
 
 /// One line of a workflow run's `journal.jsonl`. Only the routing fields are kept: a `result`
 /// line also carries the agent's output, which is dropped as soon as the line is parsed.
+/// A `failed` line ends one agent; its key may be retried by a later `started` under a new id.
 struct JournalEvent: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case started, result, other }
+    enum Kind: Equatable, Sendable { case started, result, failed, other }
     var kind: Kind
     var agentID: String?
     var key: String?
@@ -80,6 +81,7 @@ struct JournalEvent: Equatable, Sendable {
         let kind: Kind = switch JSONValue.string(object["type"]) {
         case "started": .started
         case "result": .result
+        case "failed": .failed
         default: .other
         }
         return JournalEvent(
