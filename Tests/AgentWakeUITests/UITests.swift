@@ -51,6 +51,30 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     #expect(busyHeight > emptyHeight)
 }
 
+/// The longest English power line ("Power adapter · charge unreadable · temperature critical")
+/// does not fit in 320 pt: the popover grows by a line rather than cutting the reading off.
+@MainActor
+@Test func theLongestPowerLineWrapsInsteadOfBeingCut() throws {
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("agentwake-power-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+
+    let short = PopoverState.sampleEmpty()
+    var long = short
+    long.power = PowerReadings(
+        onBattery: false, batteryPercent: nil, thermal: .critical, lidClosed: false, sleepDisabled: false, batteryUnreadable: true)
+    let shortURL = folder.appendingPathComponent("short.png")
+    let longURL = folder.appendingPathComponent("long.png")
+    try Language.withLanguage(.english) {
+        try PreviewRenderer.renderPNG(short, to: shortURL)
+        try PreviewRenderer.renderPNG(long, to: longURL)
+    }
+    let shortHeight = try #require(pixelSize(of: shortURL)).height
+    let longHeight = try #require(pixelSize(of: longURL)).height
+    #expect(longHeight > shortHeight)
+}
+
 @MainActor
 @Test func rendersCountdownPanel() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("agentwake-countdown-\(UUID().uuidString).png")
@@ -102,6 +126,12 @@ private func writeReviewRenders(to folder: URL, suffix: String) throws {
     stress.lidAwake = .releasedBattery(percent: 12)
     stress.shutdown = .disarmed
     try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress2\(suffix).png"))
+
+    // The longest power line: on the adapter, charge unreadable, temperature critical.
+    var longPower = PopoverState.sampleBusyNight(now: now)
+    longPower.power = PowerReadings(
+        onBattery: false, batteryPercent: nil, thermal: .critical, lidClosed: false, sleepDisabled: false, batteryUnreadable: true)
+    try PreviewRenderer.renderPNG(longPower, to: folder.appendingPathComponent("agentwake-preview-power\(suffix).png"))
 }
 
 @MainActor

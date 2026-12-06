@@ -17,9 +17,13 @@ struct FooterBar: View {
                     .lineLimit(1)
             }
             HStack(spacing: 8) {
+                // Two lines at most: the longest readings ("Power adapter · charge unreadable ·
+                // temperature critical") do not fit in 320 pt, and a cut-off reading hides the
+                // part that matters.
                 numericText(state.power.summary, size: 11)
                     .foregroundStyle(Palette.tertiary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(L10n.current.powerAccessibility(state.power.summary))
                 Spacer(minLength: 0)
                 menu
