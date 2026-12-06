@@ -25,8 +25,11 @@ import Testing
         }
 
         #expect(inspector.arguments(pid: pid) == ["/bin/sleep", "30"])
-        // The system hides the environment of its own platform binaries (`/bin/sleep`): unknown.
-        #expect(inspector.environmentValue("PATH", pid: pid) == nil)
+        // The system usually hides the environment of its own platform binaries (`/bin/sleep`):
+        // unknown. Where it does not (a machine with system integrity protection off, such as a
+        // hosted build runner), the value read is the one the child inherited.
+        let path = inspector.environmentValue("PATH", pid: pid)
+        #expect(path == nil || path == ProcessInfo.processInfo.environment["PATH"])
         let start = try #require(inspector.startTime(pid: pid))
         #expect(abs(start.timeIntervalSince(before)) < 5)
         let expected = try #require(realpath(folder.path(percentEncoded: false), nil))

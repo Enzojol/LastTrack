@@ -51,7 +51,9 @@ jobs:
         run: scripts/check-version.sh --tag "$GITHUB_REF_NAME"
 
       - name: Test
-        run: swift test
+        # One test at a time: several tests bound real time, and a small shared runner under a
+        # fully parallel run is slow enough to cross those bounds.
+        run: swift test --no-parallel
 
       # Not run until the repository has an Apple Developer account. Secrets:
       #   MACOS_CERTIFICATE_P12       base64 of the exported Developer ID Application certificate (.p12)

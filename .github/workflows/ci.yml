@@ -40,7 +40,9 @@ jobs:
         run: swift build
 
       - name: Test
-        run: swift test
+        # One test at a time: several tests bound real time, and a small shared runner under a
+        # fully parallel run is slow enough to cross those bounds.
+        run: swift test --no-parallel
 
       - name: Build the app bundle and check the version
         run: |
