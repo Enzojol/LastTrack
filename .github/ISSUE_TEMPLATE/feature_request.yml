@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest an improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you write, please read the "What needs a discussion first" section of CONTRIBUTING.md. Changes to privileges, the shutdown path, network access or the safety chain need agreement on the approach before any code.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The behaviour you have in mind. A sketch of the command line or the popover is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Including doing it with the current commands, the skill or a script.
+  - type: dropdown
+    id: safety
+    attributes:
+      label: Does it touch any of these
+      multiple: true
+      options:
+        - Elevated rights (the sudoers rule, the boot-reset daemon, the administrator prompt)
+        - The shutdown path or the safety chain
+        - Network access
+        - What is read under ~/.claude
+        - The command-line JSON shape or exit codes
+        - None of these
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I could help build or test this.

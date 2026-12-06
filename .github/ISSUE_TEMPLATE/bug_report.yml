@@ -1,0 +1,67 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A few rules first:
+
+        - **Security vulnerability?** Do not file it here. Use "Report a vulnerability" in the repository's Security tab (see SECURITY.md).
+        - Please do not test switching (`awake on`, `shutdown arm`, ...) against your installed app to reproduce a bug. Use a dry-run instance (see CONTRIBUTING.md).
+        - `agentwake status` and `agentwake agents` print session titles and working directories. Look at them before pasting. `agentwake doctor` prints versions and permission states only.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from a running app if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `agentwake doctor`
+      description: Paste the whole output. Run `agentwake doctor --json` instead if you prefer.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code version
+      description: From `claude --version`. It also appears in the `doctor` output when a session is running.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it
+      options:
+        - scripts/install.sh from a clone
+        - A downloaded release
+        - Built with scripts/build-app.sh and run from build/
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log excerpt
+      description: The relevant lines of `~/Library/Logs/AgentWake/agentwake.log`. The log holds no session names or conversation text.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues first.
+          required: true
+        - label: I did not paste conversation contents or anything private.
+          required: true
