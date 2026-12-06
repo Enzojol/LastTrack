@@ -8,7 +8,7 @@ First public version. The date is set when the version is tagged.
 
 ### Added
 
-- Menu-bar app for macOS 14 and later (tested on macOS 26 only) that lists the Claude Code agents working right now: working sessions, the Agent-tool subagents and workflow agents running under them, background commands, and sessions waiting for an answer, each with the time it has been in that state. No hook is installed; the app reads the files Claude Code already writes under `~/.claude`.
+- Menu-bar app for macOS 14 and later (tested on macOS 26 only) that lists the coding agents working right now: Claude Code sessions with their Agent-tool subagents, workflow agents and background commands, Codex sessions, other agent tools, and sessions waiting for an answer, each with the time it has been in that state. No hook is installed; the app reads the files Claude Code and Codex already write and the process table.
 - Idle-sleep prevention while agents work (and for 60 s after), on by default, no permission needed.
 - Lid-closed switch: keeps the Mac awake with the lid closed, either only while agents work or until switched off. Releases below a battery floor (15 % by default) and when the Mac runs hot.
 - Shutdown-when-done switch: after the last agent has been idle for a grace period (2 minutes by default) a 60 second cancellable countdown starts, then the Mac is asked to shut down. Never armed at launch.

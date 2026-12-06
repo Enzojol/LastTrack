@@ -35,10 +35,8 @@ body:
   - type: input
     id: claude-version
     attributes:
-      label: Claude Code version
-      description: From `claude --version`. It also appears in the `doctor` output when a session is running.
-    validations:
-      required: true
+      label: Agent and version, if an agent is involved
+      description: For example Claude Code from `claude --version` or Codex from `codex --version`. Claude Code's version also appears in the `doctor` output when a session is running.
   - type: dropdown
     id: install
     attributes:

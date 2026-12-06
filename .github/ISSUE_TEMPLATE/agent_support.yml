@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Today only Claude Code is supported; Codex is next on the roadmap. The app finds agents without hooks where it can, so the most useful thing you can give is facts about what the agent writes to disk or exposes locally. **Do not paste conversation contents, tokens or credentials.** File names, key names and folder layouts are enough.
+        Claude Code and Codex are read from their files, and other tools by their process (see docs/COMPATIBILITY.md for the list). Better support for another agent, or for a tool not on that list, is what this form is for. The app finds agents without hooks where it can, so the most useful thing you can give is facts about what the agent writes to disk or exposes locally. **Do not paste conversation contents, tokens or credentials.** File names, key names and folder layouts are enough.
   - type: input
     id: agent
     attributes:
