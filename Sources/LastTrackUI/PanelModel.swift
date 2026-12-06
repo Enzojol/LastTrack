@@ -46,6 +46,11 @@ struct PanelModel: Equatable {
         }
     }
 
+    struct Standby: Equatable {
+        var canSleep: String?
+        var invite: String
+    }
+
     struct SwitchModel: Equatable {
         var title: String
         var isOn: Bool
@@ -59,6 +64,9 @@ struct PanelModel: Equatable {
     var subline: String?
     var legends: [LegendItem]
     var showsTracks: Bool
+    /// Under the dashes of the idle display (nil while tracks show): the bright line only when
+    /// nothing holds the Mac awake or shuts it down, then the invitation to start a session.
+    var standby: Standby?
     var shutdown: SwitchModel
     var lid: SwitchModel
     /// Under the shutdown switch: the Automation consent is missing or refused.
@@ -86,6 +94,15 @@ struct PanelModel: Equatable {
             legends.append(LegendItem(text: strings.dryRunBadge, lit: true, amber: true))
         }
         showsTracks = !state.isEmpty
+        if showsTracks {
+            standby = nil
+        } else {
+            // "The Mac can sleep" would be false while the lid rule holds, sleep is stuck off,
+            // another process blocks idle sleep, or a shutdown or its follow-up is on its way.
+            let heldOrEnding = state.lidAwake == .holding || state.sleepDisabledStuck || state.idleSleepPrevented
+                || state.countdownSecondsLeft != nil || state.pendingSleepSecondsLeft != nil
+            standby = Standby(canSleep: heldOrEnding ? nil : strings.standbyCanSleep, invite: strings.standbyInvite)
+        }
         dryRun = state.dryRun
 
         let shutdownDetail: Detail

@@ -60,7 +60,7 @@ struct DisplayPanel: View {
             if model.showsTracks {
                 AgentList(state: state, now: now)
             } else {
-                IdleWindow()
+                IdleWindow(standby: model.standby)
             }
         }
         .padding(.horizontal, 12)
@@ -70,17 +70,35 @@ struct DisplayPanel: View {
     }
 }
 
-/// Nobody at work: the time window in standby, dashes on ghost segments.
+/// Nobody at work: the time window in standby, dashes on ghost segments, and under them what the
+/// panel is for.
 private struct IdleWindow: View {
+    let standby: PanelModel.Standby?
+
     var body: some View {
-        HStack(spacing: 14) {
-            SegmentTime(text: "--", height: 34, unitSize: 17, digitGap: 7)
-            SegmentTime(text: "--", height: 34, unitSize: 17, digitGap: 7)
+        VStack(spacing: 14) {
+            HStack(spacing: 14) {
+                SegmentTime(text: "--", height: 34, unitSize: 17, digitGap: 7)
+                SegmentTime(text: "--", height: 34, unitSize: 17, digitGap: 7)
+            }
+            .accessibilityHidden(true)
+            if let standby {
+                VStack(spacing: 2) {
+                    if let canSleep = standby.canSleep {
+                        DisplayText(text: canSleep, size: 13, weight: 700, color: Palette.vfdCore, blur: 5)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    DisplayText(text: standby.invite, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 250)
+                .accessibilityElement(children: .combine)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 20)
-        .padding(.bottom, 12)
-        .accessibilityHidden(true)
+        .padding(.bottom, standby == nil ? 12 : 4)
     }
 }
 

@@ -51,6 +51,10 @@ public protocol Localization: Sendable {
 
     /// Headline with nobody at work: "Nobody at work"
     var nobodyAtWork: String { get }
+    /// On the idle display, under the dashes, when nothing holds the Mac awake: "The Mac can sleep."
+    var standbyCanSleep: String { get }
+    /// On the idle display, under the dashes: "Start a Claude Code session and it plays here."
+    var standbyInvite: String { get }
     /// "1 agent at work", "3 agents at work"
     func agentsAtWork(_ count: Int) -> String
     /// While waiting sessions alone hold the work present:

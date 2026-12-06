@@ -64,7 +64,7 @@ private func displayStrings() -> [String] {
     var strings = [
         s.nobodyAtWork, s.waitingForYou, s.suspended, s.countdownTitle(pending: false), s.countdownTitle(pending: true),
         s.countdownSubtitle(pending: false, dryRun: false), s.countdownSubtitle(pending: false, dryRun: true),
-        s.countdownSubtitle(pending: true, dryRun: false), "s", "min", "h",
+        s.countdownSubtitle(pending: true, dryRun: false), s.standbyCanSleep, s.standbyInvite, "s", "min", "h",
     ]
     for count in [0, 1, 2, 12] {
         strings += [s.agentsAtWork(count), s.moreChildren(count), s.backgroundCommands(count), s.idleCommands(count)]
@@ -323,6 +323,30 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
     #expect(model.shutdown.detail == .pending(state.pendingShutdownDetail!))
     #expect(model.shutdown.lamp == .dim)
     #expect(model.legends[2].lit)
+}
+
+@Test func theIdleDisplaySaysWhatThePanelIsFor() {
+    let empty = PopoverState.sampleEmpty()
+    #expect(PanelModel(empty).standby == .init(canSleep: L10n.current.standbyCanSleep, invite: L10n.current.standbyInvite))
+    #expect(PanelModel(PopoverState.sampleBusyNight()).standby == nil)
+
+    // Whatever keeps the Mac up or takes it down drops "the Mac can sleep", never the invitation.
+    let holds: [(inout PopoverState) -> Void] = [
+        { $0.lidAwake = .holding },
+        { $0.sleepDisabledStuck = true },
+        { $0.idleSleepPrevented = true },
+        { $0.shutdown = .countdown(secondsLeft: 43) },
+        { $0.pendingSleepSecondsLeft = 74 },
+    ]
+    for hold in holds {
+        var state = empty
+        hold(&state)
+        #expect(PanelModel(state).standby == .init(canSleep: nil, invite: L10n.current.standbyInvite))
+    }
+    var armed = empty
+    armed.shutdown = .waitingForAgent
+    armed.lidAwake = .ready
+    #expect(PanelModel(armed).standby?.canSleep == L10n.current.standbyCanSleep)
 }
 
 @Test func theHeadlineSplitsOnlyForTheWaitingHold() {
