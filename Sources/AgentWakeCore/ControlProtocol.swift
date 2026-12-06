@@ -154,12 +154,21 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var status: StatusReport?
     public var doctor: DoctorReport?
     public var error: ControlFailure?
+    /// Arm replies only: what arming did about the Automation consent.
+    public var automationConsent: AutomationConsent?
+    /// Arm replies only: a sentence to relay to the owner (consent requested or refused).
+    public var warning: String?
 
-    public init(ok: Bool, status: StatusReport? = nil, doctor: DoctorReport? = nil, error: ControlFailure? = nil) {
+    public init(
+        ok: Bool, status: StatusReport? = nil, doctor: DoctorReport? = nil, error: ControlFailure? = nil,
+        automationConsent: AutomationConsent? = nil, warning: String? = nil
+    ) {
         self.ok = ok
         self.status = status
         self.doctor = doctor
         self.error = error
+        self.automationConsent = automationConsent
+        self.warning = warning
     }
 
     public static func success(_ status: StatusReport) -> ControlResponse {
@@ -174,7 +183,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         ControlResponse(ok: false, error: ControlFailure(code: code, message: message))
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, status, doctor, error }
+    private enum CodingKeys: String, CodingKey { case ok, status, doctor, error, automationConsent, warning }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -182,6 +191,8 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         try c.encode(status, forKey: .status)
         try c.encode(doctor, forKey: .doctor)
         try c.encode(error, forKey: .error)
+        try c.encodeIfPresent(automationConsent, forKey: .automationConsent)
+        try c.encodeIfPresent(warning, forKey: .warning)
     }
 }
 

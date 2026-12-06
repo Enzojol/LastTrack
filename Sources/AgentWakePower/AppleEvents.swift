@@ -33,6 +33,19 @@ public struct LoginwindowShutdownEvent: ShutdownAppleEventSending {
         return .unknown
     }
 
+    /// Same targets as `permission()`, with `askUserIfNeeded` true: the one call that may show the
+    /// Automation dialog. Blocks while it is open.
+    func requestConsent() -> AppleEventPermission {
+        let targets = [NSAppleEventDescriptor(bundleIdentifier: "com.apple.loginwindow"), Self.systemProcessTarget()]
+        for target in targets {
+            guard let desc = target?.aeDesc else { continue }
+            let status = AEDeterminePermissionToAutomateTarget(desc, AEEventClass(kCoreEventClass), AEEventID(kAEShutDown), true)
+            let answer = Self.permission(forStatus: status)
+            if answer != .unknown { return answer }
+        }
+        return .unknown
+    }
+
     public static func permission(forStatus status: OSStatus) -> AppleEventPermission {
         switch Int(status) {
         case Int(noErr): .granted
@@ -66,5 +79,21 @@ public struct LoginwindowShutdownEvent: ShutdownAppleEventSending {
         return withUnsafeBytes(of: &psn) { bytes in
             NSAppleEventDescriptor(descriptorType: DescType(typeProcessSerialNumber), bytes: bytes.baseAddress, length: bytes.count)
         }
+    }
+}
+
+/// The real consent request on the loginwindow targets.
+public struct LoginwindowAutomationConsent: AutomationConsentRequesting {
+    public init() {}
+    public func requestConsent() -> AppleEventPermission { LoginwindowShutdownEvent().requestConsent() }
+}
+
+/// Dry run: logs the call and asks nothing.
+public struct DryRunAutomationConsent: AutomationConsentRequesting {
+    public let log: any EventLogging
+    public init(log: any EventLogging) { self.log = log }
+    public func requestConsent() -> AppleEventPermission {
+        log.log("dry-run: would ask for the Automation consent (loginwindow, kAEShutDown)")
+        return .unknown
     }
 }

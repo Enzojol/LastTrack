@@ -109,13 +109,17 @@ public struct PopoverState: Equatable, Sendable {
     /// "veille dans N s si le Mac est encore allumé" while a fired shutdown's follow-up is
     /// pending; the row then offers `Wording.cancel`.
     public var pendingShutdownDetail: String?
+    /// Under the shutdown switch while it is on and the Automation consent is missing or refused.
+    public var automationConsentLine: String?
 
     public init(
         agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
-        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil
+        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil,
+        automationConsentLine: String? = nil
     ) {
         self.pendingShutdownDetail = pendingShutdownDetail
+        self.automationConsentLine = automationConsentLine
         self.agentCount = agentCount
         self.sessions = sessions
         self.waiting = waiting
@@ -131,7 +135,8 @@ public struct PopoverState: Equatable, Sendable {
     /// Built by the app every tick from the latest snapshot and policy state.
     public init(
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
-        launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil
+        launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
+        automationPermission: AppleEventPermission = .unknown
     ) {
         let agentCount = snapshot.agentCount
         self.init(
@@ -148,7 +153,17 @@ public struct PopoverState: Equatable, Sendable {
             dryRun: dryRun,
             bar: BarItemState(agentCount: agentCount, lidAwake: policy.lidAwake, shutdown: policy.shutdown),
             pendingShutdownDetail: policy.shutdown == .disarmed && pendingShutdown?.helper != nil
-                ? pendingShutdown?.detail(now: now) : nil)
+                ? pendingShutdown?.detail(now: now) : nil,
+            automationConsentLine: policy.shutdown == .disarmed || dryRun
+                ? nil : Self.consentLine(automationPermission))
+    }
+
+    static func consentLine(_ permission: AppleEventPermission) -> String? {
+        switch permission {
+        case .wouldPrompt: AutomationConsent.requestedWarning
+        case .denied: AutomationConsent.deniedWarning
+        case .granted, .unknown: nil
+        }
     }
 
     /// More than `Tunables.maxChildrenBeforeTruncation` children: keep the

@@ -27,6 +27,9 @@ final class AppStore {
     private(set) var snapshot: Snapshot
     private(set) var readings: PowerReadings = .unknown
     private(set) var privilege: PrivilegeStatus = .unknown
+    /// Apple-event permission of the graceful shutdown, probed without prompting on the privilege
+    /// refresh and after a consent request.
+    private(set) var automationPermission: AppleEventPermission = .unknown
     private(set) var launchAtLogin: Bool
     private(set) var installingPrivilege = false
 
@@ -50,6 +53,8 @@ final class AppStore {
     @ObservationIgnored private var tickRequested = false
     @ObservationIgnored private var tickWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var privilegeCheckedAt: Date?
+    /// True while the Automation consent dialog is open (its call has not returned).
+    @ObservationIgnored private(set) var consentRequestInFlight = false
     /// Set once a real (not dry-run) shutdown has been executed: nothing may be held after it.
     /// Cleared by `cancelPendingShutdown`, by a wake, or once the pending state expires.
     @ObservationIgnored private(set) var shutdownIssued = false
@@ -190,6 +195,7 @@ final class AppStore {
         var snapshot: Snapshot
         var readings: PowerReadings
         var privilege: PrivilegeStatus?
+        var automationPermission: AppleEventPermission?
         var ownsSleepDisabled: Bool
     }
 
@@ -212,12 +218,14 @@ final class AppStore {
             return Gathered(
                 snapshot: deps.scan(), readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
+                automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
                 ownsSleepDisabled: !deps.paths.existingOwnershipFlags().isEmpty)
         }.value
         guard !stopped else { return }
 
         let now = deps.clock.now()
         if let fresh = gathered.privilege { updatePrivilege(fresh, at: now) }
+        if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
         snapshot = gathered.snapshot
         readings = gathered.readings
 
@@ -448,7 +456,8 @@ final class AppStore {
     private func publish(now: Date) {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
-            launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown)
+            launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
+            automationPermission: automationPermission)
     }
 
     // MARK: Commands
@@ -460,6 +469,51 @@ final class AppStore {
         cancelPendingShutdown(reason: "user command")
         pendingCommands.append(command)
         kick()
+        if case .armShutdown = command {
+            Task { _ = await askAutomationConsentIfNeeded() }
+        }
+    }
+
+    /// Arming in real mode: when the graceful shutdown would need the Automation consent, open the
+    /// macOS dialog now, while the owner is at the Mac, rather than at shutdown time. The dialog
+    /// blocks its caller until answered, so it runs on its own thread and is never awaited here
+    /// (a socket reply must not wait for it). macOS does not ask again after a refusal: denied
+    /// only warns.
+    func askAutomationConsentIfNeeded() async -> AutomationConsent {
+        guard !dependencies.dryRun else { return .unknown }
+        let shutdown = dependencies.shutdown
+        let permission = await Task.detached { shutdown.appleEventPermission() }.value
+        updateAutomationPermission(permission)
+        switch permission {
+        case .granted: return .granted
+        case .denied: return .denied
+        case .unknown: return .unknown
+        case .wouldPrompt:
+            guard !consentRequestInFlight else { return .requested }
+            consentRequestInFlight = true
+            log.log("shutdown: asking for the Automation consent")
+            let consent = dependencies.consent
+            Thread.detachNewThread { [weak self] in
+                let answer = consent.requestConsent()
+                let fresh = shutdown.appleEventPermission()
+                Task { @MainActor [weak self] in self?.consentRequestFinished(answer: answer, fresh: fresh) }
+            }
+            return .requested
+        }
+    }
+
+    private func consentRequestFinished(answer: AppleEventPermission, fresh: AppleEventPermission) {
+        consentRequestInFlight = false
+        log.log("shutdown: Automation consent answered \(answer.rawValue)")
+        updateAutomationPermission(fresh == .unknown ? answer : fresh)
+        publish(now: dependencies.clock.now())
+    }
+
+    private func updateAutomationPermission(_ fresh: AppleEventPermission) {
+        if fresh != automationPermission {
+            log.log("automation: \(automationPermission.rawValue) -> \(fresh.rawValue)")
+        }
+        automationPermission = fresh
     }
 
     /// The control socket handler runs on the cooperative pool; the work happens on the main actor.
@@ -495,8 +549,13 @@ final class AppStore {
             }
             cancelPendingShutdown(reason: "control request")
             pendingCommands.append(command)
+            var consent: AutomationConsent?
+            if case .armShutdown = command { consent = await askAutomationConsentIfNeeded() }
             await tickNow()
-            return .success(statusReport())
+            var response = ControlResponse.success(statusReport())
+            response.automationConsent = consent
+            response.warning = consent?.warning
+            return response
         }
     }
 
@@ -538,9 +597,10 @@ final class AppStore {
         if probed.privilege == .missing {
             notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
         }
+        if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
         switch probed.appleEvent {
-        case .wouldPrompt: notes.append("L’extinction propre demandera une autorisation d’automatisation la première fois.")
-        case .denied: notes.append("Automatisation de loginwindow refusée : l’extinction passera par sudo ou la mise en veille.")
+        case .wouldPrompt: notes.append(AutomationConsent.notYetAskedNote)
+        case .denied: notes.append(AutomationConsent.deniedNote)
         default: break
         }
         let running = Bundle.main.bundleURL.standardizedFileURL.path(percentEncoded: false)

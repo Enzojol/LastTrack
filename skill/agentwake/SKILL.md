@@ -109,5 +109,5 @@ One line, keys always present, unknown values `null`:
 
 - "What is running?" run `agentwake status` and summarize; use `--json` if you need to compare numbers.
 - "Keep the Mac awake while this runs": `agentwake awake on`. If it exits 3, report that the privilege rule is missing.
-- "Shut the Mac down when everything is done" (explicitly asked): `agentwake shutdown arm`, then confirm with `agentwake status --json` that `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`agentwake shutdown disarm`).
+- "Shut the Mac down when everything is done" (explicitly asked): `agentwake shutdown arm`, then confirm with `agentwake status --json` that `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`agentwake shutdown disarm`). If the arm prints a line starting with "Attention :" (with `--json`, on stderr; the reply also has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, and `warning`), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down (or be forced off if the sudoers rule is installed).
 - Before ending a long session where you armed it for the user: do nothing more. Do not disarm on your own.

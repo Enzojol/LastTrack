@@ -12,6 +12,8 @@ struct AppDependencies: Sendable {
     var shutdown: any ShutdownExecuting
     /// Finds and stops the shutdown follow-up helper. Production: `SystemHelperProcesses`.
     var helpers: any HelperProcessControlling = SystemHelperProcesses()
+    /// Opens the Automation consent dialog at arm time, real mode only. Tests inject a fake.
+    var consent: any AutomationConsentRequesting = NoAutomationConsent()
     var log: any EventLogging
     var clock: any WallClock
     var dryRun: Bool
@@ -39,6 +41,7 @@ struct AppDependencies: Sendable {
             shutdown: PowerModule.shutdownExecutor(
                 dryRun: dryRun, power: power, log: log, appPath: reopenPath(paths: paths),
                 logPath: paths.logFile.path(percentEncoded: false)),
+            consent: dryRun ? DryRunAutomationConsent(log: log) : LoginwindowAutomationConsent(),
             log: log,
             clock: SystemWallClock(),
             dryRun: dryRun,
@@ -64,4 +67,9 @@ struct AppDependencies: Sendable {
         // A suite named after the app's own bundle id is refused by Foundation; it is `.standard` then.
         return mainBundleIdentifier == AgentWakeVersion.bundleIdentifier ? nil : AgentWakeVersion.bundleIdentifier
     }
+}
+
+/// Default for configurations that must never ask: answers unknown, shows nothing.
+struct NoAutomationConsent: AutomationConsentRequesting {
+    func requestConsent() -> AppleEventPermission { .unknown }
 }

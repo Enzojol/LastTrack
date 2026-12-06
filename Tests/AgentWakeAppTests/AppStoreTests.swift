@@ -60,6 +60,7 @@ private struct Harness {
     init(
         privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil, dryRun: Bool = true,
         supportDirectory: URL? = nil, shutdown: (any ShutdownExecuting)? = nil,
+        consent: any AutomationConsentRequesting = NoAutomationConsent(),
         prepare: (AgentWakePaths, UserDefaults) throws -> Void = { _, _ in }
     ) throws {
         home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -78,7 +79,8 @@ private struct Harness {
         let dependencies = AppDependencies(
             paths: paths,
             scan: { snapshots.get() }, power: power,
-            shutdown: shutdown ?? DryRunShutdownExecutor(power: power, log: log), helpers: helpers, log: log, clock: clock,
+            shutdown: shutdown ?? DryRunShutdownExecutor(power: power, log: log), helpers: helpers, consent: consent,
+            log: log, clock: clock,
             dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false)
         store = AppStore(dependencies: dependencies, countdown: countdown)
     }
@@ -649,4 +651,136 @@ func aFreshMarkerAtLaunchHoldsNothingOnTheFirstTick(_ withMarker: Bool) async th
     #expect(h.store.pendingShutdown == nil)
     #expect(!h.store.shutdownIssued)
     #expect(h.helpers.terminated.isEmpty)
+}
+
+// MARK: Automation consent at arm time
+
+/// Executor whose permission probe answers what the test sets; it never runs tiers.
+private final class PermissionExecutor: ShutdownExecuting {
+    private let current: Mutex<AppleEventPermission>
+    init(_ permission: AppleEventPermission) { current = Mutex(permission) }
+    func set(_ permission: AppleEventPermission) { current.withLock { $0 = permission } }
+    func appleEventPermission() -> AppleEventPermission { current.withLock { $0 } }
+    func execute() async -> [ShutdownTierResult] { [] }
+}
+
+/// Stands for the consent dialog: blocks until released, counts its calls.
+private final class BlockingConsent: AutomationConsentRequesting {
+    private let calls = Mutex(0)
+    let release = DispatchSemaphore(value: 0)
+    let answer: AppleEventPermission
+    init(answer: AppleEventPermission = .granted) { self.answer = answer }
+    var callCount: Int { calls.withLock { $0 } }
+    func requestConsent() -> AppleEventPermission {
+        calls.withLock { $0 += 1 }
+        release.wait()
+        return answer
+    }
+}
+
+@MainActor
+private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
+@MainActor
+@Test func armingWithAConsentStillToGiveAsksOnceAndRepliesWithoutWaitingForTheDialog() async throws {
+    let executor = PermissionExecutor(.wouldPrompt)
+    let consent = BlockingConsent(answer: .granted)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: consent)
+    defer {
+        consent.release.signal()
+        h.cleanUp()
+    }
+
+    let response = await h.store.respond(to: .armShutdown(grace: nil))
+    // The reply is here while the fake dialog is still blocked.
+    #expect(response.ok)
+    #expect(response.automationConsent == .requested)
+    #expect(response.warning == AutomationConsent.requestedWarning)
+    await waitUntil { consent.callCount == 1 }
+    #expect(consent.callCount == 1)
+    #expect(h.store.consentRequestInFlight)
+    #expect(h.store.popover.automationConsentLine == AutomationConsent.requestedWarning)
+
+    // A second arm while the dialog is open does not open another one.
+    let again = await h.store.respond(to: .armShutdown(grace: nil))
+    #expect(again.automationConsent == .requested)
+
+    executor.set(.granted)
+    consent.release.signal()
+    await waitUntil { !h.store.consentRequestInFlight }
+    #expect(consent.callCount == 1)
+    #expect(h.store.automationPermission == .granted)
+    #expect(h.store.popover.automationConsentLine == nil)
+}
+
+@MainActor
+@Test func aDryRunNeverAsksForTheConsent() async throws {
+    let consent = BlockingConsent()
+    let h = try Harness(dryRun: true, shutdown: PermissionExecutor(.wouldPrompt), consent: consent)
+    defer {
+        consent.release.signal()
+        h.cleanUp()
+    }
+    let response = await h.store.respond(to: .armShutdown(grace: nil))
+    h.store.perform(.armShutdown(grace: nil))
+    await h.store.tickNow()
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(consent.callCount == 0)
+    #expect(response.automationConsent == .unknown)
+    #expect(response.warning == nil)
+    #expect(h.store.popover.automationConsentLine == nil)
+}
+
+@MainActor
+@Test(arguments: [AppleEventPermission.granted, .denied])
+func aConsentAlreadyDecidedIsNeverAskedAgain(_ permission: AppleEventPermission) async throws {
+    let consent = BlockingConsent()
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(permission), consent: consent)
+    defer {
+        consent.release.signal()
+        h.cleanUp()
+    }
+    let response = await h.store.respond(to: .armShutdown(grace: nil))
+    #expect(consent.callCount == 0)
+    if permission == .granted {
+        #expect(response.automationConsent == .granted)
+        #expect(response.warning == nil)
+        #expect(h.store.popover.automationConsentLine == nil)
+    } else {
+        #expect(response.automationConsent == .denied)
+        #expect(response.warning == AutomationConsent.deniedWarning)
+        #expect(h.store.popover.automationConsentLine == AutomationConsent.deniedWarning)
+    }
+}
+
+@MainActor
+@Test func thePopoverArmAlsoAsksAndTheLineGoesWhenDisarmed() async throws {
+    let consent = BlockingConsent()
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(.wouldPrompt), consent: consent)
+    defer {
+        consent.release.signal()
+        h.cleanUp()
+    }
+    h.store.perform(.armShutdown(grace: nil))
+    await waitUntil { consent.callCount == 1 }
+    await h.store.tickNow()
+    #expect(consent.callCount == 1)
+    #expect(h.store.popover.automationConsentLine == AutomationConsent.requestedWarning)
+    h.store.perform(.disarmShutdown)
+    await h.store.tickNow()
+    #expect(h.store.popover.automationConsentLine == nil)
+}
+
+@MainActor
+@Test func doctorSaysWhatHappensWithoutTheConsent() async throws {
+    let executor = PermissionExecutor(.denied)
+    let h = try Harness(dryRun: false, shutdown: executor)
+    defer { h.cleanUp() }
+    var doctor = try #require(await h.store.respond(to: .doctor).doctor)
+    #expect(doctor.notes.contains(AutomationConsent.deniedNote))
+    executor.set(.wouldPrompt)
+    doctor = try #require(await h.store.respond(to: .doctor).doctor)
+    #expect(doctor.notes.contains(AutomationConsent.notYetAskedNote))
 }

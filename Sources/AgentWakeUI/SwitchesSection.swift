@@ -18,6 +18,14 @@ struct SwitchesSection: View {
                 pendingCancel: pendingCancel,
                 onChange: { actions.setShutdownArmed($0) },
                 onRequestPermission: {})
+            if let line = state.automationConsentLine {
+                Text(line)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 9)
+            }
             Rectangle().fill(Palette.hairline).frame(height: 1)
             SwitchRow(
                 title: Wording.lidAwakeSwitchTitle,

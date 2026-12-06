@@ -368,7 +368,7 @@ import Testing
             AgentWake · diagnostic
 
               Règle sudoers            absente
-              Événement Apple          demandera une autorisation
+              Événement Apple          pas encore accordé : demandé quand vous armez l'extinction
               Lancer au démarrage      désactivé
               Veille bloquée par nous  non
               Simulation               non
@@ -527,4 +527,58 @@ import Testing
 
     let blind = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], scanFailed: true)))
     #expect(blind.contains("lecture des sessions impossible : l'extinction attend"))
+}
+
+private func armReply(_ consent: AutomationConsent) -> ControlResponse {
+    var response = ControlResponse.success(sampleReport())
+    response.automationConsent = consent
+    response.warning = consent.warning
+    return response
+}
+
+@Test func anArmReplyWithAConsentWarningIsPrintedForTheOwner() async throws {
+    let socket = TempSocket()
+    let server = try startServer(on: socket) { _ in armReply(.requested) }
+    defer { server.stop() }
+    let capture = Capture()
+    let env = makeEnvironment(socket: socket.path, capture: capture)
+
+    let code = await offThePool { CLI.run(arguments: ["shutdown", "arm"], environment: env) }
+
+    #expect(code == 0)
+    #expect(capture.out.hasSuffix("Attention : autorisation d’automatisation demandée : répondez à la fenêtre\n"))
+}
+
+@Test func withJSONTheWarningGoesToStandardErrorAndStdoutStaysOneLine() async throws {
+    let socket = TempSocket()
+    let server = try startServer(on: socket) { _ in armReply(.denied) }
+    defer { server.stop() }
+    let capture = Capture()
+    let env = makeEnvironment(socket: socket.path, capture: capture)
+
+    let code = await offThePool { CLI.run(arguments: ["shutdown", "arm", "--json"], environment: env) }
+
+    #expect(code == 0)
+    #expect(capture.out.split(separator: "\n").count == 1)
+    #expect(capture.err.contains(AutomationConsent.deniedWarning))
+}
+
+@Test func theConsentFieldsTravelOnlyOnArmReplies() throws {
+    let plain = String(decoding: try ControlWire.encodeLine(ControlResponse.success(sampleReport())), as: UTF8.self)
+    #expect(!plain.contains("automationConsent"))
+    let armed = try ControlWire.encodeLine(armReply(.denied))
+    #expect(String(decoding: armed, as: UTF8.self).contains(#""automationConsent":"denied""#))
+    let decoded = try ControlWire.decodeLine(ControlResponse.self, from: armed)
+    #expect(decoded.automationConsent == .denied)
+    #expect(decoded.warning == AutomationConsent.deniedWarning)
+}
+
+@Test func doctorSaysWhatAMissingConsentMeans() {
+    func report(_ permission: AppleEventPermission) -> DoctorReport {
+        DoctorReport(
+            privilegeRule: .installed, appleEventPermission: permission, loginItem: .enabled, appVersion: "1",
+            cliVersion: "1", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: false, ownsSleepDisabled: false)
+    }
+    #expect(CLIRender.doctor(report(.denied)).contains("Événement Apple          refusé : veille à la place (extinction forcée avec la règle sudoers)"))
+    #expect(CLIRender.doctor(report(.wouldPrompt)).contains("pas encore accordé : demandé quand vous armez l'extinction"))
 }

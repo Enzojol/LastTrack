@@ -177,6 +177,13 @@ public protocol ShutdownExecuting: Sendable {
     func execute() async -> [ShutdownTierResult]
 }
 
+/// Opens the macOS Automation consent dialog for the graceful shutdown event when it is needed.
+/// Sends no event. Blocks until the owner answers, so it is never awaited on a request path.
+/// Never called in dry run or in tests.
+public protocol AutomationConsentRequesting: Sendable {
+    func requestConsent() -> AppleEventPermission
+}
+
 extension Array where Element == ShutdownTierResult {
     /// The pid of the detached helper the tiers handed the follow-up to, if any.
     public var delegatedHelperPID: Int32? {

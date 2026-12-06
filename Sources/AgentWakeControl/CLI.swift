@@ -190,7 +190,14 @@ private struct Runner {
                 if !env.dryRun, status.dryRun == true {
                     env.writeError("agentwake : attention, l'instance qui a répondu est une simulation (dry-run) : rien n'a changé pour de vrai.\n")
                 }
-                return emit(json ? .json(status) : .text(confirmation(status)))
+                // The consent warning is for the owner: on stdout in human mode, on stderr with
+                // --json so the JSON stays one parseable line.
+                var text = confirmation(status)
+                if let warning = response.warning {
+                    if json { env.writeError("agentwake : \(warning)\n") }
+                    text += "Attention : \(warning)\n"
+                }
+                return emit(json ? .json(status) : .text(text))
             }
             return refuse(response)
         case .failure(let failure):

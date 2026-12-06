@@ -80,6 +80,34 @@ public enum AppleEventPermission: String, Codable, Equatable, Sendable {
     case unknown
 }
 
+/// What arming did about the Automation consent the graceful shutdown needs.
+public enum AutomationConsent: String, Codable, Equatable, Sendable {
+    case granted
+    /// The macOS consent dialog was opened and waits for the owner.
+    case requested
+    case denied
+    case unknown
+
+    /// The owner-facing sentence for a consent that is missing or refused, nil otherwise. The same
+    /// words go under the shutdown switch, in the arm reply and (adapted) in doctor.
+    public var warning: String? {
+        switch self {
+        case .requested: Self.requestedWarning
+        case .denied: Self.deniedWarning
+        case .granted, .unknown: nil
+        }
+    }
+
+    public static let requestedWarning = "autorisation d’automatisation demandée : répondez à la fenêtre"
+    public static let deniedWarning =
+        "autorisation refusée : veille à la place (extinction forcée si la règle sudoers est installée). Réglages > Confidentialité > Automatisation"
+    /// Doctor, before any arm has asked.
+    public static let notYetAskedNote =
+        "Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, veille à la place (extinction forcée si la règle sudoers est installée)."
+    public static let deniedNote =
+        "Autorisation d’automatisation refusée : l’extinction mettra le Mac en veille à la place (extinction forcée si la règle sudoers est installée). Pour l’accorder : Réglages > Confidentialité et sécurité > Automatisation."
+}
+
 public enum LoginItemStatus: String, Codable, Equatable, Sendable {
     case enabled, disabled, unknown
 }

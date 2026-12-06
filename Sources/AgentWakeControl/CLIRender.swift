@@ -242,8 +242,8 @@ enum CLIRender {
     private static func appleEvent(_ value: AppleEventPermission) -> String {
         switch value {
         case .granted: "accordé"
-        case .denied: "refusé"
-        case .wouldPrompt: "demandera une autorisation"
+        case .denied: "refusé : veille à la place (extinction forcée avec la règle sudoers)"
+        case .wouldPrompt: "pas encore accordé : demandé quand vous armez l'extinction"
         case .unknown: "inconnu"
         }
     }
