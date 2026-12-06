@@ -32,9 +32,9 @@ Separately from the lid switch, the app keeps the Mac from going to idle sleep w
 | `agentwake doctor [--json]` | Sudoers rule, Apple-event permission, login item, versions | yes (partial output without) |
 | `agentwake --version`, `--help` | | no |
 
-Commands that need the app start it when it is installed in `~/Applications`, wait up to about 15 s, and retry.
+Commands that need the app start it when it is installed in `~/Applications`, wait up to about 15 s, and retry (never with `--dry-run`).
 
-`wait` counts the session that calls it. Run from inside a Claude Code session that is itself busy, it never returns. Use it from a plain shell, or from a script that runs after the session ends. Inside a session, poll `agentwake status --json` and look at `work.agentCount` instead if you really need to.
+Everything counts the session that calls it: `wait`, `work.present`, `agentCount` and `sessionCount`. From inside a Claude Code session that is busy (yours, while you run the command), `wait` never returns and polling until `agentCount` is 0 never ends. To wait for the other sessions from inside a session, poll `agentwake agents --json` until no entry of `sessions` has an `id` other than your own (`$CLAUDE_CODE_SESSION_ID`; its `pid` is `$CLAUDE_PID`). To act once everything, your own session included, is done, start `agentwake wait` from a detached script instead, for example `nohup sh -c 'agentwake wait && <next step>' >/dev/null 2>&1 &`: it returns after your session has ended its turn.
 
 `--json` also works on `awake`, `shutdown` and `doctor`. A switch command answers with the resulting status (same shape as `status`).
 
@@ -54,7 +54,7 @@ To try a switch without any real effect, use a dry-run instance, never the insta
 | 3 | refused, for example `awake on` while the privilege rule is not installed. The reason is on stderr in French. Tell the user: the rule is installed from the app's popover (one administrator prompt); do not try to work around it |
 | 4 | a switch command timed out, and the request may have been applied ("la requête a peut-être été appliquée" on stderr). The switch state read afterwards is on stdout (with `--json`, the status JSON), or stderr says "état inconnu". Do not resend blindly: check `agentwake status --json` first |
 
-On failure nothing is printed on stdout; read stderr.
+On failure stdout stays empty and the reason is on stderr, with two exceptions: `doctor` without `--json`, when the app is unreachable, prints a partial offline report on stdout ("diagnostic (app injoignable)": CLI and macOS versions only) and exits 1, while `doctor --json` prints nothing on stdout then; and exit 4 prints the switch state read after the timeout.
 
 ## `status --json`
 
