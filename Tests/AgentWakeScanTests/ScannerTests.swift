@@ -322,6 +322,40 @@ import Testing
     #expect(session.isWorking)
 }
 
+@Test(arguments: ["idle", "waiting"])
+func anUnknownSiblingKeepsTheMergedSessionUncertain(_ siblingStatus: String) throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    // A newer build writes a status this app does not know: that process may be working.
+    try home.write("sessions/50.json", #"{"pid":50,"sessionId":"dup","cwd":"/w/a","status":"\#(siblingStatus)","statusUpdatedAt":1796525000000}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"compacting","statusUpdatedAt":1796520000000}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [50, 51]), clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+    #expect(snapshot.sessions.count == 1)
+    let session = try #require(snapshot.sessions.first)
+    #expect(session.status == .unknown)
+    #expect(session.pid == 51)
+    #expect(snapshot.uncertainCount == 1)
+    // A day later: past any waiting patience, so only the uncertainty holds the shutdown off.
+    let later = FixtureHome.now.addingTimeInterval(86_400)
+    #expect(!WorkRule.isWorkPresent(snapshot.summary, now: later, waitingPatience: 600))
+    #expect(WorkRule.blocksShutdown(snapshot.summary, now: later, waitingPatience: 600))
+}
+
+@Test func aBusySiblingOutranksAnUnknownOne() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/50.json", #"{"pid":50,"sessionId":"dup","cwd":"/w/a","status":"busy","statusUpdatedAt":1796520000000}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"compacting","statusUpdatedAt":1796525000000}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [50, 51]), clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+    let session = try #require(snapshot.sessions.first)
+    #expect(session.status == .busy)
+    #expect(snapshot.summary.workingCount == 1)
+}
+
 @Test func aChildWrittenBetweenTheTwoStartsIsStillListed() throws {
     let home = try FixtureHome.empty()
     defer { home.remove() }

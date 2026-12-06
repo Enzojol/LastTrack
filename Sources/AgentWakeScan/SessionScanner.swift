@@ -175,16 +175,18 @@ public final class SessionScanner: Sendable {
         return (live.sorted { $0.file.pid < $1.file.pid }, unrecognized.count, false)
     }
 
-    /// One file standing for the group: the most active member (busy > waiting > idle > unknown,
+    /// One file standing for the group: the most active member (busy > unknown > waiting > idle,
     /// then the newest status) gives status, waitingFor, pid, entrypoint, name and `since`; the
     /// process start is the group's earliest, so a child written since any member started is kept.
+    /// An unknown member may be working: it outranks idle and waiting so the group stays uncertain
+    /// and keeps holding off the shutdown.
     static func merge(_ members: [(file: SessionFile, stat: FileStat)]) -> (file: SessionFile, stat: FileStat) {
         func rank(_ status: SessionStatus) -> Int {
             switch status {
             case .busy: 3
-            case .waiting: 2
-            case .idle: 1
-            case .unknown: 0
+            case .unknown: 2
+            case .waiting: 1
+            case .idle: 0
             }
         }
         guard var chosen = members.max(by: { a, b in
