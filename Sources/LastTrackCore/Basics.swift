@@ -63,9 +63,8 @@ public enum Tunables {
     /// Busy backstop: a session that reports busy while its process tree used no CPU (less than
     /// `shellActivityCPU` within `shellActivityWindow`) and its transcript did not grow for this
     /// long is `AgentSession.stalled`: uncertain, it keeps nothing awake and holds the end action off.
+    /// A Codex open turn with neither file growth nor CPU for this long is uncertain by the same rule.
     public static let busyBackstopAge: TimeInterval = 30 * 60
-    /// A Codex rollout file that grew within this window is a sign of life for an open turn.
-    public static let codexRecentWriteAge: TimeInterval = 5 * 60
     /// An agent watched only by its process (no file to read) is working while its process tree
     /// uses CPU, and idle after this long without (it then holds nothing).
     public static let processAgentQuietAge: TimeInterval = 10 * 60

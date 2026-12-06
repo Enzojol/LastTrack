@@ -19,9 +19,11 @@ import Foundation
 /// - Each file is tailed incrementally (offset and inode cached, a file that shrinks or is
 ///   replaced is read again from the start, a partial last line waits for the next pass).
 /// - Status: an open turn (`task_started` without its `task_complete` or `turn_aborted`) is busy
-///   when the file grew within `recentWriteAge` or the Codex process tree is active by the shared
-///   CPU rule within that window; with neither it is unknown (uncertain: holds the end action off,
-///   keeps nothing awake). No open turn is idle.
+///   until neither the file's growth nor the Codex process tree's activity (the shared CPU rule)
+///   has been seen for `quietAge`, the busy backstop's `Tunables.busyBackstopAge`, the same rule as
+///   a Claude session's; then it is unknown (uncertain: holds the end action off, keeps nothing
+///   awake). A long reasoning step or a quiet network-bound tool writes nothing and uses little
+///   CPU for minutes, and must not let the Mac sleep mid-turn. No open turn is idle.
 /// - A Codex whose files are all unreadable or of an unknown format, or that has no file yet, is
 ///   not claimed: the process-only watcher shows it by its CPU (F6). An unknown file beside known
 ///   ones counts as uncertain.
@@ -31,17 +33,17 @@ import Foundation
 public final class CodexRolloutProvider: AgentProviding {
     let sessionsDirectory: String
     let table: ProcessTableSource
-    let recentWriteAge: TimeInterval
+    let quietAge: TimeInterval
     private let state = Locked(CodexScanState())
 
     public convenience init(paths: LastTrackPaths, processes: any ProcessInspecting) {
         self.init(paths: paths, table: ProcessTableSource(processes: processes))
     }
 
-    init(paths: LastTrackPaths, table: ProcessTableSource, recentWriteAge: TimeInterval = Tunables.codexRecentWriteAge) {
+    init(paths: LastTrackPaths, table: ProcessTableSource, quietAge: TimeInterval = Tunables.busyBackstopAge) {
         sessionsDirectory = SessionScanner.directoryPath(paths.codexSessions)
         self.table = table
-        self.recentWriteAge = recentWriteAge
+        self.quietAge = quietAge
     }
 
     var processes: any ProcessInspecting { table.processes }
@@ -126,7 +128,7 @@ public final class CodexRolloutProvider: AgentProviding {
             guard rollout.recognizedLines > 0 else { continue }  // nothing written yet
             sessionsByInstance[owner, default: []].append(session(
                 file: file, rollout: rollout, pid: owner, cwd: info[owner]?.cwd,
-                cpuActive: cpuActive(owner, tree: tree, now: now, state: &state), now: now))
+                cpuActiveAt: cpuActiveAt(owner, tree: tree, now: now, state: &state), now: now))
         }
 
         var result = AgentProviderResult()
@@ -177,13 +179,13 @@ public final class CodexRolloutProvider: AgentProviding {
     }
 
     private func session(
-        file: RolloutFile, rollout: CodexRolloutState, pid: Int32, cwd processCwd: String?, cpuActive: Bool, now: Date
+        file: RolloutFile, rollout: CodexRolloutState, pid: Int32, cwd processCwd: String?, cpuActiveAt: Date?, now: Date
     ) -> AgentSession {
         let status: SessionStatus
         let since: Date
         if let start = rollout.openTurns.values.min() {
-            let grew = now.timeIntervalSince(file.stat.modified) < recentWriteAge
-            status = grew || cpuActive ? .busy : .unknown
+            let lastSignOfLife = max(file.stat.modified, cpuActiveAt ?? .distantPast)
+            status = now.timeIntervalSince(lastSignOfLife) < quietAge ? .busy : .unknown
             since = start
         } else {
             status = .idle
@@ -202,18 +204,18 @@ public final class CodexRolloutProvider: AgentProviding {
             source: .rollout)
     }
 
-    /// The instance's process tree is active by the shared CPU rule within `recentWriteAge`. A
-    /// CPU that cannot be read is no sign of life.
-    private func cpuActive(_ pid: Int32, tree: ProcessTree, now: Date, state: inout CodexScanState) -> Bool {
+    /// The last time the instance's process tree was active by the shared CPU rule. A CPU that
+    /// cannot be read is no sign of life.
+    private func cpuActiveAt(_ pid: Int32, tree: ProcessTree, now: Date, state: inout CodexScanState) -> Date? {
         let key = "cpu:\(pid)"
-        guard let cpu = tree.subtreeCPU(of: pid, cpu: processes.cpuTime(pid:)) else { return false }
+        guard let cpu = tree.subtreeCPU(of: pid, cpu: processes.cpuTime(pid:)) else { return nil }
         if !state.seen.contains(key) {
             state.seen.insert(key)
             var record = state.activity[key] ?? CPUActivity(cpu: cpu, at: now)
             record.observe(cpu: cpu, at: now)
             state.activity[key] = record
         }
-        return state.activity[key]?.isActive(at: now, within: recentWriteAge) ?? false
+        return state.activity[key]?.lastActiveAt
     }
 
     // MARK: Files

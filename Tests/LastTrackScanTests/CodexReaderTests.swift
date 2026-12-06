@@ -110,8 +110,8 @@ private func parse(_ line: String) -> CodexLine {
             workingDirectories: [70: "/w/launch"])
     }
 
-    func provider(recentWriteAge: TimeInterval = 300) -> CodexRolloutProvider {
-        CodexRolloutProvider(paths: codex.paths, table: ProcessTableSource(processes: processes), recentWriteAge: recentWriteAge)
+    func provider(quietAge: TimeInterval = Tunables.busyBackstopAge) -> CodexRolloutProvider {
+        CodexRolloutProvider(paths: codex.paths, table: ProcessTableSource(processes: processes), quietAge: quietAge)
     }
 
     func scan(_ provider: CodexRolloutProvider, at now: Date = FixtureHome.now, claimed: Set<Int32> = []) -> AgentProviderResult {
@@ -151,8 +151,14 @@ private func parse(_ line: String) -> CodexLine {
         let provider = provider()
         #expect(try #require(scan(provider).sessions.first).status == .busy, "a process seen for the first time is active")
 
-        // Six minutes later: the file has not grown and the process tree used no CPU.
-        let later = FixtureHome.now.addingTimeInterval(360)
+        // Six minutes later: the file has not grown and the process tree used no CPU, as during a
+        // long reasoning step or a quiet network-bound tool. Still busy: it keeps the Mac awake.
+        let six = try #require(scan(provider, at: FixtureHome.now.addingTimeInterval(360)).sessions.first)
+        #expect(six.status == .busy && six.countsForHolds)
+        #expect(try #require(scan(provider, at: FixtureHome.now.addingTimeInterval(29 * 60)).sessions.first).status == .busy)
+
+        // Past the busy backstop with no sign of life at all: uncertain.
+        let later = FixtureHome.now.addingTimeInterval(Tunables.busyBackstopAge + 60)
         let quiet = try #require(scan(provider, at: later).sessions.first)
         #expect(quiet.status == .unknown && quiet.isUncertain && !quiet.countsForHolds)
 
