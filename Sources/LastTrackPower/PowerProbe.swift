@@ -1,5 +1,6 @@
 import LastTrackCore
 import Foundation
+import CoreGraphics
 import IOKit
 import IOKit.ps
 
@@ -21,11 +22,16 @@ public protocol PowerProbing: Sendable {
     func thermal() -> ThermalLevel
     /// This Mac is known to have an internal battery, whether or not it can be read right now.
     func batteryPresent() -> Bool
+    /// A display other than the built-in one is online; nil when it cannot be read.
+    func externalDisplayConnected() -> Bool?
 }
 
 extension PowerProbing {
     /// A probe that does not say has no battery: a desktop never reads as unreadable.
     public func batteryPresent() -> Bool { false }
+
+    /// A probe that does not say sees no external display: a closing lid then locks (the safer side).
+    public func externalDisplayConnected() -> Bool? { nil }
 
     /// Missing values fall back to `PowerReadings.unknown`. `batteryUnreadable` is set when a
     /// battery is known to exist but neither source nor charge could be read, and when the Mac runs
@@ -43,6 +49,7 @@ extension PowerProbing {
             readings.batteryUnreadable = readings.onBattery || batteryPresent()
         }
         readings.thermal = thermal()
+        readings.externalDisplayConnected = externalDisplayConnected() ?? false
         return readings
     }
 }
@@ -92,6 +99,17 @@ public struct IOKitPowerProbe: PowerProbing {
     }
 
     public func thermal() -> ThermalLevel { ThermalLevel(ProcessInfo.processInfo.thermalState) }
+
+    /// CoreGraphics' online display list (no privilege, no prompt): any display that is not the
+    /// built-in panel. With the lid closed on an external display the built-in one is offline.
+    public func externalDisplayConnected() -> Bool? {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return nil }
+        guard count > 0 else { return false }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &displays, &count) == .success else { return nil }
+        return displays.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 }
+    }
 
     private func rootDomainBool(_ key: String) -> Bool? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
