@@ -34,9 +34,10 @@ import Foundation
 ///   A shutdown therefore only fires on a tick that is within tolerance of its deadline.
 /// - One `.log` line per state change (English, no transcript contents).
 ///
-/// Integration note: after a `.shutdown` effect the lid state is `.ready` for that step only. If
-/// the shutdown does not take effect and the switch is still on, the next step would hold again,
-/// so the app should stop stepping once it has executed a shutdown.
+/// After a `.shutdown` effect the state is disarmed and nothing in `PolicyState` remembers the
+/// shutdown, so a later step with the switch on (scope `always`, or work present) would hold again
+/// while the shutdown tiers are still running. The app must therefore call
+/// `step(_:_:shutdownIssued: true)` from the moment it executes a real shutdown until it exits.
 ///
 /// Same input, same output: the app's correctness rests on this being deterministic.
 public enum Policy {
@@ -45,6 +46,12 @@ public enum Policy {
     static let clockGapTolerance: TimeInterval = Tunables.tickInterval * 5
 
     public static func step(_ previous: PolicyState, _ input: PolicyInput) -> PolicyStep {
+        step(previous, input, shutdownIssued: false)
+    }
+
+    /// `shutdownIssued`: the app has executed a real `.shutdown`. Nothing is held then, whatever the
+    /// switch says, because SleepDisabled would survive the reboot; everything else is unchanged.
+    public static func step(_ previous: PolicyState, _ input: PolicyInput, shutdownIssued: Bool) -> PolicyStep {
         let now = input.now
         var state = previous
         var settings = input.settings.clamped()
@@ -62,8 +69,8 @@ public enum Policy {
         // but its effects are appended after the lid effects.
         let shutdown = advanceShutdown(state.shutdown, work: work, now: now)
         advanceLid(
-            &state, settings: settings, input: input, work: work, shutdownFires: shutdown.fires,
-            effects: &effects)
+            &state, settings: settings, input: input, work: work,
+            forbidHold: shutdown.fires || shutdownIssued, effects: &effects)
         state.shutdown = shutdown.state
         effects += shutdown.effects
 
@@ -115,7 +122,7 @@ public enum Policy {
 
     private static func advanceLid(
         _ state: inout PolicyState, settings: Settings, input: PolicyInput, work: Bool,
-        shutdownFires: Bool, effects: inout [PolicyEffect]
+        forbidHold: Bool, effects: inout [PolicyEffect]
     ) {
         let previous = state.lidAwake
         var next: LidAwakeState
@@ -133,7 +140,7 @@ public enum Policy {
         }
 
         // Nothing may be held into a shutdown (SleepDisabled would survive the reboot).
-        if shutdownFires && next == .holding { next = .ready }
+        if forbidHold && next == .holding { next = .ready }
 
         let hold = next == .holding
         if hold != state.sleepDisabledRequested {

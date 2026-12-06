@@ -495,6 +495,43 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     #expect(step.state.shutdown == .disarmed)
 }
 
+@Test func afterAShutdownTheLidStaysReleasedOnlyWhenTheAppSaysItWasIssued() {
+    let settings = lidSettings(scope: .always)
+    var state = PolicyState(
+        lidAwake: .holding, shutdown: .countdown(grace: 0, endsAt: at(60)), sleepDisabledRequested: true,
+        idleAssertionHeld: true, lastWorkAt: at(-100))
+    let fired = Policy.step(state, input(60, settings: settings))
+    #expect(nonLog(fired.effects) == release + [.shutdown])
+    state = fired.state
+
+    // Without the flag the next tick holds again: this is why the app must pass it.
+    #expect(nonLog(Policy.step(state, input(62, working: 1, settings: settings)).effects) == hold)
+
+    // With it, nothing is acquired over many ticks, with or without work.
+    for t in stride(from: 62.0, through: 200, by: 2) {
+        let step = Policy.step(state, input(t, working: Int(t) % 3 == 0 ? 1 : 0, settings: settings), shutdownIssued: true)
+        #expect(nonLog(step.effects).isEmpty, "t=\(t): \(step.effects)")
+        #expect(step.state.lidAwake == .ready)
+        #expect(!step.state.sleepDisabledRequested && !step.state.idleAssertionHeld)
+        state = step.state
+    }
+}
+
+@Test func shutdownIssuedReleasesAHoldThatSomehowRemained() {
+    let state = PolicyState(lidAwake: .holding, sleepDisabledRequested: true, idleAssertionHeld: true, lastWorkAt: at(0))
+    let step = Policy.step(state, input(2, working: 1, settings: lidSettings()), shutdownIssued: true)
+    #expect(nonLog(step.effects) == release)
+    #expect(step.state.lidAwake == .ready)
+}
+
+@Test func shutdownIssuedChangesNothingElse() {
+    // The two-argument step is the flagged one with `false`; the flag only touches the lid.
+    let state = PolicyState(shutdown: .armed(grace: 30, workSeen: true, idleSince: at(0)), lastWorkAt: at(-5))
+    let value = input(40, settings: .defaults, commands: [.setLidAwake(on: false, scope: nil)])
+    #expect(Policy.step(state, value) == Policy.step(state, value, shutdownIssued: false))
+    #expect(Policy.step(state, value).state.shutdown == Policy.step(state, value, shutdownIssued: true).state.shutdown)
+}
+
 @Test func shutdownDoesNotNeedALidReleaseWhenNothingWasHeld() {
     run([
         Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
@@ -515,6 +552,17 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
         Row(hours, shutdown: .countdown(endsAt: hours + 60), effects: [.countdownStarted(endsAt: at(hours + 60))]),
         Row(hours + 30, shutdown: .countdown(endsAt: hours + 60), effects: []),
         Row(hours + 60, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func aShortSleepInsideTheCountdownResumesWithTheTimeLeft() {
+    // Without a tick time in the state, a gap that ends before the deadline cannot be told apart
+    // from normal ticks: the countdown simply goes on.
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
+        Row(2, shutdown: .countdown(endsAt: 62)),
+        Row(50, shutdown: .countdown(endsAt: 62), effects: []),
+        Row(62, shutdown: .disarmed, effects: [.shutdown]),
     ])
 }
 
@@ -611,6 +659,7 @@ private struct SeededGenerator {
         var settings = lidSettings(scope: rng.int(0...1) == 0 ? .agents : .always)
         settings.grace = TimeInterval(rng.int(0...200))
         var clock = 0.0
+        var issued = false
         for _ in 0..<150 {
             switch rng.int(0...9) {
             case 0: clock += TimeInterval(rng.int(3_600...50_000))  // slept
@@ -629,8 +678,9 @@ private struct SeededGenerator {
                 clock, working: rng.int(0...3) == 0 ? 1 : 0,
                 power: battery(rng.int(0...100), onBattery: rng.int(0...1) == 0, thermal: ThermalLevel.allCases[rng.int(0...3)]),
                 settings: settings, privilege: rng.int(0...9) == 0 ? .missing : .installed, commands: commands)
-            let step = Policy.step(state, value)
+            let step = Policy.step(state, value, shutdownIssued: issued)
             for case .saveSettings(let saved) in step.effects { settings = saved }
+            if issued { #expect(step.state.lidAwake != .holding && !step.effects.contains(.setSleepDisabled(true))) }
 
             let fired = step.effects.filter { $0 == .shutdown }.count
             #expect(fired <= 1)
@@ -645,6 +695,8 @@ private struct SeededGenerator {
                 #expect(step.state.sleepDisabledRequested == false)
                 // The release, when there is one, comes before the shutdown.
                 #expect(step.effects.last(where: { $0 != .shutdown && nonLogEffect($0) }) != .setSleepDisabled(true))
+                // Half of the runs model a real shutdown, the other half a dry run that carries on.
+                issued = rng.int(0...1) == 0
             }
             if case .countdown(_, let endsAt) = step.state.shutdown {
                 #expect(endsAt.timeIntervalSince(value.now) <= Tunables.countdownDuration + tolerance)
