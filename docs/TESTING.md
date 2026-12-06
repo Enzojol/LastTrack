@@ -8,10 +8,11 @@ swift test        # or: make test
 
 The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is 443 tests in 28 suites and finishes in a few seconds once built.
 
-One test is opt-in. It scans your real `~/.claude` with the production process inspector, prints what it found (names, states, counts and timings, never message contents) and measures the cost of a scan:
+A few tests are opt-in. One scans your real `~/.claude` with the production process inspector, prints what it found (names, states, counts and timings, never message contents) and measures the cost of a scan. Two more read your Codex rollout files with the Codex line reader and time the whole scan with every provider; they print counts and timings only:
 
 ```sh
-LASTTRACK_LIVE_SCAN=1 swift test --filter LiveScan
+LASTTRACK_LIVE_SCAN=1 swift test --filter LiveScan       # the Claude Code scan
+LASTTRACK_LIVE_SCAN=1 swift test --filter "liveCodex|liveComposed"
 ```
 
 To see what the app would do without doing it, run a dry-run instance; see [CONTRIBUTING.md](../CONTRIBUTING.md#dry-run-rules).
