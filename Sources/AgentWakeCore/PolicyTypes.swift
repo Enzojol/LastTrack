@@ -68,12 +68,15 @@ public struct PolicyState: Codable, Equatable, Sendable {
     /// `now` of the previous step, set at the end of every step. A larger gap than
     /// `Tunables.clockGapThreshold` means the Mac slept (or the app was frozen).
     public var lastTickAt: Date?
+    /// Last time a lost hold was re-asserted (`.setSleepDisabled(true)` while already requested).
+    public var sleepDisabledReassertedAt: Date?
 
     public init(
         lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
         sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil,
-        lastTickAt: Date? = nil
+        lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil
     ) {
+        self.sleepDisabledReassertedAt = sleepDisabledReassertedAt
         self.lidAwake = lidAwake
         self.shutdown = shutdown
         self.sleepDisabledRequested = sleepDisabledRequested
@@ -106,11 +109,15 @@ public struct PolicyInput: Equatable, Sendable {
     public var privilege: PrivilegeStatus
     /// Commands received since the previous tick, in arrival order.
     public var commands: [UserCommand]
+    /// An ownership flag of ours exists: a SleepDisabled reading 0 while it does was undone by
+    /// someone else, and the hold is re-asserted.
+    public var ownsSleepDisabled: Bool
 
     public init(
         now: Date, work: SnapshotSummary, power: PowerReadings, settings: Settings,
-        privilege: PrivilegeStatus, commands: [UserCommand] = []
+        privilege: PrivilegeStatus, commands: [UserCommand] = [], ownsSleepDisabled: Bool = false
     ) {
+        self.ownsSleepDisabled = ownsSleepDisabled
         self.now = now
         self.work = work
         self.power = power

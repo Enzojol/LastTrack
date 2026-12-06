@@ -43,7 +43,7 @@ enum UninstallCleanup {
             }
         }
 
-        if FileManager.default.fileExists(atPath: paths.sleepDisabledOwnershipFlag.path(percentEncoded: false)) {
+        if !paths.existingOwnershipFlags().isEmpty {
             say("SleepDisabled n’a pas pu être remis à 0. À faire à la main : sudo pmset -a disablesleep 0")
             status = 1
         }

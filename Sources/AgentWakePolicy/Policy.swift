@@ -34,6 +34,8 @@ import Foundation
 ///   `.countdownStarted`). Work present wins over both. `now` before `lastTickAt`, or a deadline
 ///   further away than it can be, means the clock went back: re-anchored the same way. The owner
 ///   therefore never opens the lid onto a countdown with a few seconds left.
+/// - Lost hold: holding, requested, `power.sleepDisabled` false and `ownsSleepDisabled` -> emit
+///   `.setSleepDisabled(true)` again, at most once per `reassertInterval`.
 /// - One `.log` line per state change (English, no transcript contents).
 ///
 /// After a `.shutdown` effect the state is disarmed and nothing in `PolicyState` remembers the
@@ -150,12 +152,31 @@ public enum Policy {
             effects.append(.holdIdleAssertion(hold))
             state.idleAssertionHeld = hold
         }
+        reassertLostHold(&state, input: input, holding: hold && previous == .holding, effects: &effects)
 
         if next.code != previous.code {
             effects.append(.log("lid-awake: \(previous.code) -> \(next.code)\(detail(of: next))"))
         }
         state.lidAwake = next
     }
+
+    /// Holding, requested, yet SleepDisabled reads 0 while our flag is still there: someone undid
+    /// it (an old watchdog, a manual pmset). Ask again, at most once per `reassertInterval`.
+    private static func reassertLostHold(
+        _ state: inout PolicyState, input: PolicyInput, holding: Bool, effects: inout [PolicyEffect]
+    ) {
+        guard holding, state.sleepDisabledRequested, !input.power.sleepDisabled, input.ownsSleepDisabled else { return }
+        if let last = state.sleepDisabledReassertedAt, last <= input.now,
+           input.now.timeIntervalSince(last) < reassertInterval {
+            return
+        }
+        state.sleepDisabledReassertedAt = input.now
+        effects.append(.setSleepDisabled(true))
+        effects.append(.log("lid-awake: SleepDisabled reads 0 while holding, asked again"))
+    }
+
+    /// Shortest spacing between two re-assertions of a lost hold.
+    public static let reassertInterval: TimeInterval = 30
 
     private static func withinTail(_ lastWorkAt: Date?, now: Date) -> Bool {
         guard let lastWorkAt else { return false }

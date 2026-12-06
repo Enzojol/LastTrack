@@ -160,7 +160,7 @@ struct ControllerRig {
     /// `followWrites`: a successful pmset write updates the fake IORegistry value.
     init(
         sleepDisabled: Bool? = false, results: [ExternalCommand: CommandResult] = [:], followWrites: Bool = true,
-        userName: String = "alice", gate: ExternalCommand? = nil
+        userName: String = "alice", gate: ExternalCommand? = nil, helpers: any HelperProcessControlling = NoHelpers()
     ) throws {
         paths = try temporaryPaths()
         let probe = FakeProbe(.init(sleepDisabled: sleepDisabled, lidClosed: false))
@@ -173,17 +173,60 @@ struct ControllerRig {
         assertions = FakeAssertions()
         log = MemoryEventLog()
         let environment = SystemPowerEnvironment(
-            runner: runner, probe: probe, assertions: assertions, appPID: 999, userName: userName, readBackAttempts: 3
+            runner: runner, probe: probe, assertions: assertions, appPID: 999, userName: userName, readBackAttempts: 3,
+            helpers: helpers
         )
         controller = SystemPowerController(paths: paths, log: log, environment: environment)
     }
 
-    var flagExists: Bool { FileManager.default.fileExists(atPath: paths.sleepDisabledOwnershipFlag.path(percentEncoded: false)) }
+    /// Any ownership flag of this mode, legacy name included.
+    var flagExists: Bool { !paths.existingOwnershipFlags().isEmpty }
 
-    func createFlag() throws {
+    /// A flag left by a previous run: the legacy empty file, or a per-owner one naming its watchdog.
+    @discardableResult
+    func createFlag(watchdogPID: Int32? = nil) throws -> URL {
         try FileManager.default.createDirectory(at: paths.applicationSupport, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: paths.sleepDisabledOwnershipFlag.path(percentEncoded: false), contents: Data())
+        guard let watchdogPID else {
+            FileManager.default.createFile(atPath: paths.sleepDisabledOwnershipFlag.path(percentEncoded: false), contents: Data())
+            return paths.sleepDisabledOwnershipFlag
+        }
+        let flag = paths.ownershipFlag(id: "previous-run")
+        FileManager.default.createFile(atPath: flag.path(percentEncoded: false), contents: Data("app=111 watchdog=\(watchdogPID)\n".utf8))
+        return flag
     }
 }
 
 let sudoRefusal = CommandResult(status: 1, stderr: "sudo: a password is required\n")
+
+/// No helper process is ever running.
+struct NoHelpers: HelperProcessControlling {
+    func startTime(pid: Int32) -> Double? { nil }
+    func isRunning(_ helper: HelperProcess, named name: String) -> Bool { false }
+    func terminate(_ helper: HelperProcess, named name: String) -> Bool { false }
+}
+
+/// Leftover helpers that die on SIGTERM; `onTerminate` runs at the moment of the signal.
+final class LeftoverHelpers: HelperProcessControlling {
+    private let state: Mutex<(running: [Int32: String], terminated: [Int32])>
+    let onTerminate: @Sendable (Int32) -> Void
+
+    init(running: [Int32: String], onTerminate: @escaping @Sendable (Int32) -> Void = { _ in }) {
+        state = Mutex((running, []))
+        self.onTerminate = onTerminate
+    }
+
+    var terminated: [Int32] { state.withLock { $0.terminated } }
+    func startTime(pid: Int32) -> Double? { nil }
+    func isRunning(_ helper: HelperProcess, named name: String) -> Bool {
+        state.withLock { $0.running[helper.pid] == name }
+    }
+    func terminate(_ helper: HelperProcess, named name: String) -> Bool {
+        guard isRunning(helper, named: name) else { return false }
+        onTerminate(helper.pid)
+        state.withLock {
+            $0.running[helper.pid] = nil
+            $0.terminated.append(helper.pid)
+        }
+        return true
+    }
+}

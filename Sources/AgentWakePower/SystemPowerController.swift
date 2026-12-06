@@ -15,11 +15,14 @@ public struct SystemPowerEnvironment: Sendable {
     /// SleepDisabled is read back up to this many times after a write before a mismatch is reported.
     public var readBackAttempts: Int
     public var pause: @Sendable (TimeInterval) -> Void
+    /// Finds and stops a watchdog left by a previous run.
+    public var helpers: any HelperProcessControlling
 
     public init(
         runner: any CommandRunning, probe: any PowerProbing, assertions: any IdleAssertionCreating,
         appPID: Int32, userName: String, readBackAttempts: Int = 10,
-        pause: @escaping @Sendable (TimeInterval) -> Void = { _ in }
+        pause: @escaping @Sendable (TimeInterval) -> Void = { _ in },
+        helpers: any HelperProcessControlling = SystemHelperProcesses()
     ) {
         self.runner = runner
         self.probe = probe
@@ -28,13 +31,14 @@ public struct SystemPowerEnvironment: Sendable {
         self.userName = userName
         self.readBackAttempts = max(1, readBackAttempts)
         self.pause = pause
+        self.helpers = helpers
     }
 
     public static var live: SystemPowerEnvironment {
         SystemPowerEnvironment(
             runner: SystemCommandRunner(), probe: IOKitPowerProbe(), assertions: IOPMIdleAssertion(),
             appPID: getpid(), userName: NSUserName(), readBackAttempts: 10,
-            pause: { Thread.sleep(forTimeInterval: $0) }
+            pause: { Thread.sleep(forTimeInterval: $0) }, helpers: SystemHelperProcesses()
         )
     }
 }
@@ -47,9 +51,12 @@ public struct SystemPowerEnvironment: Sendable {
 /// - `privilegeStatus()`: `sudo -n -l /usr/bin/pmset -a disablesleep 1` exit 0 -> `.installed`.
 /// - `setSleepDisabled`: `sudo -n pmset -a disablesleep 1|0`, read back, ownership flag, watchdog.
 ///   Ownership rule: a 1 that AgentWake did not set is never taken over nor reset, so a 1 found
-///   without the flag is left alone in both directions.
+///   without a flag is left alone in both directions. Each acquire by a new owner creates its own
+///   flag `sleep-disabled-owned.<id>` (app pid and watchdog pid inside) watched by its own
+///   watchdog, which tests and removes only that file, so an old watchdog never undoes a newer hold.
 /// - `setIdleAssertion`: one `PreventUserIdleSystemSleep` assertion, created or released once.
-/// - `reconcileAtLaunch`: flag present and 1 not wanted -> write 0 (or just drop a flag already moot).
+/// - `reconcileAtLaunch`: every leftover flag's watchdog (alive, argv `agentwake-watchdog`) gets
+///   SIGTERM first; then flag present and 1 not wanted -> write 0 (or just drop flags already moot).
 /// - `installPrivilegeRule` / `removePrivilegeRule`: the single administrator prompt.
 /// - `releaseForQuit`: latches the controller closed (every later acquire is refused), then resets.
 /// Every write holds one lock, so a quit that lands during an acquire waits for it and then resets.
@@ -62,6 +69,8 @@ public final class SystemPowerController: PowerControlling {
     private struct State {
         var watchdogPID: Int32?
         var assertionID: UInt32?
+        /// This instance's own flag, while it owns SleepDisabled = 1.
+        var flag: URL?
     }
     private let state = Mutex(State())
     /// Serialises every SleepDisabled write (acquire, release, launch reconcile, the flag part of
@@ -97,9 +106,13 @@ public final class SystemPowerController: PowerControlling {
 
     // MARK: SleepDisabled
 
+    /// Any ownership flag of this mode exists, the legacy name and other owners' included.
     public var ownsSleepDisabled: Bool {
-        FileManager.default.fileExists(atPath: flagPath)
+        !paths.existingOwnershipFlags().isEmpty
     }
+
+    /// The flag this instance created, while it holds.
+    public var ownedFlag: URL? { state.withLock { $0.flag } }
 
     public func setSleepDisabled(_ disabled: Bool) throws -> SleepDisabledWrite {
         try writeLock.withLock { closed in
@@ -126,12 +139,19 @@ public final class SystemPowerController: PowerControlling {
             return SleepDisabledWrite(requested: true, actual: true, dryRun: false)
         }
         // Flag and watchdog come before the write so a crash right after it still gets cleaned up.
-        if !owned { try createFlag() }
-        try ensureWatchdog()
+        var created: URL?
+        let flag: URL
+        if let existing = ownedFlag, FileManager.default.fileExists(atPath: existing.path(percentEncoded: false)) {
+            flag = existing
+        } else {
+            flag = try createFlag()
+            created = flag
+        }
         do {
+            try ensureWatchdog(flag: flag)
             try runSudo(PowerCommands.setSleepDisabled(true))
         } catch {
-            if !owned { removeFlag() }
+            if let created { removeFlags([created]) }
             stopWatchdog()
             throw error
         }
@@ -151,7 +171,7 @@ public final class SystemPowerController: PowerControlling {
         try runSudo(command)
         let actual = readBack(expecting: false)
         if !actual {
-            removeFlag()
+            removeFlags(paths.existingOwnershipFlags())
             stopWatchdog()
         }
         log.log("SleepDisabled set to 0, read back \(actual ? 1 : 0)")
@@ -162,22 +182,43 @@ public final class SystemPowerController: PowerControlling {
         try writeLock.withLock { _ in try reconcile(wantSleepDisabled: wantSleepDisabled) }
     }
 
-    /// Caller holds `writeLock`.
+    /// Caller holds `writeLock`. Leftover flags are a previous run's: their watchdogs are stopped
+    /// before anything is read or written, so none can fire after this run takes a new hold.
     private func reconcile(wantSleepDisabled: Bool) throws {
-        guard ownsSleepDisabled else {
+        let mine = ownedFlag
+        let leftovers = paths.existingOwnershipFlags().filter { $0 != mine }
+        guard !leftovers.isEmpty else {
             if environment.probe.sleepDisabled() == true {
                 log.log("launch: SleepDisabled is 1 without the ownership flag, not ours, left as is")
             }
             return
         }
+        for flag in leftovers { stopLeftoverWatchdog(flag: flag) }
         guard !wantSleepDisabled else { return }
         if environment.probe.sleepDisabled() == false {
             log.log("launch: ownership flag found but SleepDisabled is already 0, flag removed")
-            removeFlag()
+            removeFlags(leftovers)
             return
         }
         log.log("launch: resetting SleepDisabled left at 1 by a previous run")
-        _ = try release(command: PowerCommands.setSleepDisabled(false))
+        try runSudo(PowerCommands.setSleepDisabled(false))
+        let actual = readBack(expecting: false)
+        if !actual { removeFlags(leftovers) }
+        log.log("SleepDisabled set to 0, read back \(actual ? 1 : 0)")
+    }
+
+    /// SIGTERM to the watchdog named in `flag` when it is still that watchdog (it traps only HUP
+    /// and INT), then up to 2 s for it to go.
+    private func stopLeftoverWatchdog(flag: URL) {
+        guard let pid = OwnershipFlag.read(flag)?.watchdogPID else { return }
+        let watchdog = HelperProcess(pid: pid, startTime: nil)
+        let name = PowerCommands.watchdogProcessName
+        guard environment.helpers.isRunning(watchdog, named: name) else { return }
+        environment.helpers.terminate(watchdog, named: name)
+        log.log("launch: leftover watchdog \(pid) sent SIGTERM")
+        for _ in 0..<20 where environment.helpers.isRunning(watchdog, named: name) {
+            environment.pause(0.1)
+        }
     }
 
     /// Polls IORegistry until it shows the requested value; returns what it last saw.
@@ -216,29 +257,36 @@ public final class SystemPowerController: PowerControlling {
 
     // MARK: Ownership flag
 
-    private var flagPath: String { paths.sleepDisabledOwnershipFlag.path(percentEncoded: false) }
-
-    private func createFlag() throws {
+    private func createFlag() throws -> URL {
         let folder = paths.applicationSupport
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        guard FileManager.default.createFile(atPath: flagPath, contents: Data()) else {
-            throw PowerControlError.commandFailed(command: "create \(flagPath)", status: errno)
+        let flag = paths.ownershipFlag(id: UUID().uuidString)
+        let path = flag.path(percentEncoded: false)
+        guard FileManager.default.createFile(atPath: path, contents: OwnershipFlag(appPID: environment.appPID).data) else {
+            throw PowerControlError.commandFailed(command: "create \(path)", status: errno)
         }
+        state.withLock { $0.flag = flag }
+        return flag
     }
 
-    private func removeFlag() {
-        try? FileManager.default.removeItem(atPath: flagPath)
+    private func removeFlags(_ flags: [URL]) {
+        for flag in flags { try? FileManager.default.removeItem(at: flag) }
+        state.withLock { state in
+            if let current = state.flag, flags.contains(current) { state.flag = nil }
+        }
     }
 
     // MARK: Watchdog
 
     public var watchdogPID: Int32? { state.withLock { $0.watchdogPID } }
 
-    private func ensureWatchdog() throws {
+    private func ensureWatchdog(flag: URL) throws {
         if let pid = state.withLock({ $0.watchdogPID }), environment.runner.isDetachedRunning(pid: pid) { return }
-        let command = PowerCommands.watchdog(appPID: environment.appPID, ownershipFlag: paths.sleepDisabledOwnershipFlag)
+        let command = PowerCommands.watchdog(appPID: environment.appPID, ownershipFlag: flag)
         let pid = try environment.runner.spawnDetached(command)
         state.withLock { $0.watchdogPID = pid }
+        // The flag names its watchdog, so the next launch can stop it if this run dies.
+        try? OwnershipFlag(appPID: environment.appPID, watchdogPID: pid).data.write(to: flag)
         log.log("watchdog started, pid \(pid)")
     }
 
@@ -289,7 +337,7 @@ public final class SystemPowerController: PowerControlling {
         try runAdministratorPrompt(SudoersRule.removeScript(resetSleepDisabled: owned), prompt: PrivilegePromptWording.remove)
         if owned {
             writeLock.withLock { _ in
-                removeFlag()
+                removeFlags(paths.existingOwnershipFlags())
                 stopWatchdog()
             }
         }
@@ -306,5 +354,29 @@ public final class SystemPowerController: PowerControlling {
         }
         log.log("administrator prompt failed (\(result.status))")
         throw PowerControlError.commandFailed(command: "\(PowerCommands.osascript) (administrator prompt)", status: result.status)
+    }
+}
+
+/// Content of an ownership flag: "app=<pid> watchdog=<pid>". The legacy flag is empty.
+struct OwnershipFlag: Equatable {
+    var appPID: Int32
+    var watchdogPID: Int32?
+
+    var data: Data {
+        Data("app=\(appPID)\(watchdogPID.map { " watchdog=\($0)" } ?? "")\n".utf8)
+    }
+
+    static func read(_ url: URL) -> OwnershipFlag? {
+        guard let data = try? Data(contentsOf: url), data.count < 256 else { return nil }
+        var app: Int32?
+        var watchdog: Int32?
+        for field in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace) {
+            let parts = field.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2, let value = Int32(parts[1]) else { continue }
+            if parts[0] == "app" { app = value }
+            if parts[0] == "watchdog" { watchdog = value }
+        }
+        guard let app else { return nil }
+        return OwnershipFlag(appPID: app, watchdogPID: watchdog)
     }
 }

@@ -1,7 +1,13 @@
 import AgentWakeCore
 import AgentWakePower
 import Foundation
+import Synchronization
 import Testing
+
+/// Lets a fake's callback reach a runner created after it.
+final class RunnerBox: @unchecked Sendable {
+    var runner: RecordingRunner?
+}
 
 @Suite struct ControllerTests {
     @Test func acquireWritesFlagAndWatchdogThenPmsetAndReadsBack() throws {
@@ -11,9 +17,12 @@ import Testing
 
         #expect(write == SleepDisabledWrite(requested: true, actual: true, dryRun: false))
         #expect(rig.runner.commands == [PowerCommands.setSleepDisabled(true)])
-        #expect(rig.runner.spawned == [PowerCommands.watchdog(appPID: 999, ownershipFlag: rig.paths.sleepDisabledOwnershipFlag)])
+        let flag = try #require(rig.controller.ownedFlag)
+        #expect(flag.lastPathComponent.hasPrefix("sleep-disabled-owned."))
+        #expect(rig.runner.spawned == [PowerCommands.watchdog(appPID: 999, ownershipFlag: flag)])
         #expect(rig.flagExists)
         #expect(rig.controller.watchdogPID == 4242)
+        #expect(try String(contentsOf: flag, encoding: .utf8) == "app=999 watchdog=4242\n")
     }
 
     @Test func secondAcquireReusesTheLiveWatchdog() throws {
@@ -129,6 +138,57 @@ import Testing
         let rig = try ControllerRig()
         try rig.controller.releaseForQuit()
         #expect(rig.runner.commands.isEmpty)
+    }
+
+    // MARK: Leftovers of a previous run
+
+    @Test func aLeftoverWatchdogIsStoppedBeforeTheLaunchResetAndCannotUndoTheNewHold() throws {
+        let commandsAtSignal = Mutex<[Int]>([])
+        let box = RunnerBox()
+        let helpers = LeftoverHelpers(running: [5555: PowerCommands.watchdogProcessName]) { _ in
+            let count = box.runner?.commands.count ?? -1
+            commandsAtSignal.withLock { $0.append(count) }
+        }
+        let rig = try ControllerRig(sleepDisabled: true, helpers: helpers)
+        box.runner = rig.runner
+        let oldFlag = try rig.createFlag(watchdogPID: 5555)
+
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: false)
+
+        #expect(helpers.terminated == [5555])
+        #expect(commandsAtSignal.withLock { $0 } == [0], "SIGTERM before any write")
+        #expect(rig.runner.commands == [PowerCommands.setSleepDisabled(false)])
+        #expect(!FileManager.default.fileExists(atPath: oldFlag.path(percentEncoded: false)))
+
+        _ = try rig.controller.setSleepDisabled(true)
+        let newFlag = try #require(rig.controller.ownedFlag)
+        #expect(newFlag != oldFlag)
+
+        // Had the old watchdog survived, its script tests and removes only its own file.
+        if FileManager.default.fileExists(atPath: oldFlag.path(percentEncoded: false)) {
+            rig.probe.setSleepDisabled(false)
+            try? FileManager.default.removeItem(at: oldFlag)
+        }
+        #expect(rig.probe.sleepDisabled() == true)
+        #expect(FileManager.default.fileExists(atPath: newFlag.path(percentEncoded: false)))
+    }
+
+    @Test func aLegacyFlagIsMigratedAtLaunch() throws {
+        let rig = try ControllerRig(sleepDisabled: false)
+        try rig.createFlag()
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: false)
+        #expect(!rig.flagExists)
+        _ = try rig.controller.setSleepDisabled(true)
+        #expect(rig.paths.existingOwnershipFlags() == [try #require(rig.controller.ownedFlag)])
+    }
+
+    @Test func aDeadOrForeignPidInALeftoverFlagIsNeverSignalled() throws {
+        let helpers = LeftoverHelpers(running: [5555: "something-else"])
+        let rig = try ControllerRig(sleepDisabled: true, helpers: helpers)
+        try rig.createFlag(watchdogPID: 5555)
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: false)
+        #expect(helpers.terminated.isEmpty)
+        #expect(!rig.flagExists)
     }
 
     // MARK: Launch-time reset rule

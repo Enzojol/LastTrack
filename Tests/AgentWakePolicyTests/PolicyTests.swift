@@ -837,3 +837,37 @@ private func nonLogEffect(_ effect: PolicyEffect) -> Bool {
     }
     #expect(counts == [1, 1, 0, 0])
 }
+
+// MARK: - Lost hold
+
+private func holdingInput(_ t: TimeInterval, sleepDisabled: Bool, owns: Bool) -> PolicyInput {
+    PolicyInput(
+        now: at(t), work: SnapshotSummary(workingCount: 1),
+        power: PowerReadings(onBattery: false, batteryPercent: nil, thermal: .nominal, lidClosed: true, sleepDisabled: sleepDisabled),
+        settings: lidSettings(), privilege: .installed, ownsSleepDisabled: owns)
+}
+
+@Test func aHoldLostWhileOursIsAskedAgainAtMostEvery30Seconds() {
+    var state = Policy.step(.initial, holdingInput(0, sleepDisabled: false, owns: false)).state
+    #expect(state.lidAwake == .holding)
+    var reasserts: [TimeInterval] = []
+    var t: TimeInterval = 2
+    while t <= 70 {
+        let step = Policy.step(state, holdingInput(t, sleepDisabled: false, owns: true))
+        if step.effects.contains(.setSleepDisabled(true)) { reasserts.append(t) }
+        state = step.state
+        t += 2
+    }
+    #expect(reasserts == [2, 32, 62])
+}
+
+@Test func noReassertionWithoutOurFlagOrWhenItReadsOne() {
+    var state = Policy.step(.initial, holdingInput(0, sleepDisabled: false, owns: false)).state
+    for t in stride(from: 2.0, through: 40, by: 2) {
+        let notOurs = Policy.step(state, holdingInput(t, sleepDisabled: false, owns: false))
+        #expect(nonLog(notOurs.effects).isEmpty)
+        let fine = Policy.step(state, holdingInput(t, sleepDisabled: true, owns: true))
+        #expect(nonLog(fine.effects).isEmpty)
+        state = notOurs.state
+    }
+}

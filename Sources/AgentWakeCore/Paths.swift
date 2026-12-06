@@ -92,9 +92,27 @@ public struct AgentWakePaths: Equatable, Sendable {
     public var controlLock: URL {
         applicationSupport.appending(path: "control\(instanceSuffix).lock", directoryHint: .notDirectory)
     }
-    /// Present while AgentWake owns `SleepDisabled = 1`, so only what we set is ever reset.
+    /// Legacy single ownership flag (before per-owner flags); migrated away at launch.
     public var sleepDisabledOwnershipFlag: URL {
         applicationSupport.appending(path: "sleep-disabled-owned\(instanceSuffix)", directoryHint: .notDirectory)
+    }
+    /// Name prefix of the per-owner flags `sleep-disabled-owned.<id>`, one per acquire, each
+    /// watched by its own watchdog. Present while AgentWake owns `SleepDisabled = 1`, so only what
+    /// we set is ever reset.
+    public var ownershipFlagPrefix: String { "sleep-disabled-owned\(instanceSuffix)." }
+
+    public func ownershipFlag(id: String) -> URL {
+        applicationSupport.appending(path: ownershipFlagPrefix + id, directoryHint: .notDirectory)
+    }
+
+    /// Every ownership flag of this mode on disk, the legacy one included.
+    public func existingOwnershipFlags() -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: applicationSupport.path(percentEncoded: false))) ?? []
+        let legacy = sleepDisabledOwnershipFlag.lastPathComponent
+        return names
+            .filter { $0 == legacy || $0.hasPrefix(ownershipFlagPrefix) }
+            .sorted()
+            .map { applicationSupport.appending(path: $0, directoryHint: .notDirectory) }
     }
     /// Written when a shutdown fires; holds the time and the follow-up helper's pid.
     public var shutdownPendingMarker: URL {

@@ -189,6 +189,7 @@ final class AppStore {
         var snapshot: Snapshot
         var readings: PowerReadings
         var privilege: PrivilegeStatus?
+        var ownsSleepDisabled: Bool
     }
 
     private func tickBody() async {
@@ -209,7 +210,8 @@ final class AppStore {
             }
             return Gathered(
                 snapshot: deps.scan(), readings: deps.power.readings(),
-                privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil)
+                privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
+                ownsSleepDisabled: !deps.paths.existingOwnershipFlags().isEmpty)
         }.value
         guard !stopped else { return }
 
@@ -226,7 +228,7 @@ final class AppStore {
         pendingCommands = []
         let input = PolicyInput(
             now: now, work: snapshot.summary, power: readings, settings: settings, privilege: privilege,
-            commands: commands)
+            commands: commands, ownsSleepDisabled: gathered.ownsSleepDisabled)
         let step = Policy.step(policy, input, shutdownIssued: shutdownIssued)
         policy = step.state
         logWorkChange(now: now)
@@ -504,7 +506,7 @@ final class AppStore {
                 privilege: deps.power.privilegeStatus(),
                 appleEvent: deps.shutdown.appleEventPermission(),
                 claude: ClaudeVersion.newest(in: deps.paths.claudeSessions),
-                owns: FileManager.default.fileExists(atPath: deps.paths.sleepDisabledOwnershipFlag.path(percentEncoded: false))
+                owns: !deps.paths.existingOwnershipFlags().isEmpty
             )
         }.value
         updatePrivilege(probed.privilege, at: deps.clock.now())
