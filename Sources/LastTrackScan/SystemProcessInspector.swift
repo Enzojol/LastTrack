@@ -21,7 +21,8 @@ import Foundation
 ///   for the shell count.
 /// - `arguments`, `environmentValue`: one `KERN_PROCARGS2` sysctl; of the environment only the
 ///   named variable is kept. `startTime`, `parentPID`: one `KERN_PROC_PID` sysctl.
-///   `workingDirectory`: `proc_pidinfo(PROC_PIDVNODEPATHINFO)`. All same-user, no privilege.
+///   `workingDirectory`: `proc_pidinfo(PROC_PIDVNODEPATHINFO)`. `openFiles`: `proc_pidinfo(PROC_PIDLISTFDS)`
+///   then `proc_pidfdinfo(PROC_PIDFDVNODEPATHINFO)` per vnode descriptor. All same-user, no privilege.
 public struct SystemProcessInspector: ProcessInspecting {
     public init() {}
 
@@ -134,6 +135,30 @@ public struct SystemProcessInspector: ProcessInspecting {
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
         return path.isEmpty ? nil : path
+    }
+
+    public func openFiles(pid: Int32) -> [String]? {
+        guard pid > 0 else { return nil }
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        let needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard needed > 0 else { return nil }
+        // Room for a few descriptors opened between the two calls.
+        var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(needed) / stride + 16)
+        let filled = descriptors.withUnsafeMutableBytes { raw in
+            proc_pidinfo(pid, PROC_PIDLISTFDS, 0, raw.baseAddress, Int32(raw.count))
+        }
+        guard filled > 0 else { return nil }
+        var paths: [String] = []
+        for descriptor in descriptors.prefix(Int(filled) / stride) where descriptor.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+            var info = vnode_fdinfowithpath()
+            let size = Int32(MemoryLayout<vnode_fdinfowithpath>.stride)
+            guard proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { continue }
+            let path = withUnsafeBytes(of: info.pvip.vip_path) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            if !path.isEmpty { paths.append(path) }
+        }
+        return paths
     }
 
     /// The parent of `pid`; nil when it cannot be read (gone, or another user's).

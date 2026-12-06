@@ -33,6 +33,7 @@ final class ProviderProcesses: ProcessInspecting {
     }
     func startTime(pid: Int32) -> Date? { current.withLock { $0.startTime(pid: pid) } }
     func workingDirectory(pid: Int32) -> String? { current.withLock { $0.workingDirectory(pid: pid) } }
+    func openFiles(pid: Int32) -> [String]? { current.withLock { $0.openFiles(pid: pid) } }
 }
 
 /// A temporary home with a Codex folder beside the Claude one.

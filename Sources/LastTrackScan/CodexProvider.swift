@@ -8,10 +8,14 @@ import Foundation
 ///   Claude session's Bash tool is that session's background command) and that has no `codex`
 ///   ancestor (helpers and the native child of a launcher fold into the topmost one). Without a
 ///   live Codex nothing is read at all.
-/// - Its files: `rollout-*.jsonl` under the Codex sessions folder (compressed archives are ended
-///   sessions and never read) modified at or after the process started. When several Codex
-///   processes could own a file, the one in the file's working folder wins, else the newest.
-///   Subagent threads are skipped (out of scope; their parent's open turn covers them).
+/// - Its files: the `rollout-*.jsonl` files under the Codex sessions folder that the process (or a
+///   `codex` process below it) holds open: Codex keeps a session's file open while the session
+///   lives, so a file nobody holds is an ended session (a finished or killed `codex exec`, a crashed
+///   CLI) and is skipped, and two Codex processes in one folder each get their own file. Only for a
+///   process whose open files cannot be listed does the older rule apply: files modified at or
+///   after it started, the one in the file's working folder winning, else the newest. Compressed
+///   archives are never read. Subagent threads are skipped (out of scope; their parent's open turn
+///   covers them).
 /// - Each file is tailed incrementally (offset and inode cached, a file that shrinks or is
 ///   replaced is read again from the start, a partial last line waits for the next pass).
 /// - Status: an open turn (`task_started` without its `task_complete` or `turn_aborted`) is busy
@@ -81,11 +85,29 @@ public final class CodexRolloutProvider: AgentProviding {
             info[pid] = known
         }
 
+        // The rollout files each instance holds open; nil for an instance whose files cannot be listed.
+        var held: [Int32: [String: String]] = [:]
+        for pid in instances {
+            if let files = heldRollouts(of: pid, tree: tree) { held[pid] = files }
+        }
+        let unlisted = instances.filter { held[$0] == nil }
+        let heldNames = Set(held.values.flatMap(\.keys))
+
         // Which instance each file belongs to, then what it says.
+        var files: [(file: RolloutFile, holder: Int32?)] = []
+        for pid in instances {
+            for (name, path) in held[pid] ?? [:] {
+                guard let stat = FileProbe.info(path), stat.isRegularFile else { continue }
+                files.append((RolloutFile(path: path, name: name, stat: stat), pid))
+            }
+        }
+        if !unlisted.isEmpty {
+            files += rolloutFiles(state: &state).filter { !heldNames.contains($0.name) }.map { ($0, nil) }
+        }
         var sessionsByInstance: [Int32: [AgentSession]] = [:]
         var unknownByInstance: [Int32: Int] = [:]
-        for file in rolloutFiles(state: &state) {
-            let candidates = instances.filter { pid in
+        for (file, holder) in files {
+            let candidates = holder.map { [$0] } ?? unlisted.filter { pid in
                 guard let start = info[pid]?.start else { return true }
                 return file.stat.modified >= start.addingTimeInterval(-1)
             }
@@ -124,6 +146,35 @@ public final class CodexRolloutProvider: AgentProviding {
     }
 
     static let processName = "codex"
+
+    /// File name to path of every rollout file `pid`, or a `codex` process below it (the native
+    /// binary under a launcher, a helper), holds open inside the sessions folder; nil when the
+    /// instance's own files cannot be listed. A file elsewhere is never read, whatever holds it.
+    private func heldRollouts(of pid: Int32, tree: ProcessTree) -> [String: String]? {
+        guard let own = processes.openFiles(pid: pid) else { return nil }
+        var paths = own
+        for child in tree.subtrees(of: [pid]) where child != pid && tree.names[child]?.hasPrefix(Self.processName) == true {
+            paths += processes.openFiles(pid: child) ?? []
+        }
+        var found: [String: String] = [:]
+        var prefixes: [String]?
+        for path in paths {
+            let name = (path as NSString).lastPathComponent
+            guard name.hasPrefix("rollout-"), name.hasSuffix(".jsonl") else { continue }
+            // The kernel reports the resolved path; the folder may be given through a link.
+            let roots = prefixes ?? [sessionsDirectory, Self.resolved(sessionsDirectory)].map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+            prefixes = roots
+            guard roots.contains(where: path.hasPrefix) else { continue }
+            found[name] = path
+        }
+        return found
+    }
+
+    private static func resolved(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
 
     private func session(
         file: RolloutFile, rollout: CodexRolloutState, pid: Int32, cwd processCwd: String?, cpuActive: Bool, now: Date

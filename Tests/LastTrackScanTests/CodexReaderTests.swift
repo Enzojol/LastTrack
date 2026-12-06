@@ -290,6 +290,71 @@ private func parse(_ line: String) -> CodexLine {
         #expect(owners == [Self.id: 70, otherID: 80])
     }
 
+    // MARK: Files matched by what each Codex holds open
+
+    @Test func aFileNoLiveCodexHoldsOpenIsAnEndedSession() throws {
+        defer { codex.remove() }
+        // A Claude session's `codex exec` was killed mid-turn: its file has an open turn and was
+        // written after pid 70 started, but pid 70 holds only its own file.
+        let execID = "c0de0000-0000-4000-8000-00000000000e"
+        let execFile = CodexHome.day + Rollout.fileName(execID)
+        try codex.write(execFile, [Rollout.meta(id: execID, cwd: "/w/repo", source: #""exec""#), Rollout.started("x1")], age: 600)
+        try codex.write(Self.file, [Rollout.meta(id: Self.id, cwd: "/w/repo"), Rollout.started("t1"), Rollout.complete("t1")])
+        processes.update { $0.openFilePaths = [70: ["/dev/null", codex.path(Self.file)]] }
+        let provider = provider()
+        let result = scan(provider)
+        #expect(result.sessions.map(\.id) == [Self.id])
+        #expect(result.uncertainCount == 0 && !result.sessions.contains(where: \.isUncertain))
+        #expect(!provider.lastStatistics.opened.contains(codex.path(execFile)), "never read")
+
+        // Holding nothing at all: no session, the process is left to the watcher.
+        processes.update { $0.openFilePaths = [70: []] }
+        #expect(scan(provider) == .empty)
+    }
+
+    @Test func twoCodexProcessesInOneFolderEachGetTheFileTheyHold() throws {
+        defer { codex.remove() }
+        let second = Self.started.addingTimeInterval(600)
+        let otherID = "c0de0000-0000-4000-8000-00000000000b"
+        let other = CodexHome.day + Rollout.fileName(otherID)
+        try codex.write(Self.file, [Rollout.meta(id: Self.id, cwd: "/w/repo"), Rollout.started("t1")])
+        try codex.write(other, [Rollout.meta(id: otherID, cwd: "/w/repo"), Rollout.started("t1")])
+        var inspector = FakeProcessInspector(
+            alive: [70, 80],
+            processes: [
+                ProcessEntry(pid: 70, parentPID: 1, commandLine: "codex"),
+                ProcessEntry(pid: 80, parentPID: 1, commandLine: "codex"),
+            ],
+            cpu: [70: 1, 80: 1], startTimes: [70: Self.started, 80: second],
+            workingDirectories: [70: "/w/repo", 80: "/w/repo"])
+        inspector.openFilePaths = [70: [codex.path(Self.file)], 80: [codex.path(other)]]
+        processes.set(inspector)
+        let result = scan(provider())
+        let owners = Dictionary(uniqueKeysWithValues: result.sessions.map { ($0.id, $0.pid) })
+        #expect(owners == [Self.id: 70, otherID: 80])
+        #expect(result.claimedPIDs == [70, 80], "both claimed: no process-only duplicate")
+    }
+
+    @Test func aHeldFileCountsEvenWhenWrittenBeforeTheProcessStarted() throws {
+        defer { codex.remove() }
+        // `codex resume` reopens an older session's file.
+        try codex.write(Self.file, [Rollout.meta(id: Self.id, cwd: "/w/p"), Rollout.started("t1")], age: 2 * 3600)
+        processes.update { $0.openFilePaths = [71: [codex.path(Self.file)], 70: []] }
+        let session = try #require(scan(provider()).sessions.first)
+        #expect(session.id == Self.id && session.pid == 70, "held by the helper below the instance")
+    }
+
+    @Test func aHeldRolloutOutsideTheSessionsFolderIsNeverRead() throws {
+        defer { codex.remove() }
+        let outside = codex.home.root.appending(path: "elsewhere/" + Rollout.fileName(Self.id))
+        try FileManager.default.createDirectory(at: outside.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data((Rollout.started("t1") + "\n").utf8).write(to: outside)
+        processes.update { $0.openFilePaths = [70: [outside.path(percentEncoded: false)]] }
+        let provider = provider()
+        #expect(scan(provider) == .empty)
+        #expect(provider.lastStatistics.opened.isEmpty)
+    }
+
     @Test func anEmptyProcessTableIsBlindWhenCodexIsInstalled() throws {
         defer { codex.remove() }
         processes.set(FakeProcessInspector())

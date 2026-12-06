@@ -71,9 +71,13 @@ public protocol ProcessInspecting: Sendable {
     func startTime(pid: Int32) -> Date?
     /// The process's current directory; nil when unreadable.
     func workingDirectory(pid: Int32) -> String?
+    /// Paths of the regular files the process has open (Codex keeps its rollout file open while
+    /// the session lives); nil when they cannot be listed.
+    func openFiles(pid: Int32) -> [String]?
 }
 
 extension ProcessInspecting {
+    public func openFiles(pid: Int32) -> [String]? { nil }
     public func arguments(pid: Int32) -> [String]? { nil }
     public func environmentValue(_ name: String, pid: Int32) -> String? { nil }
     public func startTime(pid: Int32) -> Date? { nil }
@@ -94,6 +98,8 @@ public struct FakeProcessInspector: ProcessInspecting {
     public var environment: [Int32: [String: String]]
     public var startTimes: [Int32: Date]
     public var workingDirectories: [Int32: String]
+    /// Open file paths per pid; a pid missing here reads as unknown.
+    public var openFilePaths: [Int32: [String]] = [:]
 
     /// `claude` defaults to `alive`.
     public init(
@@ -126,6 +132,7 @@ public struct FakeProcessInspector: ProcessInspecting {
     public func environmentValue(_ name: String, pid: Int32) -> String? { alive.contains(pid) ? environment[pid]?[name] : nil }
     public func startTime(pid: Int32) -> Date? { alive.contains(pid) ? startTimes[pid] : nil }
     public func workingDirectory(pid: Int32) -> String? { alive.contains(pid) ? workingDirectories[pid] : nil }
+    public func openFiles(pid: Int32) -> [String]? { alive.contains(pid) ? openFilePaths[pid] : nil }
 }
 
 // MARK: Clock

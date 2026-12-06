@@ -80,3 +80,15 @@ import Testing
         }
     }
 }
+
+@Test func theOpenFilesOfThisProcessIncludeAFileItHoldsOpen() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "lt-open-\(UUID().uuidString).jsonl")
+    try Data("x".utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    let files = try #require(SystemProcessInspector().openFiles(pid: getpid()))
+    let resolved = url.resolvingSymlinksInPath().path(percentEncoded: false)
+    #expect(files.contains { $0 == resolved || $0.hasSuffix(url.lastPathComponent) })
+    #expect(SystemProcessInspector().openFiles(pid: 0) == nil)
+}

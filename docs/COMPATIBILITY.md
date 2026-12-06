@@ -70,7 +70,7 @@ A Claude Code process started with `CLAUDE_CONFIG_DIR` keeps its sessions in tha
 
 ### Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`
 
-Under `$CODEX_HOME` when it is set. Only while a process named `codex` is running, and only the plain `.jsonl` files written since that process started (the compressed `.jsonl.zst` archives are skipped). Each file is read incrementally (bytes appended since the last scan, cached by inode and offset; a file that shrinks or is replaced is read again, and a partial last line waits for its end). From each line only the routing fields are kept:
+Under `$CODEX_HOME` when it is set. Only while a process named `codex` is running, and only the plain `.jsonl` files that process holds open (Codex keeps a session's file open while the session lives; the list of open files is same-user process information, read without privilege). A file no live codex holds open is an ended session and is not read. If a process's open files cannot be listed, the files written since it started are used instead. The compressed `.jsonl.zst` archives are skipped. Each file is read incrementally (bytes appended since the last scan, cached by inode and offset; a file that shrinks or is replaced is read again, and a partial last line waits for its end). From each line only the routing fields are kept:
 
 | Line | Fields | Used for |
 |---|---|---|
@@ -78,7 +78,7 @@ Under `$CODEX_HOME` when it is set. Only while a process named `codex` is runnin
 | `{"type":"event_msg","payload":{"type":"task_started",...}}` | `turn_id`, `timestamp` or `started_at` | A turn opens |
 | `{"type":"event_msg","payload":{"type":"task_complete" or "turn_aborted",...}}` | `turn_id`, `timestamp` or `completed_at` | That turn closes |
 
-A session with an open turn is working while its file was written in the last 5 minutes or the codex process tree uses CPU; with neither sign it is uncertain (it keeps nothing awake and holds the end action off). No open turn means idle. Message text, tool output and every other line kind are passed over. A file that does not parse as this format, or a codex process with no readable file, is not claimed: that process is then watched as below. With several codex processes, the one whose working folder matches the session's wins, else the most recently started.
+A session with an open turn is working while its file was written in the last 5 minutes or the codex process tree uses CPU; with neither sign it is uncertain (it keeps nothing awake and holds the end action off). No open turn means idle. Message text, tool output and every other line kind are passed over. A file that does not parse as this format, or a codex process with no readable file, is not claimed: that process is then watched as below. Each codex process gets the files it holds open, so two in one folder each have their own; only when the open files cannot be listed does the process whose working folder matches the session's win, else the most recently started.
 
 The reader was checked, read-only, against 21 real rollout files on the author's Mac (15 from the 0.169 alpha, 6 from the 0.173 alpha): every one was recognized and every turn in them had ended. No Codex process was running at the time, so a live turn has not yet been seen on a real Mac; see check 16 in [TESTING.md](TESTING.md).
 
