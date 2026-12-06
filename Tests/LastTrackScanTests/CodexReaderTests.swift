@@ -361,6 +361,35 @@ private func parse(_ line: String) -> CodexLine {
         #expect(provider.lastStatistics.opened.isEmpty)
     }
 
+    // MARK: Cost
+
+    @Test func withEveryOpenFileListedNoDayFolderIsWalked() throws {
+        defer { codex.remove() }
+        try codex.write(Self.file, [Rollout.meta(id: Self.id, cwd: "/w/p"), Rollout.started("t1")])
+        for index in 0..<20 {
+            try codex.write("sessions/2025/03/\(String(format: "%02d", index + 1))/" + Rollout.fileName("old-\(index)"), ["{}"], age: 400 * 86_400)
+        }
+        processes.update { $0.openFilePaths = [70: [codex.path(Self.file)]] }
+        let provider = provider()
+        #expect(scan(provider).sessions.map(\.id) == [Self.id])
+        #expect(provider.lastStatistics.statted == 0)
+    }
+
+    @Test func dayFoldersOlderThanTheProcessesAreSkippedWhenOpenFilesCannotBeListed() throws {
+        defer { codex.remove() }
+        try codex.write(Self.file, [Rollout.meta(id: Self.id, cwd: "/w/p"), Rollout.started("t1")])
+        // Last written after the process started, but in a folder dated long before it: never stat'ed.
+        let old = "sessions/2025/03/01/" + Rollout.fileName("c0de0000-0000-4000-8000-0000000000aa")
+        try codex.write(old, [Rollout.meta(id: "c0de0000-0000-4000-8000-0000000000aa", cwd: "/w/p"), Rollout.started("t1")])
+        for index in 0..<20 {
+            try codex.write("sessions/2025/04/\(String(format: "%02d", index + 1))/" + Rollout.fileName("old-\(index)"), ["{}"], age: 400 * 86_400)
+        }
+        let provider = provider()
+        #expect(scan(provider).sessions.map(\.id) == [Self.id])
+        #expect(provider.lastStatistics.statted == 1, "only today's folder")
+        #expect(!provider.lastStatistics.opened.contains(codex.path(old)))
+    }
+
     @Test func anEmptyProcessTableIsBlindWhenCodexIsInstalled() throws {
         defer { codex.remove() }
         processes.set(FakeProcessInspector())

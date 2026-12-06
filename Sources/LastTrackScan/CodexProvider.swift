@@ -104,7 +104,11 @@ public final class CodexRolloutProvider: AgentProviding {
             }
         }
         if !unlisted.isEmpty {
-            files += rolloutFiles(state: &state).filter { !heldNames.contains($0.name) }.map { ($0, nil) }
+            // A day folder more than a day older than every such process cannot hold a file one of
+            // them wrote (the folder date is local, the margin covers time zones and midnight).
+            let earliest = unlisted.map { info[$0]?.start ?? .distantPast }.min() ?? .distantPast
+            files += rolloutFiles(notBefore: earliest.addingTimeInterval(-86_400), state: &state)
+                .filter { !heldNames.contains($0.name) }.map { ($0, nil) }
         }
         var sessionsByInstance: [Int32: [AgentSession]] = [:]
         var unknownByInstance: [Int32: Int] = [:]
@@ -226,19 +230,27 @@ public final class CodexRolloutProvider: AgentProviding {
         var stat: FileStat
     }
 
-    /// Every `rollout-*.jsonl` under `sessions/YYYY/MM/DD`. Folder listings are cached and taken
-    /// again only when the folder's modification time changes (a file was added or removed); the
-    /// files themselves are stat'ed on every pass.
-    private func rolloutFiles(state: inout CodexScanState) -> [RolloutFile] {
+    /// Every `rollout-*.jsonl` under `sessions/YYYY/MM/DD`, skipping the day folders dated before
+    /// `notBefore`'s local day (a folder whose name is not a date is walked). Folder listings are
+    /// cached and taken again only when the folder's modification time changes (a file was added
+    /// or removed); the files of the folders walked are stat'ed on every pass.
+    private func rolloutFiles(notBefore: Date, state: inout CodexScanState) -> [RolloutFile] {
+        let calendar = Calendar.current
+        let floor = calendar.dateComponents([.year, .month, .day], from: notBefore)
+        let floorKey = (floor.year ?? 0) * 10_000 + (floor.month ?? 0) * 100 + (floor.day ?? 0)
         var files: [RolloutFile] = []
         for year in listing(sessionsDirectory, state: &state) {
+            if let y = Int(year), y * 10_000 + 1231 < floorKey { continue }
             let yearPath = SessionScanner.join(sessionsDirectory, year)
             for month in listing(yearPath, state: &state) {
+                if let y = Int(year), let m = Int(month), y * 10_000 + m * 100 + 31 < floorKey { continue }
                 let monthPath = SessionScanner.join(yearPath, month)
                 for day in listing(monthPath, state: &state) {
+                    if let y = Int(year), let m = Int(month), let d = Int(day), y * 10_000 + m * 100 + d < floorKey { continue }
                     let dayPath = SessionScanner.join(monthPath, day)
                     for name in listing(dayPath, state: &state) where name.hasPrefix("rollout-") && name.hasSuffix(".jsonl") {
                         let path = SessionScanner.join(dayPath, name)
+                        state.statistics.statted += 1
                         guard let stat = FileProbe.info(path), stat.isRegularFile else { continue }
                         files.append(RolloutFile(path: path, name: name, stat: stat))
                     }

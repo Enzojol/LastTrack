@@ -609,6 +609,8 @@ struct ScanStatistics: Equatable, Sendable {
     var bytesRead = 0
     /// Every file the scan opened (session files excluded).
     var opened: Set<String> = []
+    /// Files the Codex reader stat'ed while walking the day folders.
+    var statted = 0
 }
 
 struct TitleCacheEntry: Equatable, Sendable {
