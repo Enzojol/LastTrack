@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // The one place that calls the Liquid Glass API. On macOS 26 the helpers below use the system
@@ -59,12 +58,12 @@ private struct GlassSurface<S: Shape>: ViewModifier {
     private func fallback(opaque: Bool) -> some View {
         ZStack {
             if opaque {
-                shape.fill(Color(nsColor: .windowBackgroundColor))
+                shape.fill(Tone.opaqueSurface)
             } else {
                 shape.fill(.regularMaterial)
             }
             if let tint { shape.fill(tint.opacity(Self.tintOpacity)) }
-            shape.stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
+            shape.stroke(Tone.rim, lineWidth: 0.5)
         }
     }
 }
