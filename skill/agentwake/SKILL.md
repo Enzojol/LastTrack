@@ -10,7 +10,7 @@ description: Read and drive AgentWake, the owner's menu-bar app that shows which
 ## The two rules
 
 1. **Arming the shutdown means the Mac turns off after the last agent finishes.** Run `agentwake shutdown arm` only when the user explicitly asked for the Mac to be shut down when the work is done. Never arm it on your own initiative, never as a "cleanup" step, never because a task is long or the user said they are going to bed without asking for a shutdown. When unsure, ask. If the user changes their mind, run `agentwake shutdown disarm` (or `cancel` during the countdown).
-2. **Do not change a switch the user did not mention.** `awake on` keeps the Mac running with the lid closed, which heats a bag and drains a battery. Turn it on only when asked or when the user clearly needs a long unattended run, say so in your reply, and turn it off (`awake off`) when they ask or when the task they gave it for is over and they did not say to leave it.
+2. **Do not change a switch the user did not mention.** `awake on` keeps the Mac running with the lid closed, which heats a bag and drains a battery. Turn it on only when the user asks. If a long unattended run looks like it needs it, suggest it instead of doing it. Say in your reply that it is on, and turn it off (`awake off`) when they ask or when the task they gave it for is over and they did not say to leave it.
 
 Reading (`status`, `agents`, `wait`, `doctor`) is always safe.
 

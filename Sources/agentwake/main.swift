@@ -6,8 +6,6 @@ import Foundation
 // Thin shell around AgentWakeControl.CLI: the command logic lives there so the tests can drive it.
 // Without the app, status/agents/wait scan Claude Code's own files through AgentWakeScan.
 
-setvbuf(stdout, nil, _IOLBF, 0)
-
 let paths = AgentWakePaths.current
 let scanner = SessionScanner(paths: paths, processes: SystemProcessInspector())
 

@@ -59,7 +59,7 @@ public final class ControlServer: Sendable {
         self.handler = handler
     }
 
-    /// Creates the folder (0700 when new), removes a stale socket file, binds, restricts the socket
+    /// Creates or tightens the folder (0700), removes a stale socket file, binds, restricts the socket
     /// to its owner (0600) and starts accepting. Calling it again while running does nothing.
     public func start() throws {
         try listening.withLock { current in
@@ -118,16 +118,25 @@ public final class ControlServer: Sendable {
     }
 
     private func prepareFolder() throws {
-        let folder = socketPath.deletingLastPathComponent()
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) { return }
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        } catch {
-            throw ControlServerError.system(operation: "mkdir", errno: Int32(truncatingIfNeeded: (error as NSError).code))
+        let folder = socketPath.deletingLastPathComponent().standardizedFileURL
+        var info = stat()
+        if lstat(folder.path, &info) != 0 {
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            } catch {
+                throw ControlServerError.system(operation: "mkdir", errno: Int32(truncatingIfNeeded: (error as NSError).code))
+            }
+            chmod(folder.path, 0o700)
+            return
         }
-        // Only a folder we created is tightened; an existing one belongs to someone else.
-        chmod(folder.path, 0o700)
+        // The app support folder may already exist (another module can create it first with the
+        // umask's 0755), so tighten it too, but never a folder owned by someone else or the home
+        // folder itself.
+        let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory).standardizedFileURL
+        let isOwnFolder = (info.st_mode & S_IFMT) == S_IFDIR && info.st_uid == getuid()
+        if isOwnFolder, folder.path != home.path, (info.st_mode & 0o077) != 0 {
+            chmod(folder.path, 0o700)
+        }
     }
 
     /// A leftover file from a crashed run would make bind fail with EADDRINUSE. A live listener

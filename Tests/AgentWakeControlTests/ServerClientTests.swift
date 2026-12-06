@@ -68,13 +68,13 @@ import Testing
         #expect(try mode(of: socket.folder) == 0o700)
     }
 
-    @Test func existingFolderKeepsItsMode() async throws {
+    @Test func anExistingOwnFolderIsTightenedTo0700() async throws {
         let socket = TempSocket(createFolder: true)
         chmod(socket.folder.path, 0o755)
         let server = try startServer(on: socket)
         defer { server.stop() }
 
-        #expect(try mode(of: socket.folder) == 0o755)
+        #expect(try mode(of: socket.folder) == 0o700)
         #expect(try mode(of: socket.path) == 0o600)
     }
 
