@@ -212,7 +212,7 @@ public struct French: Localization {
 
     // MARK: Countdown panel
 
-    public func countdownTitle(pending: Bool) -> String { pending ? "MISE EN VEILLE DU MAC" : "EXTINCTION DU MAC" }
+    public func countdownTitle(pending: Bool) -> String { pending ? "Mise en veille du Mac" : "Extinction du Mac" }
 
     public func countdownSpoken(secondsLeft: Int, pending: Bool) -> String {
         "\(pending ? "Veille" : "Extinction") dans \(secondsLeft) \(plural(secondsLeft, "seconde", "secondes"))"
