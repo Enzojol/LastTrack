@@ -88,7 +88,7 @@ Whenever work is present (a busy session, running subagents, an active backgroun
   - before every shutdown, because the setting survives a reboot;
   - when you uninstall.
 - **Guards.** Lid-closed mode lets go when the Mac is on battery below 15 % or when the thermal state is serious or critical. The line under the switch says why ("coupé : batterie 12 %", "coupé : température"). It takes hold again only when the battery is back to 20 % or more (or on AC), or when the Mac has cooled to nominal or fair.
-- **Only one copy runs.** A second launch finds the first one on the control socket (`~/Library/Application Support/AgentWake/control.sock`, mode 0600, in a 0700 folder) and exits without touching anything.
+- **Only one copy runs.** Each instance takes an exclusive lock on `~/Library/Application Support/AgentWake/control.lock` (`control-dry-run.lock` in dry run) before it touches the control socket (`control.sock`, mode 0600, in a 0700 folder). A second launch finds the lock held and exits without touching anything. If the socket itself cannot be opened, the app keeps running and the popover says so.
 - The log, `~/Library/Logs/AgentWake/agentwake.log`, gets one line per state change and every system action. It holds no session names and no transcript contents.
 
 ## Uninstall

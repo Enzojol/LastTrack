@@ -142,15 +142,23 @@ public struct PopoverState: Equatable, Sendable {
     public var keepAwakeWhileWorking: Bool
     /// `StuckAwake`: the lid row says the Mac cannot sleep and offers the reset prompt.
     public var sleepDisabledStuck: Bool
+    /// Shown above the footer when the control socket could not be opened (the app keeps running
+    /// without it); nil when it answers.
+    public var controlSocketProblem: String?
+
+    /// The line shown when the control socket could not be opened.
+    public static let controlSocketUnavailable =
+        "Commande agentwake indisponible : le socket de contrôle n’a pas pu être ouvert. Relancez AgentWake."
 
     public init(
         agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil,
         automationConsentLine: String? = nil, idleSleepLine: String? = nil, keepAwakeWhileWorking: Bool = true,
-        sleepDisabledStuck: Bool = false
+        sleepDisabledStuck: Bool = false, controlSocketProblem: String? = nil
     ) {
         self.sleepDisabledStuck = sleepDisabledStuck
+        self.controlSocketProblem = controlSocketProblem
         self.idleSleepLine = idleSleepLine
         self.keepAwakeWhileWorking = keepAwakeWhileWorking
         self.pendingShutdownDetail = pendingShutdownDetail
@@ -172,7 +180,7 @@ public struct PopoverState: Equatable, Sendable {
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
         launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
         automationPermission: AppleEventPermission = .unknown, privilege: PrivilegeStatus = .installed,
-        ownsSleepDisabled: Bool = false
+        ownsSleepDisabled: Bool = false, controlSocketProblem: String? = nil
     ) {
         let agentCount = snapshot.agentCount
         self.init(
@@ -195,7 +203,8 @@ public struct PopoverState: Equatable, Sendable {
             idleSleepLine: policy.idleAwake == .holding ? IdleAwakeState.preventedLine : nil,
             keepAwakeWhileWorking: settings.keepAwakeWhileWorking,
             sleepDisabledStuck: StuckAwake.isStuck(
-                privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: power.sleepDisabled))
+                privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: power.sleepDisabled),
+            controlSocketProblem: controlSocketProblem)
     }
 
     static func consentLine(_ permission: AppleEventPermission) -> String? {

@@ -7,7 +7,7 @@ import Synchronization
 public enum ControlServerError: Error, Equatable, Sendable, CustomStringConvertible {
     /// A Unix socket path must fit in `sun_path` (103 bytes).
     case socketPathTooLong(String)
-    /// Another process is already answering on this socket.
+    /// Another process holds the instance lock, or is already answering on this socket.
     case alreadyRunning
     /// Something that is not a socket sits at the path; it is never deleted.
     case pathOccupied(String)
@@ -26,6 +26,11 @@ public enum ControlServerError: Error, Equatable, Sendable, CustomStringConverti
 /// Answers the control protocol on a Unix domain socket: one JSON request line in, one JSON
 /// response line out, then the connection closes.
 ///
+/// Only one instance may own the socket: `start()` first takes an exclusive `flock` on `lockPath`
+/// and keeps it until `stop()` (or the end of the process), so a second instance is turned away
+/// even while the first is between bind and listen, and the socket file is only ever removed or
+/// replaced by the lock holder.
+///
 /// Built on plain POSIX sockets and dispatch rather than NWListener: NWListener leaves its socket
 /// file behind and refuses to take over a stale one (research/swiftpm-menubar.md section 6), and
 /// every handler here is `@Sendable` so nothing inherits main-actor isolation and trips the
@@ -34,6 +39,8 @@ public final class ControlServer: Sendable {
     public typealias Handler = @Sendable (ControlRequest) async -> ControlResponse
 
     public let socketPath: URL
+    /// Instance lock, next to the socket by default (`control.sock` -> `control.lock`).
+    public let lockPath: URL
     public let handler: Handler
 
     /// How long one client may take to send its line, and to receive the answer.
@@ -46,21 +53,36 @@ public final class ControlServer: Sendable {
     }
 
     private let listening = Mutex<Listening?>(nil)
+    /// Descriptor holding the instance lock, -1 when not held. Kept after a failed bind so a
+    /// second instance still sees this one.
+    private let lockFD = Mutex<Int32>(-1)
     private let acceptQueue = DispatchQueue(label: "agentwake.control.accept")
     private let connectionQueue = DispatchQueue(label: "agentwake.control.connection", attributes: .concurrent)
 
-    public convenience init(socketPath: URL, handler: @escaping Handler) {
-        self.init(socketPath: socketPath, connectionTimeout: 5, handler: handler)
+    public convenience init(socketPath: URL, lockPath: URL? = nil, handler: @escaping Handler) {
+        self.init(socketPath: socketPath, lockPath: lockPath, connectionTimeout: 5, handler: handler)
     }
 
-    init(socketPath: URL, connectionTimeout: TimeInterval, handler: @escaping Handler) {
+    init(socketPath: URL, lockPath: URL? = nil, connectionTimeout: TimeInterval, handler: @escaping Handler) {
         self.socketPath = socketPath
+        self.lockPath = lockPath ?? Self.defaultLockPath(for: socketPath)
         self.connectionTimeout = connectionTimeout
         self.handler = handler
     }
 
-    /// Creates or tightens the folder (0700), removes a stale socket file, binds, restricts the socket
-    /// to its owner (0600) and starts accepting. Calling it again while running does nothing.
+    deinit {
+        let fd = lockFD.withLock { $0 }
+        if fd >= 0 { close(fd) }
+    }
+
+    static func defaultLockPath(for socketPath: URL) -> URL {
+        let base = socketPath.pathExtension == "sock" ? socketPath.deletingPathExtension() : socketPath
+        return base.appendingPathExtension("lock")
+    }
+
+    /// Creates or tightens the folder (0700), takes the instance lock, removes a stale socket file,
+    /// binds, restricts the socket to its owner (0600) and starts accepting. Calling it again while
+    /// running does nothing. Throws `alreadyRunning` when another instance holds the lock.
     public func start() throws {
         try listening.withLock { current in
             if current != nil { return }
@@ -68,18 +90,48 @@ public final class ControlServer: Sendable {
         }
     }
 
-    /// Stops accepting and removes the socket file. Idempotent.
+    /// Stops accepting, removes the socket file and gives the lock back. Idempotent.
     public func stop() {
         let previous = listening.withLock { current -> Listening? in
             defer { current = nil }
             return current
         }
-        guard let previous else { return }
-        previous.source.cancel()
-        // Only remove our own file: a successor may already have bound the same path.
-        var info = stat()
-        if lstat(socketPath.path, &info) == 0, info.st_dev == previous.device, info.st_ino == previous.inode {
-            unlink(socketPath.path)
+        if let previous {
+            previous.source.cancel()
+            // Only remove our own file: a successor may already have bound the same path.
+            var info = stat()
+            if lstat(socketPath.path, &info) == 0, info.st_dev == previous.device, info.st_ino == previous.inode {
+                unlink(socketPath.path)
+            }
+        }
+        releaseLock()
+    }
+
+    // MARK: Instance lock
+
+    /// Opens the lock file and takes `flock(LOCK_EX | LOCK_NB)` on it, once; the descriptor is
+    /// kept until `stop()`. `EWOULDBLOCK` means another instance holds it.
+    private func acquireLock() throws {
+        try lockFD.withLock { fd in
+            if fd >= 0 { return }
+            let opened = open(lockPath.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+            guard opened >= 0 else { throw ControlServerError.system(operation: "open lock", errno: errno) }
+            var result: Int32
+            repeat { result = flock(opened, LOCK_EX | LOCK_NB) } while result != 0 && errno == EINTR
+            guard result == 0 else {
+                let code = errno
+                close(opened)
+                if code == EWOULDBLOCK { throw ControlServerError.alreadyRunning }
+                throw ControlServerError.system(operation: "flock", errno: code)
+            }
+            fd = opened
+        }
+    }
+
+    private func releaseLock() {
+        lockFD.withLock { fd in
+            if fd >= 0 { close(fd) }
+            fd = -1
         }
     }
 
@@ -91,6 +143,7 @@ public final class ControlServer: Sendable {
             throw ControlServerError.socketPathTooLong(path)
         }
         try prepareFolder()
+        try acquireLock()
         try removeStaleSocket(at: path, address: address, length: length)
 
         guard let fd = SocketSupport.makeSocket() else {
@@ -139,8 +192,10 @@ public final class ControlServer: Sendable {
         }
     }
 
-    /// A leftover file from a crashed run would make bind fail with EADDRINUSE. A live listener
-    /// answers connect, so it is never stolen from.
+    /// A leftover file from a crashed run would make bind fail with EADDRINUSE. Called only while
+    /// holding the instance lock, so any socket file that does not answer is stale and is removed,
+    /// whatever made the probe fail. One that answers (an older build without the lock) is never
+    /// stolen from.
     private func removeStaleSocket(at path: String, address: sockaddr_un, length: socklen_t) throws {
         var info = stat()
         guard lstat(path, &info) == 0 else { return }

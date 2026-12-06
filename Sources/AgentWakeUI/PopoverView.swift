@@ -55,7 +55,7 @@ public struct PopoverActions: Sendable {
 /// `ElapsedFormatter`, monospaced tabular digits; the two large custom slider switches titled
 /// `Wording.shutdownSwitchTitle` / `Wording.lidAwakeSwitchTitle` with `state.shutdown.detail` /
 /// `state.lidAwake.detail` under them (tapping `.needsPermission` calls `requestPermission`);
-/// the footer with `state.idleSleepLine` when set, `state.power.frenchSummary` and a menu
+/// `state.controlSocketProblem` above the footer when set; the footer with `state.idleSleepLine` when set, `state.power.frenchSummary` and a menu
 /// (`Wording.keepAwakeWhileWorking`, `Wording.launchAtLogin`, `Wording.quit`).
 /// Look: night-shift time clock, native macOS 26 material, one sodium-amber accent on dark,
 /// small stamped uppercase section labels (`Wording.*Section`).
@@ -81,6 +81,14 @@ public struct PopoverView: View {
             SectionLabel(title: Wording.switchesSection, stamp: state.dryRun ? Wording.dryRunBadge : nil)
                 .padding(.bottom, 4)
             SwitchesSection(state: state, actions: actions)
+
+            if let problem = state.controlSocketProblem {
+                Text(problem)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
 
             Rectangle().fill(Palette.hairline).frame(height: 1)
                 .padding(.top, 10)

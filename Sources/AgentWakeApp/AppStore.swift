@@ -40,6 +40,9 @@ final class AppStore {
     @ObservationIgnored var onQuit: @MainActor () -> Void = {}
 
     @ObservationIgnored private var server: ControlServer?
+    /// Set when the control socket could not be opened for another reason than a running
+    /// instance; the app keeps running and the popover says so.
+    private(set) var controlSocketProblem: String?
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Keeps App Nap from stretching the 2 s ticks: under the gap rule a napped tick would restart
     /// the grace period for ever. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
@@ -123,14 +126,18 @@ final class AppStore {
 
     // MARK: Lifecycle
 
-    /// Opens the control socket, then starts the tick loop. The first tick also runs the launch-time
-    /// reset of a SleepDisabled left over by a previous run.
+    /// Takes the instance lock and opens the control socket, then starts the tick loop. Another
+    /// instance holding the lock makes this one exit untouched; any other socket error is logged
+    /// and shown in the popover, and the app runs on without the socket. The first tick also runs
+    /// the launch-time reset of a SleepDisabled left over by a previous run.
     func start() -> StartOutcome {
         guard !started else { return .started }
         let mode = dependencies.dryRun ? " (dry run)" : ""
         log.log("launch: AgentWake \(AgentWakeVersion.current)\(mode), pid \(getpid())")
 
-        let server = ControlServer(socketPath: dependencies.paths.controlSocket) { [weak self] request in
+        let server = ControlServer(
+            socketPath: dependencies.paths.controlSocket, lockPath: dependencies.paths.controlLock
+        ) { [weak self] request in
             guard let self else { return .failure(.internalError, "AgentWake est en train de quitter.") }
             return await self.handle(request)
         }
@@ -138,10 +145,14 @@ final class AppStore {
             try server.start()
             self.server = server
         } catch ControlServerError.alreadyRunning {
-            log.log("launch: another AgentWake already answers on the control socket, exiting")
+            log.log("launch: another AgentWake holds the instance lock or answers on the control socket, exiting")
             return .anotherInstanceRunning
         } catch {
             log.log("launch: control socket unavailable: \(error)")
+            // Kept so the lock stays held for the process lifetime: a second copy still exits.
+            self.server = server
+            controlSocketProblem = PopoverState.controlSocketUnavailable
+            popover.controlSocketProblem = controlSocketProblem
         }
 
         started = true
@@ -540,7 +551,8 @@ final class AppStore {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
             launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            automationPermission: automationPermission, privilege: privilege, ownsSleepDisabled: ownsSleepDisabled)
+            automationPermission: automationPermission, privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
+            controlSocketProblem: controlSocketProblem)
     }
 
     /// `StuckAwake`: our 1 that sudo no longer lets us reset.

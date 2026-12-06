@@ -477,6 +477,39 @@ private func shortSupportFolder() throws -> URL {
 }
 
 @MainActor
+@Test func aSecondInstanceOnTheSameFolderExitsAndTheFirstKeepsItsSocket() async throws {
+    let folder = try shortSupportFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Harness(dryRun: true, supportDirectory: folder)
+    let second = try Harness(dryRun: true, supportDirectory: folder)
+    defer { first.cleanUp(); second.cleanUp() }
+
+    #expect(first.store.start() == .started)
+    defer { first.store.stop() }
+    #expect(second.store.start() == .anotherInstanceRunning)
+    #expect(FileManager.default.fileExists(atPath: first.store.dependencies.paths.controlSocket.path(percentEncoded: false)))
+    #expect(first.store.popover.controlSocketProblem == nil)
+}
+
+@MainActor
+@Test func aSocketThatCannotOpenIsShownAndTheLockIsStillHeld() async throws {
+    let folder = try shortSupportFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Harness(dryRun: true, supportDirectory: folder)
+    let second = try Harness(dryRun: true, supportDirectory: folder)
+    defer { first.cleanUp(); second.cleanUp() }
+    // Something that is not a socket sits at the path: never deleted, so the socket cannot open.
+    try Data("occupied".utf8).write(to: first.store.dependencies.paths.controlSocket)
+
+    #expect(first.store.start() == .started)
+    defer { first.store.stop() }
+    #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailable)
+    await first.store.tickNow()
+    #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailable)
+    #expect(second.store.start() == .anotherInstanceRunning)
+}
+
+@MainActor
 @Test func aRealInstanceRefusesARequestMeantForADryRun() async throws {
     let h = try Harness(dryRun: false)
     defer { h.cleanUp() }

@@ -114,6 +114,43 @@ import Testing
         #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status).ok)
     }
 
+    @Test func aHeldLockTurnsASecondInstanceAwayAndLeavesTheSocketFileAlone() async throws {
+        // The first instance holds the lock but has not listened yet: its socket file does not
+        // answer, and must not be taken for a stale one.
+        let socket = TempSocket(createFolder: true)
+        try leaveStaleSocket(at: socket.path)
+        let lock = open(socket.folder.appending(path: "c.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        #expect(lock >= 0)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+        let second = ControlServer(socketPath: socket.path) { _ in .failure(.refused, "second") }
+
+        #expect(throws: ControlServerError.alreadyRunning) { try second.start() }
+        #expect(FileManager.default.fileExists(atPath: socket.path.path))
+
+        close(lock)
+        try second.start()
+        defer { second.stop() }
+        #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status) == .failure(.refused, "second"))
+    }
+
+    @Test func theLockIsFreeAgainOnceTheFirstInstanceStops() async throws {
+        let socket = TempSocket()
+        let first = try startServer(on: socket)
+        let second = ControlServer(socketPath: socket.path) { _ in .failure(.refused, "second") }
+        #expect(throws: ControlServerError.alreadyRunning) { try second.start() }
+
+        first.stop()
+
+        try second.start()
+        defer { second.stop() }
+        #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status) == .failure(.refused, "second"))
+    }
+
+    @Test func theLockSitsNextToTheSocket() {
+        #expect(ControlServer.defaultLockPath(for: URL(filePath: "/a/control-dry-run.sock")).path == "/a/control-dry-run.lock")
+        #expect(ControlServer.defaultLockPath(for: URL(filePath: "/a/c")).path == "/a/c.lock")
+    }
+
     @Test func socketPathThatDoesNotFitIsRejected() async {
         let long = FileManager.default.temporaryDirectory.appending(path: String(repeating: "x", count: 120) + ".sock")
         let server = ControlServer(socketPath: long) { _ in .failure(.refused, "x") }
@@ -140,8 +177,12 @@ import Testing
         let socket = TempSocket()
         let old = try startServer(on: socket)
         // A crash-and-restart: the new instance replaces the file while the old object lingers.
+        // A crashed process gives its lock back, which another lock file stands in for here.
         unlink(socket.path.path)
-        let new = try startServer(on: socket)
+        let new = ControlServer(socketPath: socket.path, lockPath: socket.folder.appending(path: "other.lock")) { _ in
+            .success(sampleReport())
+        }
+        try new.start()
         defer { new.stop() }
 
         old.stop()
