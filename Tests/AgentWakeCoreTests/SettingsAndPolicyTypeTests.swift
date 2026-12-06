@@ -2,6 +2,13 @@ import AgentWakeCore
 import Foundation
 import Testing
 
+/// Removes a throwaway suite and its plist, which cfprefsd would otherwise leave in ~/Library/Preferences.
+func discardDefaults(_ suite: String) {
+    UserDefaults.standard.removePersistentDomain(forName: suite)
+    CFPreferencesAppSynchronize(suite as CFString)
+    try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(suite).plist")
+}
+
 @Suite struct SettingsDefaults {
     @Test func specDefaults() {
         let s = Settings.defaults
@@ -15,7 +22,7 @@ import Testing
     @Test func userDefaultsRoundTrip() throws {
         let suite = "agentwake-tests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { discardDefaults(suite) }
 
         #expect(Settings.load(from: defaults) == .defaults)
 
@@ -27,7 +34,7 @@ import Testing
     @Test func malformedValuesFallBackOrClamp() throws {
         let suite = "agentwake-tests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { discardDefaults(suite) }
         defaults.set("sometimes", forKey: Settings.Key.lidAwakeScope)
         defaults.set(400, forKey: Settings.Key.batteryFloor)
         defaults.set(-10.0, forKey: Settings.Key.grace)

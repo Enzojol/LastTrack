@@ -1,22 +1,59 @@
 import AgentWakeCore
 import AgentWakeUI
+import AppKit
 import SwiftUI
 
 /// Menu-bar only (`LSUIElement` in the bundle's Info.plist). Started from main.swift, because
 /// `@main` cannot live in main.swift and flags must be handled before SwiftUI starts.
-///
-/// Owner of AgentWakeApp must add the countdown panel (an always-on-top `NSPanel` hosting
-/// `CountdownPanelView`, centred, shown while `store.popover.countdownSecondsLeft` is set) and
-/// call `store.start()` once at launch.
 struct AgentWakeMenuBarApp: App {
-    @State private var store = AppStore(dependencies: .live(dryRun: DryRun.isRequested()))
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
         MenuBarExtra {
-            PopoverView(state: store.popover, actions: store.actions)
+            PopoverView(state: delegate.store.popover, actions: delegate.store.actions)
         } label: {
-            BarLabel(state: store.popover.bar)
+            BarLabel(state: delegate.store.popover.bar)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Owns the store so quit and signals reach it outside SwiftUI's view tree.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let store = AppStore(dependencies: .live(dryRun: DryRun.isRequested()), countdown: CountdownPanelController())
+    private var signalSources: [any DispatchSourceSignal] = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        store.onQuit = { NSApp.terminate(nil) }
+        switch store.start() {
+        case .started:
+            installSignalHandlers()
+        case .anotherInstanceRunning:
+            // Leave immediately: the other copy owns the socket and anything it holds.
+            exit(0)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store.stop()
+    }
+
+    /// SIGTERM comes from launchd (logout, `launchctl bootout`) and from `kill`; SIGINT and SIGHUP
+    /// from a terminal. Each one resets SleepDisabled before the process goes.
+    private func installSignalHandlers() {
+        for number in [SIGTERM, SIGINT, SIGHUP] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.store.dependencies.log.log("signal \(number): stopping")
+                    self?.store.stop()
+                    exit(0)
+                }
+            }
+            source.resume()
+            signalSources.append(source)
+        }
     }
 }

@@ -1,0 +1,276 @@
+import AgentWakeCore
+import AgentWakePower
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AgentWakeApp
+
+/// Snapshot source the tests change between ticks.
+private final class SnapshotBox: Sendable {
+    private let value: Mutex<Snapshot>
+    init(_ snapshot: Snapshot) { value = Mutex(snapshot) }
+    func get() -> Snapshot { value.withLock { $0 } }
+    func set(_ snapshot: Snapshot) { value.withLock { $0 = snapshot } }
+}
+
+@MainActor
+private final class CountdownRecorder: CountdownPresenting {
+    var shownEndsAt: Date?
+    var showCount = 0
+    var hideCount = 0
+    var cancel: (@MainActor @Sendable () -> Void)?
+
+    var isVisible: Bool { shownEndsAt != nil }
+
+    func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        if shownEndsAt != endsAt { showCount += 1 }
+        shownEndsAt = endsAt
+        cancel = onCancel
+    }
+
+    func hide() {
+        hideCount += 1
+        shownEndsAt = nil
+    }
+}
+
+@MainActor
+private struct Harness {
+    let home: URL
+    let suite: String
+    let clock: ManualWallClock
+    let snapshots: SnapshotBox
+    let log: MemoryEventLog
+    let power: DryRunPowerController
+    let countdown: CountdownRecorder
+    let store: AppStore
+
+    init(privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil) throws {
+        home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        suite = "com.agentwake.tests.\(UUID().uuidString)"
+        clock = ManualWallClock(Date(timeIntervalSince1970: 1_800_000_000))
+        snapshots = SnapshotBox(snapshot ?? .empty(at: clock.now()))
+        log = MemoryEventLog()
+        power = DryRunPowerController(log: log, privilege: privilege)
+        countdown = CountdownRecorder()
+        let snapshots = snapshots
+        let dependencies = AppDependencies(
+            paths: AgentWakePaths(home: home), scan: { snapshots.get() }, power: power,
+            shutdown: DryRunShutdownExecutor(power: power, log: log), log: log, clock: clock,
+            dryRun: true, settingsSuite: suite, writesLaunchAgent: false)
+        store = AppStore(dependencies: dependencies, countdown: countdown)
+    }
+
+    func cleanUp() {
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        CFPreferencesAppSynchronize(suite as CFString)
+        try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(suite).plist")
+        try? FileManager.default.removeItem(at: home)
+    }
+
+    func busy(_ count: Int = 1) -> Snapshot {
+        let now = clock.now()
+        return Snapshot(takenAt: now, sessions: (0..<count).map { index in
+            AgentSession(
+                id: "s\(index)", pid: Int32(100 + index), name: "session \(index)", status: .busy,
+                since: now - 60, cwd: "/tmp/p\(index)")
+        })
+    }
+}
+
+@MainActor
+@Test func statusAnswersRunningWithSwitchesAndPower() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy(2))
+
+    let response = await h.store.respond(to: .status)
+    let status = try #require(response.status)
+    #expect(response.ok)
+    #expect(status.app == .running)
+    #expect(status.dryRun == true)
+    #expect(status.work.agentCount == 2)
+    #expect(status.lidAwake?.state == "off")
+    #expect(status.shutdown?.state == "disarmed")
+    #expect(status.power != nil)
+}
+
+@MainActor
+@Test func lidAwakeOnHoldsThroughTheDryRunControllerAndOffReleases() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: nil)).status)
+    #expect(on.lidAwake?.state == "holding")
+    #expect(on.power?.sleepDisabled == true)
+    #expect(h.power.idleAssertionHeld)
+    #expect(h.log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1"))
+    #expect(h.store.settings.lidAwake)
+    #expect(Settings.load(from: try #require(UserDefaults(suiteName: h.suite))).lidAwake)
+
+    let off = try #require(await h.store.respond(to: .setLidAwake(on: false, scope: nil)).status)
+    #expect(off.lidAwake?.state == "off")
+    #expect(off.power?.sleepDisabled == false)
+    #expect(!h.power.idleAssertionHeld)
+    #expect(h.log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0"))
+}
+
+@MainActor
+@Test func lidAwakeIsRefusedWithoutThePrivilegeRule() async throws {
+    let h = try Harness(privilege: .missing)
+    defer { h.cleanUp() }
+
+    let response = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(!response.ok)
+    #expect(response.error?.code == .permissionMissing)
+    #expect(response.error?.code.exitCode == .refused)
+    #expect(!h.store.settings.lidAwake)
+    #expect(!h.log.lines.contains { $0.contains("disablesleep 1") })
+
+    // The popover switch, unlike the socket, stays on and shows the missing permission.
+    h.store.perform(.setLidAwake(on: true, scope: nil))
+    await h.store.tickNow()
+    #expect(h.store.popover.lidAwake == .needsPermission)
+}
+
+@MainActor
+@Test func shutdownArmCountsDownAndRunsTheDryRunTiers() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+
+    let armed = try #require(await h.store.respond(to: .armShutdown(grace: 10)).status)
+    #expect(armed.shutdown?.state == "armed")
+    #expect(armed.shutdown?.graceSeconds == 10)
+
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 {
+        h.clock.advance(by: 2)
+        await h.store.tickNow()
+    }
+    #expect(h.store.popover.countdownSecondsLeft != nil)
+    #expect(h.countdown.isVisible)
+
+    for _ in 0..<31 {
+        h.clock.advance(by: 2)
+        await h.store.tickNow()
+    }
+    #expect(h.store.policy.shutdown == .disarmed)
+    #expect(!h.countdown.isVisible)
+    #expect(!h.store.shutdownIssued, "a dry run never counts as a real shutdown")
+    // The tiers run in a detached task; give it a moment.
+    for _ in 0..<50 where !h.log.lines.contains(where: { $0.hasPrefix("shutdown: tiers done") }) {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(h.log.lines.contains("dry-run: shutdown tier appleEvent: kAEShutDown to loginwindow"))
+    #expect(h.log.lines.contains { $0.hasPrefix("dry-run: shutdown tier sudoShutdown") })
+}
+
+@MainActor
+@Test func cancelFromThePanelDisarms() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 0))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<2 {
+        h.clock.advance(by: 2)
+        await h.store.tickNow()
+    }
+    let cancel = try #require(h.countdown.cancel)
+    cancel()
+    await h.store.tickNow()
+    #expect(h.store.policy.shutdown == .disarmed)
+    #expect(!h.countdown.isVisible)
+}
+
+@MainActor
+@Test func armedIsNeverPersisted() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    _ = await h.store.respond(to: .armShutdown(grace: nil))
+    let defaults = try #require(UserDefaults(suiteName: h.suite))
+    let keys = defaults.dictionaryRepresentation().keys.filter { $0.lowercased().contains("arm") }
+    #expect(keys.isEmpty)
+}
+
+@MainActor
+@Test func doctorReportsDryRunAndNoOwnership() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    let doctor = try #require(await h.store.respond(to: .doctor).doctor)
+    #expect(doctor.dryRun)
+    #expect(!doctor.ownsSleepDisabled)
+    #expect(doctor.appVersion == AgentWakeVersion.current)
+    #expect(doctor.loginItem == .disabled)
+    #expect(!doctor.notes.isEmpty)
+}
+
+@MainActor
+@Test func stopReleasesWhatIsHeld() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = h.store.start()
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(h.power.idleAssertionHeld)
+    h.store.stop()
+    #expect(!h.power.idleAssertionHeld)
+    #expect(h.power.readings().sleepDisabled == false)
+    #expect(h.log.lines.last == "quit: AgentWake stopped")
+    let late = await h.store.respond(to: .status)
+    #expect(!late.ok)
+}
+
+@MainActor
+@Test func dryRunLaunchAtLoginOnlyLogs() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.store.setLaunchAtLogin(true)
+    #expect(h.store.launchAtLogin)
+    #expect(h.store.popover.launchAtLogin)
+    #expect(!FileManager.default.fileExists(atPath: AgentWakePaths(home: h.home).launchAgentPlist.path))
+    #expect(h.log.lines.contains { $0.hasPrefix("dry-run: write ") && $0.hasSuffix("com.agentwake.app.plist") })
+}
+
+@Test func launchAgentPlistHasTheSpecKeys() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "aw-la-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let agent = LaunchAgentFile(paths: AgentWakePaths(home: home))
+    try agent.install()
+    #expect(agent.isInstalled)
+    let data = try Data(contentsOf: agent.url)
+    let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    #expect(plist["Label"] as? String == "com.agentwake.app")
+    #expect(plist["ProgramArguments"] as? [String] == [home.path(percentEncoded: false) + "Applications/AgentWake.app/Contents/MacOS/AgentWakeApp"])
+    #expect(plist["RunAtLoad"] as? Bool == true)
+    #expect((plist["KeepAlive"] as? [String: Bool]) == ["SuccessfulExit": false])
+    #expect(plist["LimitLoadToSessionType"] as? String == "Aqua")
+    try agent.remove()
+    #expect(!agent.isInstalled)
+}
+
+@Test func settingsDomainKeepsDryRunsApart() {
+    #expect(AppDependencies.settingsSuite(dryRun: true) == "com.agentwake.app.dry-run")
+    #expect(AppDependencies.settingsSuite(dryRun: false, mainBundleIdentifier: "com.agentwake.app") == nil)
+    #expect(AppDependencies.settingsSuite(dryRun: false, mainBundleIdentifier: nil) == "com.agentwake.app")
+}
+
+@Test func fileLogAppendsTimestampedSingleLines() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "aw-log-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appending(path: "agentwake.log")
+    let log = FileEventLog(url: url)
+    log.log("first")
+    log.log("second\nline")
+    log.close()
+    let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+    #expect(lines.count == 2)
+    #expect(lines[0].hasSuffix(" first"))
+    #expect(lines[1].hasSuffix(" second line"))
+    let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+    #expect(mode == 0o600)
+}
