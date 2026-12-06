@@ -3,10 +3,10 @@
 ## Automated tests
 
 ```sh
-swift test
+swift test        # or: make test
 ```
 
-The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is 419 tests in 25 suites and finishes in a few seconds once built.
+The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is 443 tests in 28 suites and finishes in a few seconds once built.
 
 One test is opt-in. It scans your real `~/.claude` with the production process inspector, prints what it found (names, states, counts and timings, never message contents) and measures the cost of a scan:
 
@@ -24,7 +24,7 @@ Everything above is tested with fakes and in dry-run mode. The steps below need 
 tail -f ~/Library/Logs/AgentWake/agentwake.log
 ```
 
-The controls are named here by what they do; their on-screen labels come from the app's string table.
+The controls are named here by what they do; their on-screen labels come from the string table in `Sources/AgentWakeCore/Localization` and depend on the app's language.
 
 1. **Privilege prompt.** Turn on the lid-closed switch, then tap the authorization line under it. You should get exactly one administrator dialog. Afterwards:
    - `ls -l /etc/sudoers.d/agentwake` shows `-r--r----- root wheel`;
@@ -50,3 +50,5 @@ The controls are named here by what they do; their on-screen labels come from th
 7. **Login.** Log out and back in (or reboot): the menu-bar icon should come back by itself, and the launch-at-login entry in the footer menu should be ticked.
 
 8. **Uninstall.** Run `scripts/uninstall.sh`, accept the one administrator dialog, and check that `/etc/sudoers.d/agentwake` and `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` are gone and `pmset -g` does not show `SleepDisabled 1`.
+
+9. **Older macOS.** The package declares macOS 14 as its minimum, but it has only been run on macOS 26. On a Mac with macOS 14 or 15, install a build made on macOS 26 (Xcode 26 does not install on macOS 14), then check that the popover opens and lists agents, that both switches and the shutdown countdown behave as on macOS 26, and that the switch track changes colour as the thumb slides.

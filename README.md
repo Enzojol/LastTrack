@@ -28,8 +28,8 @@ No hook is needed. The app reads the files Claude Code already writes under `~/.
 
 ## Requirements
 
-- macOS 26 or later.
-- A Swift 6 toolchain (Xcode 26 or the Command Line Tools; developed with Swift 6.3).
+- macOS 14 (Sonoma) or later to run it. It is developed and tested on macOS 26; it has not yet been run on macOS 14 or 15, so reports from those systems are welcome.
+- To build it: Xcode 26 or the Command Line Tools for Xcode 26, for the macOS 26 SDK (developed with Swift 6.3). Xcode 26 does not install on macOS 14, so a Mac on macOS 14 can run a build made elsewhere but cannot make one.
 - Claude Code. The format of its files is not documented by its maker, so the tested version is pinned in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Install from source
@@ -49,6 +49,14 @@ agentwake doctor
 - links `~/.claude/skills/agentwake` to `skill/agentwake` in the clone, so keep the clone where it is.
 
 To build without installing, run `scripts/build-app.sh`, which produces `build/AgentWake.app`. To remove everything, run `scripts/uninstall.sh` (see [SECURITY.md](SECURITY.md#removing-everything)).
+
+The same steps are available through `make`, which only wraps the scripts (`make help` lists every target):
+
+```sh
+make install                  # scripts/install.sh (pass flags with ARGS=--rebuild)
+make app                      # scripts/build-app.sh: build/AgentWake.app, ad hoc signed
+make uninstall ARGS=--purge   # scripts/uninstall.sh with its flags
+```
 
 ## First run
 
@@ -74,6 +82,17 @@ Two things can ask for your attention, each at most once:
 2. **The Automation dialog.** The first time you arm the shutdown switch, macOS asks whether AgentWake may control the login window. That is how the app sends the normal, save-friendly shutdown request. It is asked when you arm, while you are at the Mac, never at shutdown time. If you refuse, the Mac goes to sleep instead of shutting down (or is powered off by force if the sudoers rule is installed; see the FAQ).
 
 `agentwake doctor` reports the state of both.
+
+## Language
+
+The app and the client speak English and French. The first of these that names one of them wins:
+
+1. `AGENTWAKE_LANGUAGE=en` or `fr` in the environment, for one command or one launch;
+2. `defaults write com.agentwake.app language fr` (or `en`), shared by the app and the client; `defaults delete com.agentwake.app language` goes back to the system choice;
+3. your preferred languages: the app's own language if you set one for it in System Settings, otherwise the order of your system languages;
+4. English.
+
+Restart the app after changing it. Output for scripts never changes with the language: `--json` is always the same, and JSON keys, state codes, exit codes and the log stay in English.
 
 ## How it finds agents
 
@@ -123,7 +142,7 @@ agentwake wait --timeout 3600         # block until nothing is working (exit 1 o
 agentwake doctor                      # what is installed and what is missing
 ```
 
-`status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. Commands that change a switch need the app, and start it from `~/Applications` if it is not running.
+`agentwake --help` prints the full usage, including how to choose the language. `status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. Commands that change a switch need the app, and start it from `~/Applications` if it is not running.
 
 Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 

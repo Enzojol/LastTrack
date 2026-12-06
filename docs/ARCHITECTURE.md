@@ -1,6 +1,6 @@
 # Architecture
 
-AgentWake is one Swift package (SwiftPM only, Swift 6 language mode, macOS 26) with seven libraries and two executables. The design rule is that everything that decides is pure, and everything that touches the system sits behind a small protocol, so the whole app can run end to end in a dry-run mode and be tested with fakes.
+AgentWake is one Swift package (SwiftPM only, Swift 6 language mode, runs on macOS 14 and later, built with the macOS 26 SDK) with seven libraries and two executables. The design rule is that everything that decides is pure, and everything that touches the system sits behind a small protocol, so the whole app can run end to end in a dry-run mode and be tested with fakes.
 
 ## Modules
 
@@ -27,7 +27,13 @@ graph TD
 | `AgentWakeApp` (executable) | Wiring. | `AppStore` (single source of truth, the tick loop), `CountdownPanel`, `LaunchAgent`, `FileEventLog`, `UninstallCleanup` |
 | `agentwake` (executable) | The command-line client. | A thin `main.swift` over `AgentWakeControl` |
 
-User-facing text lives in one string table, separate from the logic; see Sources for where it is.
+## Text and languages
+
+User-facing text lives in `AgentWakeCore/Localization/`, apart from the logic. `Localization` is a protocol with one member per string (functions for the ones that take values or need a plural), and each language is a struct conforming to it: `English` and `French`. `Language` lists the languages and picks one once per process, in `Language.bootstrap()`, called first by both executables: `AGENTWAKE_LANGUAGE`, then the `language` key in the app's defaults domain, then the preferred languages, then English. Code reads the strings through `L10n.current`.
+
+Two rules keep machine output stable. JSON keys, state codes, the elapsed-time format and the log are the same in every language. The control socket answers in English unless a request carries a `language` field; the CLI sends its own language for human output and English for `--json`. The app builds each reply inside a synchronous `Language.withLanguage` scope, so a request in one language never changes the language of the popover. `PopoverState` holds values, not text, and the views turn it into text when they draw.
+
+Shared mutable state that several threads touch goes through `Locked` in Core, a small wrapper over `OSAllocatedUnfairLock` (the standard library's `Mutex` needs macOS 15).
 
 Each library has its own test target in `Tests/`.
 

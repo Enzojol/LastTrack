@@ -5,7 +5,7 @@ description: Read and drive AgentWake, a macOS menu-bar app that shows which Cla
 
 # AgentWake
 
-`agentwake` is a command-line client for the AgentWake menu-bar app. It reports which Claude Code sessions and subagents are working and flips the app's two switches. Run it through Bash. Text meant for people follows the app's language; add `--json` for a stable one-line JSON you can parse.
+`agentwake` is a command-line client for the AgentWake menu-bar app. It reports which Claude Code sessions and subagents are working and flips the app's two switches. Run it through Bash. Text meant for people is in English or French, by the same language setting as the app; add `--json` for a stable one-line JSON you can parse, whose text fields (`detail`, `warning`, `notes`, ...) are always in English.
 
 ## The two rules
 

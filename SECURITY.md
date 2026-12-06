@@ -114,7 +114,7 @@ Beyond the rule, the shutdown sends a standard Apple event to the login window. 
 
 ## Known limits
 
-- The binary you build is ad hoc signed. It is not notarized and the hardened runtime is not enabled. Build it yourself and read the code; there is no prebuilt binary to trust.
+- The binary you build is ad hoc signed by default. It is not notarized and the hardened runtime is not enabled. `scripts/build-app.sh` can sign with a Developer ID, the hardened runtime and notarization when `CODESIGN_IDENTITY` and `NOTARIZE` are set, but that path has never been run. Build it yourself and read the code; no prebuilt binary has been published yet.
 - The assumption that `disablesleep` can outlive a reboot has not been tested on a real machine. If it cannot, the boot-reset daemon is harmless and unneeded.
 - Claude Code's file formats are not a contract. A forged or corrupted session file can make the app believe agents are working (it then keeps the Mac awake) or not working (an armed shutdown could start earlier than you expect). An attacker who can write those files already runs as you and has the rule's power directly.
 - The automated tests use fakes and dry-run mode. The real administrator prompt, the real lid test and the real shutdown are manual checks, listed in [docs/TESTING.md](docs/TESTING.md).

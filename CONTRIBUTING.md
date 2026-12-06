@@ -6,13 +6,28 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Se
 
 ## Build and test
 
-Requirements: macOS 26, a Swift 6 toolchain (developed with Swift 6.3), Claude Code if you want real data to look at.
+Requirements: Xcode 26 or its Command Line Tools (the macOS 26 SDK; developed with Swift 6.3), and Claude Code if you want real data to look at. The app itself runs on macOS 14 and later. A few views use newer SwiftUI behind `#available` checks; keep it that way, so that macOS 26 keeps its look and older systems still build and run.
 
 ```sh
 swift build            # debug build of everything
 swift test             # the whole test suite
 scripts/build-app.sh   # release build, assembles build/AgentWake.app (ad hoc signed)
 ```
+
+The `Makefile` wraps the same commands and the other scripts; `make help` lists them:
+
+| Target | Runs |
+|---|---|
+| `make build` | `swift build` |
+| `make test` | `swift test` |
+| `make app` | `scripts/build-app.sh` (`CODESIGN_IDENTITY` and `NOTARIZE` are read from the environment, see the script header) |
+| `make preview` | `scripts/preview.sh`: renders the popover from sample data to `build/preview.png` |
+| `make check-version` | `scripts/check-version.sh`: fails when the bundle or the CLI disagree with the version in the source |
+| `make release-zip` | `scripts/release.sh`: `dist/AgentWake-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
+| `make install`, `make uninstall` | `scripts/install.sh`, `scripts/uninstall.sh`, with flags passed as `ARGS=...` |
+| `make clean` | removes `build/`, `dist/` and `.build/` |
+
+The version lives in one place, `AgentWakeVersion.current` in `Sources/AgentWakeCore/Basics.swift`; the scripts read it from there, and the minimum macOS from `Package.swift`.
 
 The tests run with fakes. They never write a power setting and never send a shutdown, restart, logout or sleep event, and your change must keep it that way. A few tests start harmless local processes (`sh`, `sleep`, `osascript` with a pure computation); they never touch the real system state. See [docs/TESTING.md](docs/TESTING.md) for the opt-in live scan and the manual checks.
 
@@ -62,15 +77,22 @@ The rules of the design: the policy is pure (no clock, no I/O); everything that 
 
 ## Adding a language
 
-The text people see is kept in one string table, apart from the logic. See Sources for the string table. In general:
+Every string people see, in the app and in the client, lives in `Sources/AgentWakeCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no resources). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
 
-1. Find the string table in Sources and add your language next to the existing ones, with an entry for every key.
-2. Keep placeholders and punctuation rules identical to the source language.
-3. Do not translate machine-readable output: JSON keys, state codes and exit codes are a stable contract.
-4. Run `swift test`, then render the popover from sample data with `.build/debug/AgentWakeApp --render-preview /tmp/popover.png` and check that nothing is cut off in your language.
-5. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`.
+To add a language:
+
+1. Copy `English.swift` to `<Language>.swift` in the same folder, rename the struct, and translate every member. Plural rules and typography belong in that file too; `French.swift` shows how (singular for 0 and 1, typographic apostrophes, no-break spaces).
+2. In `Language.swift`, add a case to `Language` whose raw value is the ISO 639-1 code, and return your struct from `strings`. Nothing else needs to change: the language resolution, the CLI, the tests and the bundle's `CFBundleLocalizations` (written by `scripts/build-app.sh`) all follow the cases of `Language`.
+3. Run `swift test`. `LocalizationTests` checks every language: it fails on a blank string, on a straight apostrophe, and on a string left identical to English (words that are the same in every language, such as command names, are listed in `everyConstantIsTranslated`; add yours there if a word really does not change).
+4. Look at the result: `AGENTWAKE_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, and `AGENTWAKE_LANGUAGE=<code> .build/debug/agentwake --help` shows the client. Check that nothing is cut off.
+5. Do not translate machine-readable output: JSON keys, state codes, exit codes and log lines are a stable contract, and `--json` replies stay in English.
+6. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`.
 
 Mention in the pull request who reviewed the translation, if it was not you.
+
+## Releasing
+
+`make release-zip` builds the app and writes `dist/AgentWake-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `AgentWakeVersion.current` runs `.github/workflows/release.yml`, which tests, packs, attests the zip and opens a draft release; a maintainer publishes it by hand. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
 
 ## Commit style
 

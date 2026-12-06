@@ -1,6 +1,6 @@
 # Images
 
-The README refers to these files. They are not committed yet and are added with the release.
+The README refers to these files. `popover.png` is rendered from sample data with `make preview` (English); the others are not committed yet and are added with the release.
 
 | File | What it shows |
 |---|---|

@@ -28,8 +28,8 @@ Aucun hook n'est nécessaire. L'app lit les fichiers que Claude Code écrit déj
 
 ## Prérequis
 
-- macOS 26 ou plus récent.
-- Une chaîne d'outils Swift 6 (Xcode 26 ou les Command Line Tools ; développé avec Swift 6.3).
+- macOS 14 (Sonoma) ou plus récent pour l'utiliser. L'app est développée et testée sous macOS 26 ; elle n'a pas encore tourné sous macOS 14 ou 15, et les retours depuis ces systèmes sont bienvenus.
+- Pour la compiler : Xcode 26 ou les Command Line Tools pour Xcode 26, pour le SDK de macOS 26 (développé avec Swift 6.3). Xcode 26 ne s'installe pas sous macOS 14 : un Mac sous macOS 14 peut faire tourner une version compilée ailleurs, mais pas la compiler.
 - Claude Code. Le format de ses fichiers n'est pas documenté par son éditeur ; la version testée est indiquée dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) (en anglais).
 
 ## Installer depuis les sources
@@ -49,6 +49,14 @@ agentwake doctor
 - lie `~/.claude/skills/agentwake` à `skill/agentwake` dans le clone : laissez donc le clone où il est.
 
 Pour compiler sans installer, lancez `scripts/build-app.sh`, qui produit `build/AgentWake.app`. Pour tout retirer, lancez `scripts/uninstall.sh` (voir [SECURITY.md](SECURITY.md#removing-everything)).
+
+Les mêmes étapes passent aussi par `make`, qui ne fait qu'appeler les scripts (`make help` liste toutes les cibles) :
+
+```sh
+make install                  # scripts/install.sh (options avec ARGS=--rebuild)
+make app                      # scripts/build-app.sh : build/AgentWake.app, signé ad hoc
+make uninstall ARGS=--purge   # scripts/uninstall.sh avec ses options
+```
 
 ## Premier lancement
 
@@ -123,7 +131,7 @@ agentwake wait --timeout 3600         # bloquer jusqu'à ce que plus rien ne tra
 agentwake doctor                      # ce qui est installé et ce qui manque
 ```
 
-`status`, `agents` et `wait` fonctionnent sans l'app : le client analyse par lui-même et indique que l'app ne tourne pas. Les commandes qui changent un interrupteur ont besoin de l'app, et la lancent depuis `~/Applications` si elle ne tourne pas.
+`agentwake --help` affiche l'aide complète, y compris le choix de la langue. `status`, `agents` et `wait` fonctionnent sans l'app : le client analyse par lui-même et indique que l'app ne tourne pas. Les commandes qui changent un interrupteur ont besoin de l'app, et la lancent depuis `~/Applications` si elle ne tourne pas.
 
 Codes de sortie : `0` ok, `1` app injoignable (ou `wait` a dépassé son délai), `2` usage, `3` refusé (par exemple `awake on` sans la règle sudoers), `4` une commande d'interrupteur a dépassé son délai et a peut-être été appliquée. En cas d'échec, la sortie standard reste vide et la raison va sur l'erreur standard.
 
@@ -144,6 +152,17 @@ Chaque compte inclut la session qui lance la commande. Depuis une session Claude
 ### Essayer un interrupteur sans toucher à votre Mac
 
 Ne testez jamais les interrupteurs contre l'app installée. L'app et le client acceptent tous deux `--dry-run` (ou `AGENTWAKE_DRY_RUN=1`) : chaque action système est écrite dans un journal au lieu d'être faite, et l'instance a son propre socket, ses réglages et son journal. [CONTRIBUTING.md](CONTRIBUTING.md#dry-run-rules) (en anglais) donne la recette.
+
+## Langue
+
+L'app et le client parlent anglais et français. Le premier de ces réglages qui désigne l'une des deux langues l'emporte :
+
+1. `AGENTWAKE_LANGUAGE=en` ou `fr` dans l'environnement, pour une commande ou un lancement ;
+2. `defaults write com.agentwake.app language fr` (ou `en`), commun à l'app et au client ; `defaults delete com.agentwake.app language` revient au choix du système ;
+3. vos langues préférées : la langue choisie pour l'app dans Réglages Système s'il y en a une, sinon l'ordre de vos langues système ;
+4. l'anglais.
+
+Relancez l'app après un changement. La sortie destinée aux scripts ne change jamais avec la langue : `--json` est toujours identique, et les clés JSON, les codes d'état, les codes de sortie et le journal restent en anglais.
 
 ## L'utiliser depuis un agent
 
