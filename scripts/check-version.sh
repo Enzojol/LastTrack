@@ -6,7 +6,7 @@
 #   scripts/check-version.sh --bundle <path>  check that bundle (it must exist)
 #   scripts/check-version.sh --tag v0.1.0     the tag must be v<version>
 #
-# Checks the bundle's Info.plist (short version, build number, minimum macOS) and the version the
+# Also checks the version in .claude-plugin/plugin.json. Checks the bundle's Info.plist (short version, build number, minimum macOS) and the version the
 # bundled CLI prints. Runs `lasttrack --version` only, which prints and exits.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
@@ -29,6 +29,13 @@ VERSION="$(app_version)"
 
 if [[ -n "$TAG" && "$TAG" != "v$VERSION" ]]; then
     fail "tag $TAG does not match the source version v$VERSION"
+fi
+
+# The Claude Code plugin pins its users to the version it declares.
+plugin_manifest="$(dirname "$0")/../.claude-plugin/plugin.json"
+if [[ -f "$plugin_manifest" ]]; then
+    plugin_version="$(plutil -extract version raw -o - "$plugin_manifest" 2>/dev/null || echo "<missing>")"
+    [[ "$plugin_version" == "$VERSION" ]] || fail ".claude-plugin/plugin.json says $plugin_version, source is $VERSION"
 fi
 
 if [[ -z "$BUNDLE" && -d "$APP_BUNDLE" ]]; then BUNDLE="$APP_BUNDLE"; fi

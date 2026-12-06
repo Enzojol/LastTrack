@@ -976,3 +976,28 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
         }
     }
 }
+
+@Suite struct SettingsFileForTheClient {
+    @Test func aDryRunReadsItsOwnStoreAndNeverTheInstalledAppsDomain() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "aw-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let paths = LastTrackPaths(home: folder, dryRun: true, supportDirectory: folder)
+        let suite = try #require(paths.overriddenSettingsSuite)
+        let store = try #require(UserDefaults(suiteName: suite))
+        var settings = Settings.defaults
+        settings.grace = 45
+        settings.endAction = .sleep
+        settings.save(to: store)
+
+        let read = Settings.load(from: CLIEnvironment.settingsDefaults(paths: paths))
+
+        #expect(read.grace == 45 && read.endAction == .sleep)
+        // Without the override the dry-run domain is a named one, not the installed app's.
+        let plain = LastTrackPaths(home: folder, dryRun: true)
+        #expect(CLIEnvironment.settingsDefaults(paths: plain) !== UserDefaults.standard)
+        // Real mode inside the app bundle is `.standard`.
+        let real = LastTrackPaths(home: folder)
+        #expect(CLIEnvironment.settingsDefaults(paths: real, mainBundleIdentifier: LastTrackVersion.bundleIdentifier) === UserDefaults.standard)
+    }
+}

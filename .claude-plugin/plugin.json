@@ -1,0 +1,10 @@
+{
+  "name": "lasttrack",
+  "displayName": "Last Track",
+  "version": "0.1.0",
+  "description": "Read and drive Last Track, a macOS menu-bar app that shows which coding agents are working and keeps the Mac awake or sleeps or shuts it down when they are done. This plugin adds the skill; the app and its lasttrack command-line client are installed separately.",
+  "author": { "name": "the Last Track authors" },
+  "license": "MIT",
+  "keywords": ["macos", "menu-bar", "sleep", "agents", "keep-awake"],
+  "skills": ["./skill/"]
+}

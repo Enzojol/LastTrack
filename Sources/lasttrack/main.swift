@@ -20,12 +20,10 @@ let environment = CLIEnvironment(
     localSnapshot: { scanner.scan() },
     // The app keeps its settings in its own preferences domain; reading it needs no running app.
     // Inside the app bundle (the installed symlink points there) that domain is already `.standard`,
-    // and Foundation refuses a suite named after the main bundle.
-    settings: {
-        let defaults = Bundle.main.bundleIdentifier == LastTrackVersion.bundleIdentifier
-            ? .standard : UserDefaults(suiteName: LastTrackVersion.bundleIdentifier) ?? .standard
-        return Settings.load(from: defaults)
-    },
+    // and Foundation refuses a suite named after the main bundle. A dry run has a domain of its own
+    // (`CLIEnvironment.settingsDefaults`), so `config list` never shows the installed app's settings
+    // as a dry-run instance's.
+    settings: { Settings.load(from: CLIEnvironment.settingsDefaults(paths: paths)) },
     launchApp: { CLIEnvironment.launchInstalledApp(paths: paths) },
     write: { FileHandle.standardOutput.write(Data($0.utf8)) },
     writeError: { FileHandle.standardError.write(Data($0.utf8)) },

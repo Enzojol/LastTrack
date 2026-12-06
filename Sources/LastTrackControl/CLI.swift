@@ -60,6 +60,19 @@ public struct CLIEnvironment: Sendable {
         self.dryRun = dryRun
     }
 
+    /// Where the app keeps its settings, so the client can read them while the app is not running:
+    /// the app's own domain, or in a dry run the dry-run domain (the one `AppDependencies` opens).
+    public static func settingsDefaults(
+        paths: LastTrackPaths, mainBundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> UserDefaults {
+        if paths.dryRun {
+            return UserDefaults(suiteName: paths.overriddenSettingsSuite ?? LastTrackVersion.bundleIdentifier + ".dry-run")
+                ?? .standard
+        }
+        return mainBundleIdentifier == LastTrackVersion.bundleIdentifier
+            ? .standard : UserDefaults(suiteName: LastTrackVersion.bundleIdentifier) ?? .standard
+    }
+
     /// Opens the app bundle from `~/Applications` (or `/Applications`) through LaunchServices,
     /// without stealing focus. No shell: absolute path and an argument array.
     public static func launchInstalledApp(paths: LastTrackPaths) -> Bool {
