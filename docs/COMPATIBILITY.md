@@ -66,7 +66,7 @@ From the process table of your own user: pids, parent pids and short names; CPU 
 
 ### Other Claude Code folders
 
-A Claude Code process started with `CLAUDE_CONFIG_DIR` keeps its sessions in that folder. For each live process named `claude` that no folder already accounts for, that one variable is read from its environment (same-user process information, read once per process; no other variable is kept). Those folders, and the ones listed in the `extraClaudeRoots` setting, are scanned with exactly the rules above, up to 8 folders with the default one. Their rows carry the folder's name once more than one folder is in use. A Claude process with no session file in any folder is watched by its process, as below.
+A Claude Code process started with `CLAUDE_CONFIG_DIR` keeps its sessions in that folder. For each live process named `claude` that no folder already accounts for, that one variable is read from its environment (same-user process information, read once per process; no other variable is kept). A folder found this way is read only if it lies in the home folder and outside the places macOS guards with a privacy prompt (`~/Documents`, `~/Desktop`, `~/Downloads`, iCloud Drive, cloud storage, other apps' containers); otherwise doctor names it and its process is watched by CPU, so no prompt appears without the owner asking. Those folders, and the ones listed in the `extraClaudeRoots` setting (read wherever they are), are scanned with exactly the rules above, up to 8 folders with the default one. Their rows carry the folder's name once more than one folder is in use. A Claude process with no session file in any folder is watched by its process, as below.
 
 ### Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`
 

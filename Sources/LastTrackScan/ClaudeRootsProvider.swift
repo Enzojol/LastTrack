@@ -14,7 +14,14 @@ import Foundation
 ///   `CLAUDE_CONFIG_DIR` is read once per process (one same-user sysctl), and only that variable.
 /// - A Claude process whose folder is beyond the cap, or that has no session file in any folder,
 ///   is left to the process-only watcher.
-/// - Each folder's unreadable session files and blind scans count as they do for the default one.
+/// - A folder found in a process's environment is read only when it lies under the home folder
+///   and outside the places macOS guards with a privacy prompt (`ProtectedFolders`): reading
+///   `~/Documents/...` or a volume would make macOS ask the owner for access with nobody having
+///   asked for anything. Such a folder is left unread and named in doctor; its process is left to
+///   the process-only watcher. A folder the owner added in Settings is read wherever it is.
+/// - Each folder's unreadable session files count as they do for the default one. A sessions
+///   folder that cannot be read for lack of permission counts as one uncertain agent of that folder
+///   (it holds the end action off), not as a blind scan of everything; another failure is blind.
 /// - A dry run pointed at another folder (`LASTTRACK_CLAUDE_ROOT`) leaves alone the Claude
 ///   processes that use the real `~/.claude`: that folder is the one the dry run replaces, so those
 ///   processes and everything below them are claimed without a row, never shown as process-only
@@ -48,10 +55,12 @@ public final class ClaudeRootsProvider: AgentProviding {
     public func scan(_ context: AgentScanContext) -> AgentProviderResult {
         let (entries, tree) = table.pass(at: context.now)
         var replaced: Set<Int32> = []
+        var skipped: [String] = []
         let roots: [(path: String, scanner: SessionScanner)] = state.withLock { state in
-            self.roots(context: context, entries: entries, tree: tree, replaced: &replaced, state: &state)
+            self.roots(context: context, entries: entries, tree: tree, replaced: &replaced, skipped: &skipped, state: &state)
         }
         var result = AgentProviderResult(claimedPIDs: replaced, claudeRoots: roots.map { $0.path })
+        result.skippedClaudeRoots = skipped
         for root in roots {
             let snapshot = root.scanner.scan()
             result.sessions += snapshot.sessions
@@ -59,7 +68,11 @@ public final class ClaudeRootsProvider: AgentProviding {
             // Counted as uncertain already: not a process-only row as well.
             result.claimedPIDs.formUnion(root.scanner.lastUnrecognizedPIDs.pids)
             result.uncertainCount += snapshot.unrecognizedSessionCount
-            result.failed = result.failed || snapshot.scanFailed
+            if snapshot.scanFailed, Self.isPermissionFailure(SessionScanner.join(root.path, "sessions")) {
+                result.uncertainCount += 1
+            } else {
+                result.failed = result.failed || snapshot.scanFailed
+            }
         }
         return result
     }
@@ -67,7 +80,7 @@ public final class ClaudeRootsProvider: AgentProviding {
     /// The folders to scan this pass, each with its scanner (kept across passes for its caches).
     private func roots(
         context: AgentScanContext, entries: [ProcessEntry], tree: ProcessTree, replaced: inout Set<Int32>,
-        state: inout RootsState
+        skipped: inout [String], state: inout RootsState
     ) -> [(path: String, scanner: SessionScanner)] {
         var seenPIDs: Set<Int32> = []
         var discovered: [String] = []
@@ -90,8 +103,13 @@ public final class ClaudeRootsProvider: AgentProviding {
         state.environment = state.environment.filter { seenPIDs.contains($0.key) }
 
         var paths: [String] = []
+        let chosen = Set(context.settings.extraClaudeRoots.compactMap(normalized))
         for raw in context.settings.extraClaudeRoots + discovered {
             guard let path = normalized(raw), path != defaultRoot, !paths.contains(path) else { continue }
+            if !chosen.contains(path), ProtectedFolders.isGuarded(path, home: home) {
+                if !skipped.contains(path) { skipped.append(path) }
+                continue
+            }
             paths.append(path)
         }
         paths = Array(paths.prefix(max(0, Tunables.maxClaudeRoots - 1)))
@@ -115,6 +133,30 @@ public final class ClaudeRootsProvider: AgentProviding {
         let expanded = trimmed == "~" ? home : trimmed.hasPrefix("~/") ? home + trimmed.dropFirst(1) : trimmed
         guard expanded.hasPrefix("/") else { return nil }
         return SessionScanner.directoryPath(URL(filePath: (expanded as NSString).standardizingPath, directoryHint: .isDirectory))
+    }
+}
+
+extension ClaudeRootsProvider {
+    static func isPermissionFailure(_ directory: String) -> Bool {
+        if case .failed(let code) = FileProbe.listing(directory) { return code == EACCES || code == EPERM }
+        return false
+    }
+}
+
+/// Places where reading a file makes macOS ask the owner for access (the "Files and Folders" and
+/// app-data privacy prompts), and everything outside the home folder (volumes, network shares).
+enum ProtectedFolders {
+    static let guardedUnderHome = [
+        "Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage",
+        "Library/Containers", "Library/Group Containers",
+    ]
+
+    /// `path` and `home` are absolute and standardized, without a trailing slash.
+    static func isGuarded(_ path: String, home: String) -> Bool {
+        let homePrefix = home.hasSuffix("/") ? home : home + "/"
+        guard path.hasPrefix(homePrefix) else { return true }
+        let inside = String(path.dropFirst(homePrefix.count))
+        return guardedUnderHome.contains { inside == $0 || inside.hasPrefix($0 + "/") }
     }
 }
 

@@ -175,6 +175,8 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var scanFailed: Bool
     /// The Claude Code folders scanned in this pass, default first (absolute paths), for doctor.
     public var claudeRoots: [String]
+    /// Folders named by a process's `CLAUDE_CONFIG_DIR` and left unread (`AgentProviderResult`).
+    public var skippedClaudeRoots: [String] = []
 
     public init(
         takenAt: Date, sessions: [AgentSession], unrecognizedSessionCount: Int = 0, scanFailed: Bool = false,

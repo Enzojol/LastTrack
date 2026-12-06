@@ -53,6 +53,9 @@ public struct AgentProviderResult: Equatable, Sendable {
     public var failed: Bool
     /// Claude Code folders this provider scanned (absolute paths), for doctor.
     public var claudeRoots: [String]
+    /// Claude Code folders found in a process's environment and left unread because macOS guards
+    /// them or they are outside the home folder (absolute paths), for doctor.
+    public var skippedClaudeRoots: [String] = []
 
     public init(
         sessions: [AgentSession] = [], claimedPIDs: Set<Int32> = [], uncertainCount: Int = 0, failed: Bool = false,
@@ -105,6 +108,9 @@ extension Snapshot {
         scanFailed = scanFailed || result.failed
         for root in result.claudeRoots where !claudeRoots.contains(root) {
             claudeRoots.append(root)
+        }
+        for root in result.skippedClaudeRoots where !skippedClaudeRoots.contains(root) {
+            skippedClaudeRoots.append(root)
         }
     }
 }

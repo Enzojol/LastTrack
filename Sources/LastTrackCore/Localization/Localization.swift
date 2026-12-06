@@ -274,6 +274,9 @@ public protocol Localization: Sendable {
     var idlePreventedNote: String { get }
     var idleOffNote: String { get }
     func bootResetMissingNote(path: String) -> String
+    /// A `CLAUDE_CONFIG_DIR` found in a process's environment that points outside the home folder
+    /// or into a folder macOS guards (Documents, Desktop, Downloads, iCloud Drive, a volume).
+    func skippedClaudeRootNote(path: String) -> String
     var sudoersMissingNote: String { get }
     var notInstalledCopyNote: String { get }
 

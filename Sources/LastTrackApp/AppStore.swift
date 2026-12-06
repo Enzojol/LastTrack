@@ -984,6 +984,9 @@ final class AppStore {
         if snapshot.uncertainCount > 0 {
             notes.append(t.uncertainNote(snapshot.uncertainCount))
         }
+        for root in snapshot.skippedClaudeRoots {
+            notes.append(t.skippedClaudeRootNote(path: root))
+        }
         switch policy.idleAwake {
         case .holding: notes.append(t.idlePreventedNote)
         case .off: notes.append(t.idleOffNote)

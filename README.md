@@ -231,7 +231,7 @@ It lets go for one of three reasons, shown on its row and, if you turned notific
 Only after you turn them on in Settings. macOS may refuse them for a build that has no Developer ID; the Settings window then says so and nothing else changes. `lasttrack doctor` reports the state. In a dry run a notification is a log line.
 
 **Why is my session missing from the list?**
-Check `lasttrack doctor`: it lists the Claude Code folders the app looks in. A session started with another `CLAUDE_CONFIG_DIR` is found through its process; a folder that no running process names can be added in Settings (or `lasttrack config set extraClaudeRoots ~/.claude-work`). A session that said busy for 30 minutes while nothing moved is shown as uncertain and leaves the list.
+Check `lasttrack doctor`: it lists the Claude Code folders the app looks in. A session started with another `CLAUDE_CONFIG_DIR` is found through its process, unless that folder is outside your home folder or in a place macOS guards (Documents, Desktop, Downloads, iCloud Drive): doctor then names it, and adding it in Settings makes the app read it; a folder that no running process names can be added in Settings (or `lasttrack config set extraClaudeRoots ~/.claude-work`). A session that said busy for 30 minutes while nothing moved is shown as uncertain and leaves the list.
 
 **Does it send anything anywhere?**
 No. Nothing leaves the Mac: no telemetry, no update check, no network connection. The only socket is a local Unix socket for the command-line client. You can check: `grep -rnE 'URLSession|import Network|AF_INET' Sources` finds nothing. The app starts local processes only (`sudo`, `pmset`, `osascript`, `/bin/sh`, `ioreg` and `open`, each by absolute path).

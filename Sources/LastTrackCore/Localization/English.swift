@@ -441,6 +441,10 @@ public struct English: Localization {
     public let idlePreventedNote = "Idle sleep prevented: agents at work."
     public let idleOffNote = "Idle sleep is not prevented while agents work (setting off: \(cli) awake idle on)."
 
+    public func skippedClaudeRootNote(path: String) -> String {
+        "Not read: \(path), a Claude Code folder in a place macOS guards or outside your home folder. Its sessions are watched by their process only; to read it anyway, add it in Settings."
+    }
+
     public func bootResetMissingNote(path: String) -> String {
         "Reset at boot missing (\(path)): if the Mac shuts down while the lid-closed switch holds it awake, SleepDisabled stays at 1 until \(app) starts again. Reinstall the permission to add it."
     }

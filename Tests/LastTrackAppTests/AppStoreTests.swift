@@ -1724,3 +1724,15 @@ private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Ha
     #expect(read.since == record.since && read.timeLimitReached)
     #expect(read.isFromBoot(boot) && !read.isFromBoot(boot + 5) && !read.isFromBoot(nil))
 }
+
+@MainActor
+@Test func doctorNamesAClaudeFolderLeftUnread() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    var snapshot = Snapshot.empty(at: h.clock.now())
+    snapshot.skippedClaudeRoots = ["/Volumes/External/claude"]
+    h.snapshots.set(snapshot)
+    await tick(h)
+    let doctor = await h.store.doctorReport()
+    #expect(doctor.notes.contains(L10n.current.skippedClaudeRootNote(path: "/Volumes/External/claude")))
+}

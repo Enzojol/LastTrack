@@ -469,6 +469,10 @@ public struct French: Localization {
     public let idleOffNote =
         fr("La veille automatique n’est pas empêchée pendant le travail (réglage coupé : \(cli) awake idle on).")
 
+    public func skippedClaudeRootNote(path: String) -> String {
+        fr("Non lu : \(path), un dossier Claude Code dans un emplacement que macOS protège ou hors de votre dossier personnel. Ses sessions sont suivies par leur processus seulement ; pour le lire quand même, ajoutez-le dans les Réglages.")
+    }
+
     public func bootResetMissingNote(path: String) -> String {
         fr("Remise à zéro au démarrage absente (\(path)) : si le Mac s’éteint pendant que le capot fermé le tient éveillé, SleepDisabled reste à 1 jusqu’à ce que \(app) soit relancé. Réinstallez l’autorisation pour l’ajouter.")
     }

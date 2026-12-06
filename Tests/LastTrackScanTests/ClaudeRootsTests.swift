@@ -90,7 +90,7 @@ import Testing
         #expect(!snapshot.showsProfiles)
     }
 
-    @Test func anUnknownFileInAnExtraFolderIsUncertainAndAnUnreadableFolderBlind() throws {
+    @Test func anUnknownFileInAnExtraFolderIsUncertainAndSoIsAFolderItMayNotRead() throws {
         defer {
             chmod(home.path("../.claude-work/sessions"), 0o755)
             home.remove()
@@ -100,8 +100,47 @@ import Testing
         #expect(unknown.unrecognizedSessionCount == 1)
         #expect(unknown.session(pid: 200) == nil, "an unknown file's process is not a second row")
 
+        // No permission (as after a refused macOS privacy prompt): one uncertain agent for that
+        // folder, which holds the end action off, not a blind scan of everything.
         chmod(home.path("../.claude-work/sessions"), 0)
-        #expect(compose().scanFailed)
+        let refused = compose()
+        #expect(!refused.scanFailed)
+        #expect(refused.unrecognizedSessionCount == 1)
+        #expect(refused.session(pid: 100) != nil)
+    }
+
+    @Test func aFolderInAGuardedPlaceOrOutsideTheHomeIsNotReadUnlessTheOwnerAddedIt() throws {
+        defer { home.remove() }
+        let documents = root + "/Documents/claude-work"
+        try write("../Documents/claude-work/sessions/200.json", Self.session(pid: 200, id: "d0000000-0000-4000-8000-000000000200", cwd: "/w/work"))
+        processes.update {
+            $0.environment = [200: [ClaudeRootsProvider.configDirectoryKey: "~/Documents/claude-work"],
+                              300: [ClaudeRootsProvider.configDirectoryKey: "/Volumes/External/claude"]]
+        }
+        let snapshot = compose()
+        #expect(snapshot.claudeRoots == [root + "/.claude"])
+        #expect(snapshot.skippedClaudeRoots == [documents, "/Volumes/External/claude"])
+        #expect(snapshot.session(pid: 200)?.source == .process, "watched by its process instead")
+        #expect(!snapshot.scanFailed && snapshot.unrecognizedSessionCount == 0)
+
+        // Added by the owner in Settings: read.
+        let chosen = compose(ScanSettings(extraClaudeRoots: ["~/Documents/claude-work"]))
+        #expect(chosen.claudeRoots == [root + "/.claude", documents])
+        #expect(chosen.session(pid: 200)?.source == .sessionFile)
+        #expect(chosen.skippedClaudeRoots == ["/Volumes/External/claude"])
+    }
+
+    @Test func theGuardedPlacesAreTheOnesMacOSPromptsFor() {
+        let home = "/Users/someone"
+        for guarded in ["/Users/someone/Documents/x", "/Users/someone/Desktop", "/Users/someone/Downloads/a/b",
+                        "/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/c",
+                        "/Users/someone/Library/CloudStorage/Dropbox/c", "/Users/someone/Library/Containers/app/c",
+                        "/Users/someone/Library/Group Containers/g/c", "/Volumes/External/c", "/tmp/c", "/Users/other/.claude"] {
+            #expect(ProtectedFolders.isGuarded(guarded, home: home), "\(guarded)")
+        }
+        for open in ["/Users/someone/.claude-work", "/Users/someone/Code/DocumentsTool/.claude", "/Users/someone/Library/Application Support/x"] {
+            #expect(!ProtectedFolders.isGuarded(open, home: home), "\(open)")
+        }
     }
 
     @Test func anUnknownFileInTheDefaultFolderIsNotAProcessRowEither() throws {
