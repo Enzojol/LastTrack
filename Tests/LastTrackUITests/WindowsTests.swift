@@ -85,3 +85,33 @@ import Testing
     let view = CountdownPanelView(secondsLeft: 3, kind: .endAction(.sleep), onCancel: {})
     #expect(!view.pending, "the end action's own countdown, not the follow-up")
 }
+
+@Test func theEndActionRowSaysActionUnderItsSectionHeaderAndTheValuesReadInTitleCase() {
+    for strings: any Localization in [English(), French()] {
+        #expect(strings.endActionRowLabel == "Action")
+        #expect(strings.endActionRowLabel != strings.configTitle(.endAction))
+        for action in EndAction.allCases {
+            let label = strings.endActionSelectorLabel(action)
+            #expect(label.first?.isUppercase == true, "\(label)")
+        }
+        #expect(strings.languageChoiceName(nil).first?.isUppercase == true)
+    }
+}
+
+@Test func theFrenchHelpKeepsNumbersWithTheirUnitsAndColons() {
+    let french = French()
+    let space = FrenchTypography.noBreakSpace
+    #expect(french.configHelp(.grace)?.contains("60" + space + "s") == true)
+    #expect(french.configHelp(.lidHoldCapHours)?.contains("(0" + space + ":" + space + "sans" + space + "limite)") == true)
+    #expect(french.configHelp(.extraClaudeRoots)?.contains("\(Settings.maxExtraClaudeRoots)" + space + "au") == true)
+    // No digit is left apart from its colon or unit by an ordinary space.
+    for key in ConfigKey.allCases {
+        let text = french.configHelp(key) ?? ""
+        #expect(!text.contains(/\d [:s%]/), "\(key): \(text)")
+    }
+}
+
+@Test func theAlertsMarginHoldsItsWholeShadow() {
+    #expect(Metrics.alertMargin >= 2 * Metrics.alertShadowRadius + Metrics.alertShadowOffset)
+    #expect(CountdownPanelView.width == Metrics.alertWidth + 2 * Metrics.alertMargin)
+}

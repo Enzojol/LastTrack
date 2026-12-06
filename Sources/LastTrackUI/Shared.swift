@@ -3,7 +3,9 @@ import SwiftUI
 // Small pieces that more than one surface uses.
 
 extension EnvironmentValues {
-    /// True while drawing for `ImageRenderer`: no live material, no menu control, no window probe.
+    /// True while the review renders draw a view in a window that is never shown: glass gives way
+    /// to an opaque stand-in, the agent list shows its top without scrolling, and the window probe
+    /// is skipped. Every control, the menu button included, is the real one.
     @Entry var staticRender = false
 }
 

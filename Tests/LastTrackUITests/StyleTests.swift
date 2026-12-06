@@ -58,6 +58,14 @@ private func resolved(_ color: NSColor, in name: NSAppearance.Name) throws -> (r
     #expect(increased > light)
 }
 
+@Test func increasedContrastFollowsTheSystemSettingWhateverAppearanceIsHandedOver() throws {
+    // A dynamic colour is handed a plain appearance even while Increase Contrast is on.
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+        let appearance = try #require(NSAppearance(named: name))
+        #expect(Tone.wantsIncreasedContrast(appearance) == NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+    }
+}
+
 @Test func theCautionOrangeStaysOrangeInBothAppearances() throws {
     let system = try resolved(.systemOrange, in: .darkAqua)
     let dark = try resolved(Tone.cautionColor, in: .darkAqua)
@@ -75,4 +83,50 @@ private func resolved(_ color: NSColor, in name: NSAppearance.Name) throws -> (r
     let opaque = NSColor(Tone.quietFill(opaque: true)).usingColorSpace(.sRGB)
     #expect(try #require(opaque).alphaComponent == 1)
     #expect(try #require(translucent).alphaComponent < 1)
+}
+
+/// The WCAG contrast ratio of white on `color`, worked out here from the definition so the test
+/// does not lean on the code it checks.
+private func contrastWithWhite(_ color: (red: Double, green: Double, blue: Double)) -> Double {
+    func linear(_ value: Double) -> Double {
+        value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    let luminance = 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
+    return (1 + 0.05) / (luminance + 0.05)
+}
+
+@Test func theCautionFillCarriesWhiteTextAtThreeToOneAndFourAndAHalfWithIncreasedContrast() throws {
+    // The dynamic colour reads Increase Contrast from the system setting, which a test cannot set:
+    // it must reach the target of whichever state the setting is in.
+    let setting = Tone.wantsIncreasedContrast(try #require(NSAppearance(named: .aqua)))
+    let target = setting ? 4.5 : 3.0
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+        #expect(try contrastWithWhite(resolved(Tone.cautionFillColor, in: name)) >= target, "\(name.rawValue)")
+    }
+    // The rule itself, for both states of the setting, on the system orange of both appearances.
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+        let appearance = try #require(NSAppearance(named: name))
+        let orange = Tone.systemOrange(in: appearance)
+        let base = (red: Double(orange.redComponent), green: Double(orange.greenComponent), blue: Double(orange.blueComponent))
+        for (increased, floor) in [(false, 3.0), (true, 4.5)] {
+            let fill = Tone.cautionFillRGB(base: base, increasedContrast: increased)
+            #expect(contrastWithWhite(fill) >= floor, "\(name.rawValue), increased \(increased)")
+            // Not darker than needed: within a few hundredths of the target.
+            #expect(contrastWithWhite(fill) < floor + 0.05, "\(name.rawValue), increased \(increased)")
+            #expect(fill.red > fill.green && fill.green > fill.blue, "still orange")
+        }
+    }
+}
+
+@Test func theFillRuleDarkensNothingThatAlreadyReadsAndMoreForAHigherTarget() {
+    let white = (red: 1.0, green: 1.0, blue: 1.0)
+    let dark = (red: 0.1, green: 0.1, blue: 0.1)
+    let orange = (red: 1.0, green: 0.6, blue: 0.04)
+    #expect(Tone.cautionFillDarkening(base: dark, contrast: 4.5) == 0)
+    #expect(Tone.cautionFillDarkening(base: white, contrast: 3) > 0.3)
+    let three = Tone.cautionFillDarkening(base: orange, contrast: 3)
+    let four = Tone.cautionFillDarkening(base: orange, contrast: 4.5)
+    #expect(three > 0 && four > three && four < 1)
+    #expect(Tone.cautionFillContrast(increasedContrast: false) == 3)
+    #expect(Tone.cautionFillContrast(increasedContrast: true) == 4.5)
 }

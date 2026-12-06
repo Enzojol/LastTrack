@@ -20,6 +20,10 @@ public enum FrenchTypography {
 
 private func fr(_ text: String) -> String { FrenchTypography.apply(text) }
 
+/// A no-break space written inside a string, where a number must stay with its unit or a short
+/// parenthesis must stay in one piece.
+private let nbsp = FrenchTypography.noBreakSpace
+
 /// French, complete. Vouvoiement, Mac vocabulary ("cliquez", "Réglages Système").
 public struct French: Localization {
     public init() {}
@@ -705,17 +709,19 @@ public struct French: Localization {
         }
     }
 
+    public let endActionRowLabel = "Action"
+
     public func configHelp(_ key: ConfigKey) -> String? {
         switch key {
-        case .grace: "Temps sans agent au travail avant le compte à rebours de 60 s."
+        case .grace: "Temps sans agent au travail avant le compte à rebours de 60\(nbsp)s."
         case .batteryFloor: "Sur batterie sous cette charge, rien n’est maintenu éveillé (pourcentage)."
         case .waitingPatience: "Durée pendant laquelle une session qui attend votre réponse compte encore comme du travail."
-        case .lidHoldCapHours: fr("Le maintien capot fermé s’arrête après ce nombre d’heures (0 : sans limite).")
+        case .lidHoldCapHours: fr("Le maintien capot fermé s’arrête après ce nombre d’heures (0 :\(nbsp)sans\(nbsp)limite).")
         case .keepDisplayOn: "Seulement capot ouvert."
         case .lockOnLidClose: "Quand le maintien capot fermé est actif et qu’aucun écran externe n’est branché."
         case .notifications: "macOS demande l’autorisation la première fois que vous l’activez."
         case .customAgentNames: "Noms de commande à suivre par leur processus, en plus de la liste intégrée."
-        case .extraClaudeRoots: "Dossiers utilisés avec CLAUDE_CONFIG_DIR, \(Settings.maxExtraClaudeRoots) au plus."
+        case .extraClaudeRoots: "Dossiers utilisés avec CLAUDE_CONFIG_DIR, \(Settings.maxExtraClaudeRoots)\(nbsp)au\(nbsp)plus."
         case .endAction, .keepAwakeWhileWorking, .countdownSound, .notifyAllDone, .notifyWaiting, .notifyLidReleased,
              .notifyEndActionCancelled, .notificationsHideNames, .language:
             nil

@@ -1,7 +1,8 @@
 import LastTrackCore
 import SwiftUI
 
-/// The clock time a manual hold runs until: a native hour-and-minute field, then Cancel and Start.
+/// The clock time a manual hold runs until: a native hour-and-minute field (typed, or moved with
+/// the arrow keys), then Cancel and Start.
 /// The hold ends at the next time the clock shows that time (`ManualHoldSpan.nextOccurrence`):
 /// today if it is still ahead, else tomorrow.
 public struct ClockChooserView: View {
@@ -47,16 +48,17 @@ public struct ClockChooserView: View {
                 .font(.panelHeadline)
                 .accessibilityAddTraits(.isHeader)
             DatePicker(L10n.current.manualHoldClockPrompt, selection: $time, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.field)
                 .labelsHidden()
+                .accessibilityLabel(L10n.current.manualHoldClockPrompt)
                 .environment(\.calendar, calendar)
-                .fixedSize()
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
                 Button(L10n.current.cancel) { onCancel() }
                     .keyboardShortcut(.cancelAction)
                 Button(L10n.current.manualHoldClockConfirm, action: start)
-                    .glassButton(prominent: true)
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
         }

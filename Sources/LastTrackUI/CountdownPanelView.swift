@@ -25,7 +25,6 @@ public struct CountdownPanelView: View {
     public let onCancel: @MainActor @Sendable () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// The width of the window that holds the alert: the surface and its transparent margin.
     public static var width: CGFloat { Metrics.alertWidth + 2 * Metrics.alertMargin }
@@ -93,10 +92,9 @@ public struct CountdownPanelView: View {
             Button(action: { onCancel() }) {
                 Text(L10n.current.cancel)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
             }
-            .glassButton(prominent: true, tint: Tone.caution)
+            .glassButton(prominent: true, tint: Tone.cautionFill)
             .controlSize(.extraLarge)
             .keyboardShortcut(.defaultAction)
             .accessibilityLabel(L10n.current.countdownCancelAccessibility(pending: saysSleep))
@@ -128,18 +126,21 @@ public struct CountdownPanelView: View {
     }
 
     /// A thin orange bar that empties from the right as the seconds go. It glides over the second
-    /// between two ticks; with Reduce Motion it steps.
+    /// between two ticks toward the value due at the next one, so bar and numeral agree; with
+    /// Reduce Motion it steps with the numeral.
     private var drainBar: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Tone.quietFill(opaque: reduceTransparency))
-                Capsule().fill(Tone.caution)
-                    .frame(width: geometry.size.width * fraction)
-                    .animation(reduceMotion ? nil : .linear(duration: MotionSchedule.tickInterval), value: fraction)
-            }
-        }
-        .frame(height: 4)
-        .accessibilityHidden(true)
+        DrainBar(
+            now: fraction,
+            next: Self.drainTarget(secondsLeft: secondsLeft, total: total, glides: !reduceMotion),
+            glides: !reduceMotion)
+            .frame(height: 4)
+            .accessibilityHidden(true)
+    }
+
+    /// What the drain bar heads for during the second that starts now: the fraction due at the
+    /// next tick when it glides, the fraction of this second when it steps.
+    static func drainTarget(secondsLeft: Int, total: TimeInterval, glides: Bool) -> Double {
+        Motion.countdownFraction(secondsLeft: Double(secondsLeft) - (glides ? MotionSchedule.tickInterval : 0), total: total)
     }
 
     /// The soft shadow under the surface, drawn here because a clear borderless window draws a
@@ -148,7 +149,7 @@ public struct CountdownPanelView: View {
     private var shadow: some View {
         surface
             .fill(.black)
-            .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.4), radius: Metrics.alertShadowRadius, y: Metrics.alertShadowOffset)
             .mask {
                 ZStack {
                     Rectangle().padding(-Metrics.alertMargin)
@@ -157,5 +158,39 @@ public struct CountdownPanelView: View {
                 .compositingGroup()
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// The track and the orange fill of the drain bar. The fill starts each second at `now` and, when
+/// it glides, moves in a straight line to `next` over one tick.
+private struct DrainBar: View {
+    let now: Double
+    let next: Double
+    let glides: Bool
+
+    /// What the fill is drawn at; nil until the bar appears, so the first frame shows `now`. A
+    /// still render always shows `now`.
+    @State private var level: Double?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.staticRender) private var staticRender
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tone.quietFill(opaque: reduceTransparency))
+                Capsule().fill(Tone.caution)
+                    .frame(width: geometry.size.width * (staticRender ? now : level ?? now))
+            }
+        }
+        .onAppear(perform: head)
+        .onChange(of: next) { head() }
+    }
+
+    private func head() {
+        if glides {
+            withAnimation(.linear(duration: MotionSchedule.tickInterval)) { level = next }
+        } else {
+            level = next
+        }
     }
 }

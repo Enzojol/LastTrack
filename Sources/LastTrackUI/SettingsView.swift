@@ -115,7 +115,7 @@ private struct SettingRow: View {
             case .choice:
                 languagePicker
             case .integer, .seconds:
-                NumberRow(key: key, value: value, labels: labels, apply: actions.apply)
+                NumberRow(key: key, value: value, labels: labels, help: helpLine, apply: actions.apply)
             }
         }
         .disabled(disabled)
@@ -132,10 +132,19 @@ private struct SettingRow: View {
         return state.notificationsRefused ? nil : state.notificationStatusLine
     }
 
+    /// Said when macOS refuses what the master notification switch asks for.
+    private var warning: String? {
+        key == .notifications && state.notificationsRefused ? L10n.current.notificationsRefusedLine : nil
+    }
+
+    /// The row's visible label. The end-action row says "Action": the section header above it
+    /// already gives the setting's title.
+    private var visibleTitle: String {
+        key == .endAction ? L10n.current.endActionRowLabel : key.title
+    }
+
     private var labels: some View {
-        SettingLabels(
-            title: key.title, help: helpLine,
-            warning: key == .notifications && state.notificationsRefused ? L10n.current.notificationsRefusedLine : nil)
+        SettingLabels(title: visibleTitle, help: helpLine, warning: warning)
     }
 
     private var toggle: some View {
@@ -155,7 +164,8 @@ private struct SettingRow: View {
         .toggleStyle(.switch)
         .accessibilityLabel(key.title)
         .accessibilityValue(L10n.current.configValueText(key, value))
-        .accessibilityHint(helpLine ?? "")
+        // The refusal is the thing to hear when it applies, in place of the help.
+        .accessibilityHint(warning ?? helpLine ?? "")
     }
 
     private var endActionPicker: some View {
@@ -163,14 +173,14 @@ private struct SettingRow: View {
             selection: Binding(get: { state.settings.endAction }, set: { actions.apply(.endAction($0)) })
         ) {
             ForEach(EndAction.allCases, id: \.self) { action in
-                Text(L10n.current.endActionName(action)).tag(action)
+                Text(L10n.current.endActionSelectorLabel(action)).tag(action)
             }
         } label: {
             labels
         }
         .disabled(state.endActionLocked)
-        .accessibilityLabel(L10n.current.endActionSelectorAccessibility)
-        .accessibilityValue(L10n.current.endActionName(state.settings.endAction))
+        .accessibilityLabel(key.title)
+        .accessibilityValue(L10n.current.endActionSelectorLabel(state.settings.endAction))
         .accessibilityHint(state.endActionLocked ? L10n.current.endActionLocked : "")
     }
 
@@ -242,11 +252,12 @@ enum ConfigStep {
 }
 
 /// A number: its value as text with a stepper beside it, which moves it by `ConfigStep`. VoiceOver
-/// hears one adjustable element.
+/// hears one adjustable element with the title, the value and the help as its hint.
 private struct NumberRow<Labels: View>: View {
     let key: ConfigKey
     let value: ConfigValue
     let labels: Labels
+    let help: String?
     let apply: @MainActor @Sendable (ConfigAssignment) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -271,6 +282,7 @@ private struct NumberRow<Labels: View>: View {
                     .labelsHidden()
                     .accessibilityLabel(key.title)
                     .accessibilityValue(text)
+                    .accessibilityHint(help ?? "")
             }
         } label: {
             labels.accessibilityHidden(true)

@@ -212,7 +212,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
         let sameEverywhere: Set<String> = [
             "Claude Code", "macOS", "--version", "--help", "--json", "--grace", "--timeout", "--dry-run", "0  ok",
             // Words French shares with English.
-            "USAGE", "OPTIONS", "App", "switches",
+            "USAGE", "OPTIONS", "App", "switches", "Action",
             // Badges, help commands and language names that stay as typed.
             "CLAUDE", "CODEX", "Codex", "--action", "English", "Français", "NOTIFICATIONS", "AGENTS", "Notifications",
             "hold on|off", "hold until <HH:MM>", "config list [--json]",
