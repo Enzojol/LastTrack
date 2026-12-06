@@ -710,15 +710,19 @@ private struct NoAssertions: IdleAssertionCreating {
         clock: SystemWallClock(), dryRun: false, settingsSuite: home.appending(path: "settings").path, writesLaunchAgent: false)
     let store = AppStore(dependencies: dependencies, countdown: CountdownRecorder())
 
+    // The bound is one real probe deadline, not the 0.2 s each fake command takes: the main actor
+    // is shared with the rendering tests, which can hold it for about three seconds while this
+    // test waits to resume.
+    let bound = Duration.seconds(PowerCommands.probeTimeout)
     let started = ContinuousClock.now
     await store.tickNow()
-    #expect(ContinuousClock.now - started < .seconds(3))
+    #expect(ContinuousClock.now - started < bound)
     #expect(store.privilege == .unknown, "a hung probe never reads as a missing rule")
 
     _ = store.start()
     let stopping = ContinuousClock.now
     store.stop()
-    #expect(ContinuousClock.now - stopping < .seconds(3))
+    #expect(ContinuousClock.now - stopping < bound)
 }
 
 // MARK: Fired shutdown and its follow-up

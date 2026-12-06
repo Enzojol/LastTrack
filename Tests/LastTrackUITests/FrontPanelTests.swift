@@ -42,6 +42,22 @@ private func registerFonts() {
     #expect(semibold == "BarlowSemiCondensed-SemiBold")
 }
 
+@Test func eachFontComesFromItsOwnFile() throws {
+    registerFonts()
+    // Made from the file's descriptor, never matched by family name: under concurrent lookups
+    // CoreText's family matching can answer a system face for a family it has just registered.
+    let cases: [(Typeface, Int, String)] = [
+        (.dot, 700, "Doto-Variable.ttf"), (.label, 400, "BarlowSemiCondensed-Regular.ttf"),
+        (.label, 500, "BarlowSemiCondensed-Medium.ttf"), (.label, 600, "BarlowSemiCondensed-SemiBold.ttf"),
+        (.wide, 400, "Michroma-Regular.ttf"),
+    ]
+    for (face, weight, file) in cases {
+        let font = try #require(face.ctFont(size: 13, weight: weight))
+        let url = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
+        #expect(url?.lastPathComponent == file, "\(face) \(weight)")
+    }
+}
+
 /// Every string the display sets in dots, in every language.
 private func displayStrings() -> [String] {
     let s = L10n.current

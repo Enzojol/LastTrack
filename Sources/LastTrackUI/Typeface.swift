@@ -32,7 +32,22 @@ public enum Typeface {
         "BarlowSemiCondensed-SemiBold.ttf", "Michroma-Regular.ttf",
     ]
 
-    private static let registered = Locked<Set<String>>([])
+    /// The file names of the face's cuts; the first one decides whether the face is available.
+    var files: [String] {
+        switch self {
+        case .dot: ["Doto-Variable.ttf"]
+        case .label: ["BarlowSemiCondensed-Regular.ttf", "BarlowSemiCondensed-Medium.ttf", "BarlowSemiCondensed-SemiBold.ttf"]
+        case .wide: ["Michroma-Regular.ttf"]
+        }
+    }
+
+    /// Paths registered so far, and the descriptor read from each file name's first registration.
+    private struct Registry {
+        var paths: Set<String> = []
+        var descriptors: [String: CTFontDescriptor] = [:]
+    }
+
+    private static let registry = Locked(Registry())
     private static let cache = Locked<[String: CTFont]>([:])
 
     // MARK: Registration
@@ -50,13 +65,21 @@ public enum Typeface {
     /// Registers every font file of `folder` for this process. Safe to call more than once.
     public static func register(folder: URL) {
         // Under the lock, so a second caller waits until the fonts can really be drawn.
-        registered.withLock { done in
+        registry.withLock { registry in
             for name in fileNames {
                 let url = folder.appending(path: name)
-                guard FileManager.default.fileExists(atPath: url.path), done.insert(url.path).inserted else { continue }
+                guard FileManager.default.fileExists(atPath: url.path), registry.paths.insert(url.path).inserted else { continue }
                 var error: Unmanaged<CFError>?
                 // A font already registered by an earlier call or another copy fails harmlessly.
                 _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)
+                // Fonts are made from the file's own descriptor rather than matched by family name:
+                // under concurrent lookups CoreText's family matching sometimes returns a system
+                // face for a family it has just registered.
+                if registry.descriptors[name] == nil,
+                    let descriptor = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first
+                {
+                    registry.descriptors[name] = descriptor
+                }
             }
         }
         cache.withLock { $0.removeAll() }
@@ -84,11 +107,11 @@ public enum Typeface {
         return nil
     }
 
-    /// True when the face's family is registered and can be drawn.
-    public var isAvailable: Bool {
-        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
-        let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
-        return (CTFontCopyFamilyName(font) as String) == family
+    /// True when the face's font files are registered and can be drawn.
+    public var isAvailable: Bool { descriptor(for: files[0]) != nil }
+
+    private func descriptor(for file: String) -> CTFontDescriptor? {
+        Self.registry.withLock { $0.descriptors[file] }
     }
 
     // MARK: Fonts
@@ -97,18 +120,21 @@ public enum Typeface {
     func ctFont(size: CGFloat, weight: Int) -> CTFont? {
         let key = "\(family)|\(size)|\(weight)"
         if let cached = Self.cache.withLock({ $0[key] }) { return cached }
-        guard isAvailable else { return nil }
-        var attributes: [CFString: Any] = [kCTFontFamilyNameAttribute: family]
+        let descriptor: CTFontDescriptor
         switch self {
         case .dot:
+            guard let base = self.descriptor(for: files[0]) else { return nil }
             // Variable axes: weight, and full roundness, as the board sets `"ROND" 100`.
-            attributes[kCTFontVariationAttribute] = [Self.axisWeight: Double(weight), Self.axisRoundness: 100.0]
+            let axes = [Self.axisWeight: Double(weight), Self.axisRoundness: 100.0]
+            descriptor = CTFontDescriptorCreateCopyWithAttributes(base, [kCTFontVariationAttribute: axes] as CFDictionary)
         case .label:
-            attributes[kCTFontStyleNameAttribute] = Self.barlowStyle(weight)
+            guard let cut = self.descriptor(for: files[Self.barlowCut(weight)]) ?? self.descriptor(for: files[0]) else { return nil }
+            descriptor = cut
         case .wide:
-            break
+            guard let base = self.descriptor(for: files[0]) else { return nil }
+            descriptor = base
         }
-        let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(attributes as CFDictionary), size, nil)
+        let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
         Self.cache.withLock { $0[key] = font }
         return font
     }
@@ -116,12 +142,13 @@ public enum Typeface {
     private static let axisWeight = 0x7767_6874  // 'wght'
     private static let axisRoundness = 0x524F_4E44  // 'ROND'
 
-    /// The three bundled cuts: 400, 500, 600 (bolder requests take the semibold).
-    private static func barlowStyle(_ weight: Int) -> String {
+    /// The three bundled cuts: 400, 500, 600 (bolder requests take the semibold), as an index
+    /// into `files`.
+    private static func barlowCut(_ weight: Int) -> Int {
         switch weight {
-        case ..<450: "Regular"
-        case ..<550: "Medium"
-        default: "SemiBold"
+        case ..<450: 0
+        case ..<550: 1
+        default: 2
         }
     }
 
