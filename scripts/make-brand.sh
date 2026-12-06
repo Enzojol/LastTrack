@@ -10,8 +10,9 @@
 #   CHROME   path of the Chrome binary (default: the one in /Applications)
 #
 # Outputs
-#   Assets/AppIcon.icns                    the app icon, wired into the bundle by build-app.sh
-#   docs/brand/app-icon-1024.png           the 1024 px master
+#   Assets/AppIcon.icon                    the layered Liquid Glass icon; build-app.sh compiles it
+#   Assets/AppIcon.icns                    the classic icon for macOS 14 and 15, wired in by build-app.sh
+#   docs/brand/app-icon-1024.png           the 1024 px classic icon
 #   docs/brand/icon-sizes.png              check sheet: 16 to 512 px on light and dark
 #   docs/brand/wordmark-ink.svg            wordmark, dark ink for light backgrounds, outlined
 #   docs/brand/wordmark-light.svg          wordmark, light print for dark backgrounds, outlined
@@ -56,9 +57,12 @@ if [[ ! -x "$VENV/bin/python" ]] || ! "$VENV/bin/python" -c "import fontTools, u
 fi
 "$VENV/bin/python" "$SRC/wordmark.py" "$ROOT/docs/brand"
 
-# 2. App icon: one drawing per size, an iconset, the .icns.
+# 2. App icon: the Liquid Glass document (compiled by build-app.sh), then one classic drawing per
+#    size, an iconset and the .icns for macOS 14 and 15. build/brand/icon-master.svg is the
+#    full-bleed 1024 master and build/brand/icon-1024.svg the 1024 icon on the grid, for pages.
 SIZES="16 32 64 128 256 512 1024"
-python3 "$SRC/icon.py" "$OUT" $SIZES
+rm -rf "$ROOT/Assets/AppIcon.icon"
+python3 "$SRC/icon.py" "$OUT" --document "$ROOT/Assets/AppIcon.icon" $SIZES
 for s in $SIZES; do
     shoot "file://$OUT/icon-$s.svg" "$PNG/icon-$s.png" "$s" "$s"
 done
@@ -77,14 +81,14 @@ cp "$PNG/icon-1024.png" "$SET/icon_512x512@2x.png"
 mkdir -p "$ROOT/Assets"
 iconutil --convert icns "$SET" --output "$ROOT/Assets/AppIcon.icns"
 cp "$PNG/icon-1024.png" "$ROOT/docs/brand/app-icon-1024.png"
-shoot "file://$SRC/icon-sheet.html" "$ROOT/docs/brand/icon-sizes.png" 1180 1032
+shoot "file://$SRC/icon-sheet.html" "$ROOT/docs/brand/icon-sizes.png" 1240 1160
 
 # 3. Banner (drawn at 2x) and social preview.
 shoot "file://$SRC/banner.html" "$ROOT/docs/images/banner.png" 1200 400 2
 shoot "file://$SRC/social.html" "$ROOT/docs/images/social-preview.png" 1280 640
 
 # 4. Nothing personal in what was written: no home folder, no user name, no account.
-outputs=("$ROOT/Assets/AppIcon.icns" "$ROOT"/docs/brand/* "$ROOT/docs/images/banner.png" "$ROOT/docs/images/social-preview.png")
+outputs=("$ROOT/Assets/AppIcon.icns" "$ROOT/Assets/AppIcon.icon/icon.json" "$ROOT"/Assets/AppIcon.icon/Assets/* "$ROOT"/docs/brand/* "$ROOT/docs/images/banner.png" "$ROOT/docs/images/social-preview.png")
 for needle in "$HOME" "$(id -un)"; do
     [[ -n "$needle" && ${#needle} -ge 3 ]] || continue
     if LC_ALL=C grep -a -l -F -- "$needle" "${outputs[@]}" >/dev/null 2>&1; then
@@ -96,7 +100,9 @@ done
 
 echo "brand assets written"
 if [[ "$CHECK" == "1" ]]; then
-    if ! git -C "$ROOT" diff --quiet -- Assets docs; then
+    # Untracked files count too: the icon document is a folder that could gain a layer.
+    if ! git -C "$ROOT" diff --quiet -- Assets docs \
+        || [[ -n "$(git -C "$ROOT" ls-files --others --exclude-standard -- Assets docs)" ]]; then
         echo "tracked brand outputs differ from a fresh render:" >&2
         git -C "$ROOT" diff --stat -- Assets docs >&2
         exit 1

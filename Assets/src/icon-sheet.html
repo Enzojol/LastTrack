@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>Last Track app icon at every size, on light and dark</title>
-<link rel="stylesheet" href="brand.css">
 <style>
-  html, body { width: 1180px; height: 1032px; overflow: hidden; background: #f4f4f6; }
-  .band { height: 516px; padding: 20px 28px 0; display: flex; align-items: flex-end; gap: 28px; position: relative; }
-  .band.light { background: #f4f4f6; color: #3a3f44; }
-  .band.dark { background: #1c1d20; color: #a3acb0; }
-  figure { display: grid; justify-items: center; gap: 10px; }
-  figcaption { font: 600 13px/1 var(--lab); letter-spacing: .06em; }
-  .tag { position: absolute; top: 14px; left: 28px; font: 600 13px/1 var(--lab); letter-spacing: .09em; text-transform: uppercase; }
+  /* Check sheet for the classic icon as icon.py draws each size, on paper and on ink. The images
+     are the renders scripts/make-brand.sh leaves in build/brand/png. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1240px; height: 1160px; overflow: hidden; background: #f5f5f7; }
+  body { font-family: "Inter", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .band { height: 580px; padding: 20px 28px 28px; display: flex; align-items: flex-end; gap: 28px; position: relative; }
+  .band.light { background: #f5f5f7; color: #1d1d1f; }
+  .band.dark { background: #1d1d1f; color: #f5f5f7; }
+  figure { display: grid; justify-items: center; gap: 12px; }
+  figcaption { font-size: 13px; font-weight: 600; line-height: 1; opacity: .62; font-variant-numeric: tabular-nums; }
+  .tag { position: absolute; top: 20px; left: 28px; font-size: 13px; font-weight: 600; line-height: 1; opacity: .62; }
 </style>
 </head>
 <body>
