@@ -93,8 +93,8 @@ What the app keeps:
 |---|---|
 | Memory only | Session titles, working directories, ids and states, shown in the popover and returned by `agentwake status` and `agents` |
 | `~/Library/Application Support/AgentWake/` | The socket and lock, ownership flags (small marker files holding process ids), a marker for a shutdown that just fired (a time and a helper's pid) |
-| `~/Library/Logs/AgentWake/agentwake.log` | One English line per state change and per system action; no session names, no paths, no transcript contents; rotated once at 2 MiB |
-| The `com.agentwake.app` preferences domain | Six settings: lid-closed switch and scope, idle-sleep setting, battery floor, grace period, waiting patience. The shutdown switch is never saved |
+| `~/Library/Logs/AgentWake/agentwake.log` | One English line per state change and per system action; no session names, no working directories, no transcript contents. A line about a failure can include the path of a file the app manages (its socket, a marker, the login item), which is under your home folder and so contains your user name. Rotated once at 2 MiB |
+| The `com.agentwake.app` preferences domain | Six settings: lid-closed switch and scope, idle-sleep setting, battery floor, grace period, waiting patience. Plus an optional `language` key that the app never writes, only reads if you set it yourself (`defaults write com.agentwake.app language fr`). The shutdown switch is never saved |
 
 `agentwake status` and `agentwake agents` print session titles and working directories, which are often project names. Look at them before pasting them anywhere public. `agentwake doctor` prints versions and permission states only, and no session names.
 
@@ -106,7 +106,7 @@ The app makes no network connection: no telemetry, no update check, no crash rep
 grep -rnE 'URLSession|import Network|AF_INET' Sources
 ```
 
-finds nothing. The app starts local programs only, each by absolute path and with an argument array, never through a shell string: `/usr/bin/sudo`, `/usr/bin/pmset`, `/sbin/shutdown`, `/usr/bin/osascript` and `/bin/sh` (for three fixed scripts that take their parameters positionally: the crash watchdog, the shutdown follow-up and the boot-reset script), plus `ioreg` and `open` inside the shutdown follow-up.
+finds nothing. The app starts local programs only, each by absolute path and with an argument array; the only shell strings are fixed scripts: the administrator prompt's `do shell script` described above, and the three `/bin/sh` scripts listed here. The programs: `/usr/bin/sudo`, `/usr/bin/pmset`, `/sbin/shutdown`, `/usr/bin/osascript` and `/bin/sh` (for three fixed scripts that take their parameters positionally: the crash watchdog, the shutdown follow-up and the boot-reset script), plus `ioreg` and `open` inside the shutdown follow-up.
 
 ## The shutdown path
 
