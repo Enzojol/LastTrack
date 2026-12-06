@@ -52,3 +52,11 @@ The controls are named here by what they do; their on-screen labels come from th
 8. **Uninstall.** Run `scripts/uninstall.sh`, accept the one administrator dialog, and check that `/etc/sudoers.d/lasttrack` and `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` are gone and `pmset -g` does not show `SleepDisabled 1`.
 
 9. **Older macOS.** The package declares macOS 14 as its minimum, but it has only been run on macOS 26. On a Mac with macOS 14 or 15, install a build made on macOS 26 (Xcode 26 does not install on macOS 14), then check that the popover opens and lists agents, that both switches and the shutdown countdown behave as on macOS 26, and that the switch track changes colour as the thumb slides.
+
+10. **End action sleep.** Choose "sleep" beside the switch (or `lasttrack shutdown arm --action sleep --grace 10`), turn the lid-closed switch on with `lasttrack awake on --always`, start a short agent task and let it finish. The countdown panel says the Mac will go to sleep; at zero the Mac sleeps (no Automation dialog). After waking, the switch is off, and `pmset -g` shows `SleepDisabled 1` again only because the lid switch is still on with "always"; turn it off and the line disappears.
+
+11. **Lock on lid close.** With no external display, the lid-closed switch on and an agent working (the lid row says it holds), close the lid, wait a few seconds and open it: the lock screen should ask for your password. Repeat with "Lock the screen when the lid closes" off in Settings: no lock. With an external display connected, closing the lid should not lock. `lasttrack doctor` says whether the password is asked at once after sleep, when macOS lets that be read.
+
+12. **Display kept on.** Turn on "Keep the display on" in Settings, set the display to turn off after one minute in System Settings, and leave an agent working without touching the Mac: the display should stay on, and turn off about a minute after the work ends (60 s tail plus the system delay).
+
+13. **Lid time limit.** Set `lasttrack config set lidHoldCapHours 1`, keep an agent working for over an hour with the lid-closed switch on: the hold is released ("time limit"), `pmset -g` no longer shows `SleepDisabled 1`, and the switch stays on. Turning the switch on again starts a new hour.
