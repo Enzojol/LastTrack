@@ -285,4 +285,4 @@ Last Track est un projet open source indépendant. Il n'est ni affilié à Anthr
 
 ## Licence
 
-[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). Les polices fournies avec l'app (Doto, Barlow Semi Condensed, Michroma) sont sous SIL Open Font License 1.1 ; leurs licences sont dans [Resources/Fonts](Resources/Fonts), et les copies qui servent à redessiner les visuels ont les leurs dans [Assets/fonts](Assets/fonts).
+[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). Les polices qui servent à redessiner les visuels (Doto, Barlow Semi Condensed, Michroma) sont sous SIL Open Font License 1.1 ; leurs licences sont dans [Assets/fonts](Assets/fonts).

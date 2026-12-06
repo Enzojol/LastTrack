@@ -283,4 +283,4 @@ Last Track is an independent open-source project. It is not affiliated with, end
 
 ## Licence
 
-[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The fonts bundled with the app (Doto, Barlow Semi Condensed, Michroma) are under the SIL Open Font License 1.1; their licence texts are in [Resources/Fonts](Resources/Fonts), and the copies used to redraw the artwork carry theirs in [Assets/fonts](Assets/fonts).
+[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The fonts used to redraw the artwork (Doto, Barlow Semi Condensed, Michroma) are under the SIL Open Font License 1.1; their licence texts are in [Assets/fonts](Assets/fonts).
