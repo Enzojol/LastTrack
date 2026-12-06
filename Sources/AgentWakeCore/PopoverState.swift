@@ -190,6 +190,12 @@ public struct PopoverState: Equatable, Sendable {
 
     public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
 
+    /// Line under the lid switch: the state's detail, plus "en permanence" while a scope of
+    /// `always` is what holds the Mac awake.
+    public var lidAwakeDetail: String {
+        lidAwake == .holding && lidAwakeScope == .always ? "\(lidAwake.detail) · en permanence" : lidAwake.detail
+    }
+
     /// Seconds left when the countdown panel must be on screen, nil otherwise.
     public var countdownSecondsLeft: Int? {
         if case .countdown(let left) = shutdown { return left }

@@ -5,8 +5,9 @@ import Foundation
 /// JSON shapes (one line each):
 /// ```
 /// {"cmd":"status"}
-/// {"cmd":"setLidAwake","on":true}                  scope kept
+/// {"cmd":"setLidAwake","on":true}                  scope kept (it is "agents" after any "off")
 /// {"cmd":"setLidAwake","on":true,"scope":"always"} scope "agents" | "always"
+/// {"cmd":"setLidAwake","on":false}                 scope reset to "agents"
 /// {"cmd":"armShutdown"}                            grace from settings
 /// {"cmd":"armShutdown","grace":300}                seconds
 /// {"cmd":"disarmShutdown"}

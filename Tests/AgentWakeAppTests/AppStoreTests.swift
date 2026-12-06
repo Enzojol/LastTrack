@@ -138,6 +138,42 @@ private struct Harness {
 }
 
 @MainActor
+@Test func aScopeOfAlwaysDoesNotOutliveTheOnThatAskedForIt() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(h.store.policy.lidAwake == .holding)
+    #expect(h.store.popover.lidAwakeDetail == "actif · en permanence")
+    _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
+    #expect(h.store.settings.lidAwakeScope == .agents)
+    #expect(Settings.load(from: try #require(UserDefaults(suiteName: h.suite))).lidAwakeScope == .agents)
+
+    // The popover's "on", no work, the tail long over: ready, not holding.
+    h.clock.advance(by: 120)
+    h.store.actions.setLidAwake(true)
+    await h.store.tickNow()
+    #expect(h.store.policy.lidAwake == .ready)
+    #expect(h.store.popover.lidAwakeDetail == "prêt, aucun agent")
+
+    // A socket client sending "on" without a scope after an "off" gets agents too.
+    _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: nil)).status)
+    #expect(on.lidAwake?.scope == .agents)
+    #expect(on.lidAwake?.state == "ready")
+}
+
+@MainActor
+@Test func thePopoverOnNarrowsAScopeOfAlways() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    h.store.actions.setLidAwake(true)
+    await h.store.tickNow()
+    #expect(h.store.settings.lidAwakeScope == .agents)
+}
+
+@MainActor
 @Test func lidAwakeIsRefusedWithoutThePrivilegeRule() async throws {
     let h = try Harness(privilege: .missing)
     defer { h.cleanUp() }

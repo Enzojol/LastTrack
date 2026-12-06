@@ -362,6 +362,24 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
         settings: always)
 }
 
+@Test func offEndsAScopeOfAlwaysSoAPlainOnHoldsOnlyForWork() {
+    let (_, settings) = run([
+        Row(0, commands: [.setLidAwake(on: true, scope: .always)], lid: .holding),
+        Row(2, commands: [.setLidAwake(on: false, scope: nil)], lid: .off),
+    ])
+    #expect(settings.lidAwakeScope == .agents)
+    #expect(!settings.lidAwake)
+    // A scope-less "on" afterwards (a socket client, the popover) holds only while work is present.
+    run(
+        [
+            Row(4, commands: [.setLidAwake(on: true, scope: nil)], lid: .ready, effects: [.saveSettings(lidSettings())]),
+            Row(6, working: 1, lid: .holding),
+        ], settings: settings)
+    // Even an "off" that names a scope resets it.
+    let (_, offAlways) = run([Row(0, commands: [.setLidAwake(on: false, scope: .always)], lid: .off)], settings: lidSettings(scope: .always))
+    #expect(offAlways.lidAwakeScope == .agents)
+}
+
 @Test func turningTheSwitchOffReleasesAndSavesOnce() {
     var off = lidSettings()
     off.lidAwake = false

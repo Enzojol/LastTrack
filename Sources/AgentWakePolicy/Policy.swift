@@ -6,7 +6,8 @@ import Foundation
 /// One step runs four stages in a fixed order: commands, then work, then lid, then shutdown.
 ///
 /// - Commands (`input.commands`, in order). `setLidAwake` updates a copy of the settings, emits
-///   `.saveSettings`, and that copy is used for the rest of the step. `armShutdown(grace)` ->
+///   `.saveSettings`, and that copy is used for the rest of the step; "on" with a nil scope keeps
+///   the scope, "off" resets it to `agents` whatever it carries. `armShutdown(grace)` ->
 ///   `.armed(grace: grace ?? settings.grace, workSeen: <work present now>, idleSince: nil)`;
 ///   `disarmShutdown` and `cancelCountdown` -> `.disarmed` (+ `.countdownStopped` if a countdown
 ///   was running). Arming while armed or counting keeps the current state.
@@ -92,7 +93,13 @@ public enum Policy {
         switch command {
         case .setLidAwake(let on, let scope):
             settings.lidAwake = on
-            if let scope { settings.lidAwakeScope = scope }
+            if !on {
+                // A scope of `always` ends with the "on" that asked for it: a later plain "on"
+                // (popover, or a socket client without a scope) must not hold for ever.
+                settings.lidAwakeScope = .agents
+            } else if let scope {
+                settings.lidAwakeScope = scope
+            }
             effects.append(.saveSettings(settings))
             effects.append(.log("command: lid-awake \(on ? "on" : "off"), scope \(settings.lidAwakeScope.rawValue)"))
 

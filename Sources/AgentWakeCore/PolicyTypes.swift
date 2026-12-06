@@ -91,7 +91,7 @@ public struct PolicyState: Codable, Equatable, Sendable {
 
 /// Commands from the popover or the control socket.
 public enum UserCommand: Codable, Equatable, Sendable {
-    /// `scope` nil keeps the current scope.
+    /// On: `scope` nil keeps the current scope. Off: the scope goes back to `agents`.
     case setLidAwake(on: Bool, scope: LidAwakeScope?)
     /// `grace` nil uses `Settings.grace`.
     case armShutdown(grace: TimeInterval?)

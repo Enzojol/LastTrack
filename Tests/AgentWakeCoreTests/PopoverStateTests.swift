@@ -60,3 +60,19 @@ import Testing
         #expect(state.countdownSecondsLeft == 30)
     }
 }
+
+@Test(arguments: [
+    (LidAwakeState.holding, LidAwakeScope.always, "actif · en permanence"),
+    (.holding, .agents, "actif"),
+    (.ready, .always, "prêt, aucun agent"),
+    (.releasedThermal, .always, "coupé : température"),
+])
+func lidDetailSaysAlwaysOnlyWhileItHoldsWithThatScope(_ lid: LidAwakeState, _ scope: LidAwakeScope, _ expected: String) {
+    var settings = Settings.defaults
+    settings.lidAwake = true
+    settings.lidAwakeScope = scope
+    let state = PopoverState(
+        snapshot: .empty(at: t0), policy: PolicyState(lidAwake: lid), settings: settings, power: .unknown,
+        now: t0, launchAtLogin: false, dryRun: false)
+    #expect(state.lidAwakeDetail == expected)
+}

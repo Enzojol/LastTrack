@@ -659,7 +659,8 @@ final class AppStore {
     var actions: PopoverActions {
         PopoverActions(
             setShutdownArmed: { [weak self] armed in self?.perform(armed ? .armShutdown(grace: nil) : .disarmShutdown) },
-            setLidAwake: { [weak self] on in self?.perform(.setLidAwake(on: on, scope: nil)) },
+            // The popover has no scope control: its "on" always means while agents work.
+            setLidAwake: { [weak self] on in self?.perform(.setLidAwake(on: on, scope: on ? .agents : nil)) },
             requestPermission: { [weak self] in self?.installPrivilege() },
             cancelCountdown: { [weak self] in self?.perform(.cancelCountdown) },
             setLaunchAtLogin: { [weak self] on in self?.setLaunchAtLogin(on) },

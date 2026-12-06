@@ -29,7 +29,7 @@ struct SwitchesSection: View {
             Rectangle().fill(Palette.hairline).frame(height: 1)
             SwitchRow(
                 title: Wording.lidAwakeSwitchTitle,
-                detail: state.lidAwake.detail,
+                detail: state.lidAwakeDetail,
                 isOn: state.lidAwake.switchIsOn,
                 dimmed: state.lidAwake.switchIsOn && state.lidAwake != .holding,
                 emphasis: lidEmphasis,
