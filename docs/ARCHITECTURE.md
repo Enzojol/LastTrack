@@ -43,13 +43,25 @@ The scanner produces a `Snapshot`: sessions (id, pid, name, status, since, worki
 
 - **Work present**: any working session (busy, or with a running child or background command), or a session that started waiting for the user less than `waitingPatience` (10 minutes) ago. This is what a shutdown waits for, and what `lasttrack wait` waits for.
 - **Hold-work**: the narrower part that may keep the Mac awake. Suspended sessions and idle background commands (almost no CPU for 30 minutes under a session that is not busy) do not count.
-- **Blocks the shutdown**: work present, or a session whose state cannot be told (unknown status, unrecognized file from a live Claude Code process), or a scan that could not read the sessions. These hold the shutdown off without ever counting as work or keeping anything awake.
+- **Blocks the shutdown**: work present, or a session whose state cannot be told (unknown status, unrecognized file from a live Claude Code process, a busy session caught by the busy backstop), or a scan that could not read the sessions. These hold the shutdown off without ever counting as work or keeping anything awake.
+
+The busy backstop: a session whose file says busy while its process tree has not been active (by the background commands' CPU rule) and its transcript has not changed size for 30 minutes (`Tunables.busyBackstopAge`) is marked `stalled` by the scanner, which makes it uncertain. It is the same uncertain state, not a second mechanism.
+
+### Other agents
+
+After the Claude Code scan, `AgentScanComposer` merges the providers built by `StandardAgentProviders`, in this order, over one process table per tick (the scanner's own when the composer is given the scan's time). Each provider skips the processes claimed before it and everything they started, so a tool run by a Claude session's Bash is that session's work, never a second row.
+
+1. **Extra Claude Code folders** (`ClaudeRootsProvider`): `extraClaudeRoots`, then the folders named by `CLAUDE_CONFIG_DIR` in the environment of live `claude` processes the default folder did not account for (only that variable is read). Up to eight folders in all, each scanned by its own `SessionScanner` under the default folder's rules; a row carries its folder's last path component as its profile.
+2. **Codex** (`CodexRolloutProvider`): with a live `codex` process, the `rollout-*.jsonl` files under `$CODEX_HOME/sessions` (or `~/.codex/sessions`) modified since it started are tailed for `session_meta`, `task_started`, `task_complete` and `turn_aborted`. An open turn is busy while the file grows or the process tree uses CPU, uncertain without either; no open turn is idle. A Codex whose files cannot be read or are in an unknown format is left to the next provider.
+3. **Process-only agents** (`ProcessAgentWatcher`): processes named in `ProcessOnlyAgents.builtInNames` or `customAgentNames`, the script a `node`, `bun`, `deno` or `python` process runs, and any `codex` or `claude` left unclaimed. One row per tool and process tree (helpers fold into the topmost match), busy while the tree uses CPU, idle after 10 quiet minutes (`Tunables.processAgentQuietAge`), uncertain when its CPU cannot be read.
+
+The owner-application lookup for a click on a row walks up the parent processes (`SystemProcessInspector.ancestors(of:)`, `ProcessAncestry`) to the first regular application.
 
 ## The tick
 
 `AppStore` runs one tick every 2 seconds (`Tunables.tickInterval`). Ticks never overlap: a tick requested while one runs (a switch moved, a control request) runs right after it, and the commands queued meanwhile all go to that next step. A switching control request is answered by the tick that applied its command.
 
-1. **Gather**, off the main actor: scan the sessions (`SessionScanner.scan()`), read the power state (IORegistry `SleepDisabled` and lid state, battery, thermal state), whether an ownership flag exists, and, once a minute, the privilege status (`sudo -n -l ...`) and the Apple-event permission. At the first tick it also does the launch-time reset of a hold left by a previous run.
+1. **Gather**, off the main actor: scan the sessions (`SessionScanner.scan()`, then the providers above), read the power state (IORegistry `SleepDisabled` and lid state, battery, thermal state), whether an ownership flag exists, and, once a minute, the privilege status (`sudo -n -l ...`) and the Apple-event permission. At the first tick it also does the launch-time reset of a hold left by a previous run.
 2. **Measure sleep.** How long the Mac really slept since the last tick is the growth of `mach_continuous_time` minus the growth of `mach_absolute_time`. A tick that was merely slow adds none.
 3. **Step the policy** with `PolicyInput` (now, work summary, power readings, settings, privilege, queued commands, whether we own `SleepDisabled`, `sleptFor`).
 4. **Execute the effects** in order, then update the countdown panel and publish a new `PopoverState` for the UI. The app opts out of App Nap for its whole life, so the 2 second cadence holds.
@@ -110,11 +122,11 @@ A `shutdown-pending` marker records the fire time and the helper's pid. Any comm
 
 The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [SECURITY.md](../SECURITY.md)). One JSON request line in, one JSON line out. Requests: `status`, `setLidAwake`, `setKeepAwakeWhileWorking`, `armShutdown` (with an optional `action`), `disarmShutdown`, `cancelCountdown`, `startManualHold`, `stopManualHold`, `config`, `setConfig`, `doctor`. The client side lives in the same module, so `lasttrack` is a thin executable.
 
-`status`, `agents` and `wait` work without the app, because the CLI links the scanner and scans for itself. Commands that change a switch need the app and start the installed one if it is not running. The CLI never writes a power setting itself; switches change only through the app.
+`status`, `agents` and `wait` work without the app, because the CLI links the scanner and scans for itself, with the same providers and the saved settings (`AgentScan`). Commands that change a switch need the app and start the installed one if it is not running. The CLI never writes a power setting itself; switches change only through the app.
 
 ## Dry run
 
-`--dry-run` (or `LASTTRACK_DRY_RUN=1`) swaps the system implementations for `DryRunPowerController` and a logging shutdown executor. Every system action becomes a log line that starts with `dry-run:` and shows the exact command that would have run. A dry-run instance uses its own socket, lock, ownership-flag names, shutdown marker, settings domain and log, so it runs next to the installed app without answering for it or touching its files. The dry-run client talks only to the dry-run socket, never starts the installed app, and marks its switching requests so that a real instance refuses them. `LASTTRACK_CLAUDE_ROOT` and `LASTTRACK_SUPPORT_DIR` redirect the scanned folder and the support folder in dry run only; a real instance ignores them.
+`--dry-run` (or `LASTTRACK_DRY_RUN=1`) swaps the system implementations for `DryRunPowerController` and a logging shutdown executor. Every system action becomes a log line that starts with `dry-run:` and shows the exact command that would have run. A dry-run instance uses its own socket, lock, ownership-flag names, shutdown marker, settings domain and log, so it runs next to the installed app without answering for it or touching its files. The dry-run client talks only to the dry-run socket, never starts the installed app, and marks its switching requests so that a real instance refuses them. `LASTTRACK_CLAUDE_ROOT`, `LASTTRACK_CODEX_ROOT` and `LASTTRACK_SUPPORT_DIR` redirect the scanned folders and the support folder in dry run only; a real instance ignores them.
 
 ## Where to look
 

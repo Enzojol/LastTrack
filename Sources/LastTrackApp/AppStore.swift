@@ -243,6 +243,14 @@ final class AppStore {
         leftovers.forEach { $0.resume() }
     }
 
+    /// Claude Code's own scan, then every other provider merged in (`AgentScanComposer`), given the
+    /// scan's own time so the providers reuse its process table.
+    nonisolated static func composedScan(_ deps: AppDependencies, settings: ScanSettings) -> Snapshot {
+        let primary = deps.scan()
+        guard !deps.agentProviders.isEmpty else { return primary }
+        return AgentScanComposer.compose(primary, providers: deps.agentProviders, settings: settings, now: primary.takenAt)
+    }
+
     private struct Gathered: Sendable {
         var snapshot: Snapshot
         var readings: PowerReadings
@@ -259,6 +267,8 @@ final class AppStore {
             deps.clock.now().timeIntervalSince($0) >= Self.privilegeRefreshInterval
         } ?? true
 
+        // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
+        let scanSettings = settings.scanSettings
         let gathered = await Task.detached {
             if reconcile {
                 do {
@@ -270,7 +280,7 @@ final class AppStore {
                 }
             }
             return Gathered(
-                snapshot: deps.scan(), readings: deps.power.readings(),
+                snapshot: Self.composedScan(deps, settings: scanSettings), readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
                 automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
                 ownsSleepDisabled: !deps.paths.existingOwnershipFlags().isEmpty)

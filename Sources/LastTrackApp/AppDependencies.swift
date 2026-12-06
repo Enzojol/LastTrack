@@ -46,7 +46,9 @@ struct AppDependencies: Sendable {
             log.log("launch: dry run, Claude folder \(paths.claudeDirectory.path(percentEncoded: false)), support folder \(paths.applicationSupport.path(percentEncoded: false))")
         }
         let power = PowerModule.controller(dryRun: dryRun, paths: paths, log: log)
-        let scanner = SessionScanner(paths: paths, processes: SystemProcessInspector())
+        let inspector = SystemProcessInspector()
+        let clock = SystemWallClock()
+        let scanner = SessionScanner(paths: paths, processes: inspector, clock: clock)
         return AppDependencies(
             paths: paths,
             scan: { scanner.scan() },
@@ -56,11 +58,12 @@ struct AppDependencies: Sendable {
                 logPath: paths.logFile.path(percentEncoded: false)),
             consent: dryRun ? DryRunAutomationConsent(log: log) : LoginwindowAutomationConsent(),
             log: log,
-            clock: SystemWallClock(),
+            clock: clock,
             dryRun: dryRun,
             settingsSuite: settingsSuite(dryRun: dryRun, paths: paths),
             writesLaunchAgent: !dryRun,
-            agentProviders: [],
+            agentProviders: StandardAgentProviders.make(
+                paths: paths, processes: inspector, clock: clock, sharingTableWith: scanner),
             sleeper: PowerModule.sleeper(dryRun: dryRun, log: log),
             displayHold: PowerModule.displayHold(dryRun: dryRun, log: log),
             screenLocker: PowerModule.screenLocker(dryRun: dryRun, log: log),
