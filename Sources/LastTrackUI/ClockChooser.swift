@@ -18,7 +18,7 @@ public struct ClockChooserView: View {
     @State private var minute: Int
 
     public static let width: CGFloat = 300
-    static let minuteStep = 5
+    nonisolated static let minuteStep = 5
 
     /// Starts on `initial` rounded up to the next five minutes.
     public init(
@@ -34,7 +34,7 @@ public struct ClockChooserView: View {
     }
 
     /// `date`'s hour and minute, the minute rounded up to the next multiple of five.
-    static func rounded(_ date: Date, calendar: Calendar) -> (hour: Int, minute: Int) {
+    nonisolated static func rounded(_ date: Date, calendar: Calendar) -> (hour: Int, minute: Int) {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         let total = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         let up = ((total + minuteStep - 1) / minuteStep) * minuteStep % (24 * 60)
@@ -42,7 +42,7 @@ public struct ClockChooserView: View {
     }
 
     /// The span for `hour:minute` after `now`; nil for an impossible time (never from the keys).
-    static func span(hour: Int, minute: Int, after now: Date, calendar: Calendar = .current) -> ManualHoldSpan? {
+    nonisolated static func span(hour: Int, minute: Int, after now: Date, calendar: Calendar = .current) -> ManualHoldSpan? {
         ManualHoldSpan.nextOccurrence(hour: hour, minute: minute, after: now, calendar: calendar).map { .until($0) }
     }
 
