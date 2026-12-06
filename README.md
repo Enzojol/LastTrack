@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Last Track: the app icon, the wordmark, and a hi-fi style display listing three agents at work with their running times" width="830">
+  <img src="docs/images/banner.png" alt="Last Track: the app icon, three rising bars with the last one orange, the wordmark, and one sentence about what the app does" width="830">
 </p>
 
 # Last Track
@@ -9,35 +9,35 @@
 **A macOS menu-bar app that shows which coding agents are working right now (Claude Code, Codex and other agent tools), keeps the Mac awake while they do, and can shut it down or put it to sleep once the last one is done.**
 
 <p align="center">
-  <img src="docs/images/popover-dark.png" alt="The popover in Dark mode: a dot-matrix display listing five agents at work as tracks, tagged Claude, Codex and Other, with seven-segment times, a waiting session in amber, and two slide switches below, the first with a Shut down or Sleep selector" width="320">
-  <img src="docs/images/popover-light.png" alt="The same popover in Light mode, on an aluminium plate" width="320">
+  <img src="docs/images/popover-dark.png" alt="The popover in Dark mode, on the system's Liquid Glass: a header with the number of agents at work, badges for Lid closed and Shutdown, working sessions as plain rows with a green dot and their subagents and times below, a waiting session with orange pause bars, and two switches below, the first with a Shut Down or Sleep picker" width="320">
+  <img src="docs/images/popover-light.png" alt="The same popover in Light mode" width="320">
 </p>
 
 ## What it does
 
-**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are listed after them as paused tracks, in amber. Codex sessions are read from Codex's own files, and other agent tools (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp and the names you add) are watched by their process. Clicking a row brings the terminal or editor that runs it to the front.
+**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are listed after them with orange pause bars. Codex sessions are read from Codex's own files, and other agent tools (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp and the names you add) are watched by their process. Clicking a row brings the terminal or editor that runs it to the front.
 
-**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 %, when the Mac runs hot, or after 12 hours in a row (1 to 72, or no limit). With no agent at all, "Keep Awake" in the panel menu holds the Mac awake for 1, 2, 4 or 8 hours, until a time, or until you stop it; it is lit on the display with the time left, counts as work for every hold and for an armed end action, and is forgotten when the app restarts. Two options are off or on as you like: keep the display on while agents work (off), and lock the screen when the lid closes during the lid-closed hold, with no external display (on).
+**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 %, when the Mac runs hot, or after 12 hours in a row (1 to 72, or no limit). With no agent at all, "Keep Awake" in the panel menu holds the Mac awake for 1, 2, 4 or 8 hours, until a time, or until you stop it; it shows as a badge with the time left, counts as work for every hold and for an armed end action, and is forgotten when the app restarts. Two options are off or on as you like: keep the display on while agents work (off), and lock the screen when the lid closes during the lid-closed hold, with no external display (on).
 
 **Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save. A selector next to the switch makes it put the Mac to sleep instead: same grace, same countdown, no Automation dialog. Either way it fires once and the switch is off afterwards.
 
-**Tell you when it matters.** Once you turn notifications on in Settings, the app can tell you when every agent is done, when a session has been waiting for you for 30 seconds, when the lid-closed hold lets go, and when a guard stops the countdown. Each one has its own switch; a notification names the project folder, never the conversation, and even that can be hidden. Every setting is in a Settings window drawn in the same front-panel style, and in `lasttrack config`.
+**Tell you when it matters.** Once you turn notifications on in Settings, the app can tell you when every agent is done, when a session has been waiting for you for 30 seconds, when the lid-closed hold lets go, and when a guard stops the countdown. Each one has its own switch; a notification names the project folder, never the conversation, and even that can be hidden. Every setting is in the Settings window, a standard grouped form, and in `lasttrack config`.
 
 <p align="center">
-  <img src="docs/images/manual-hold.png" alt="The popover with nobody at work and a lit legend, Keep awake 1 h 59, under the other three legends; the line at the bottom says idle sleep is prevented, kept awake by hand" width="280">
-  <img src="docs/images/settings.png" alt="The Settings window, in the same front-panel style: end action selector, grace, battery floor, lid-closed time limit, switches, notifications and their toggles, other agent commands, other Claude Code folders, countdown sound and language" width="280">
+  <img src="docs/images/manual-hold.png" alt="The popover with nobody at work: a Keep awake 1 h 59 badge under the header, a short invitation to start a coding agent, the two switches off, and a line at the bottom saying idle sleep is prevented, kept awake by hand" width="280">
+  <img src="docs/images/settings.png" alt="The Settings window, a grouped form: the end action and the wait before the countdown, sleep and power, notifications and their switches, agents (other commands and other Claude Code folders), countdown sound and language" width="280">
 </p>
 
 A command-line client, `lasttrack`, and a Claude Code skill let an agent read the same state and flip the same switches.
 
 ## The look
 
-The popover is drawn as the front panel of a mid-2000s mini hi-fi: the agents at work play as tracks on a blue-green fluorescent display with seven-segment times, above slide switches with pilot lamps on an aluminium plate (graphite in Dark mode). The text is set in Doto and Barlow Semi Condensed, bundled with the app under the SIL Open Font License 1.1. Nothing moves while nobody works, and motion follows Reduce Motion.
+The app looks like any other Mac app. On macOS 26 the popover sits on the system's Liquid Glass, in SF Pro with SF Symbols, system switches and a segmented Shut Down or Sleep picker. Working agents are plain rows with a green dot and waiting ones show orange pause bars; orange means caution (armed, countdown, waiting, warnings). Before macOS 26 the same layout uses the system's materials. Nothing moves while nobody works, and motion follows Reduce Motion.
 
 <p align="center">
-  <img src="docs/images/popover-motion.gif" alt="Two seconds of the popover while agents work: the level bars move, the waiting session's pause mark breathes, and a subagent's time ticks from 52 to 54 seconds" width="320">
-  <img src="docs/images/countdown.png" alt="The countdown panel: SHUTTING DOWN, 43 seconds in large amber seven-segment digits, a draining rule, and a full-width Cancel key" width="300">
-  <img src="docs/images/countdown-sleep.png" alt="The same panel worded for the sleep end action: GOING TO SLEEP, 43 seconds, Cancel" width="300">
+  <img src="docs/images/popover-motion.gif" alt="Two seconds of the popover while agents work: the activity bars in the header move and the times tick over" width="320">
+  <img src="docs/images/countdown.png" alt="The countdown alert, a dark glass panel: Shutting down, 43 in a large numeral, a thin orange bar draining beneath it, and a full-width orange Cancel button" width="300">
+  <img src="docs/images/countdown-sleep.png" alt="The same alert worded for the sleep end action: Going to sleep, 43, Cancel" width="300">
 </p>
 
 The icon, the wordmark, the colours and how to redraw them are in [docs/brand](docs/brand/README.md). The images on this page are rendered by the app itself from sample data (`scripts/make-screenshots.sh`).
@@ -274,7 +274,7 @@ In the order we think users will care, from what the comparison above shows. The
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, the tick, the policy, the safety chain.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): which Claude Code and Codex files and fields are read, and the process names watched.
 - [docs/TESTING.md](docs/TESTING.md): the manual checks that need your password, your lid or a real shutdown.
-- [docs/brand](docs/brand/README.md): the icon, the wordmark, colours, faces and how to redraw them.
+- [docs/brand](docs/brand/README.md): the icon, the wordmark, colours and how to redraw them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Independence
@@ -283,4 +283,4 @@ Last Track is an independent open-source project. It is not affiliated with, end
 
 ## Licence
 
-[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The fonts used to redraw the artwork (Doto, Barlow Semi Condensed, Michroma) are under the SIL Open Font License 1.1; their licence texts are in [Assets/fonts](Assets/fonts).
+[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The app bundles no fonts. The face used to redraw the wordmark is under the SIL Open Font License 1.1; its licence text is in [Assets/fonts](Assets/fonts).
