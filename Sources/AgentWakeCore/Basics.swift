@@ -1,0 +1,57 @@
+import Foundation
+
+public enum AgentWakeVersion {
+    public static let current = "0.1.0"
+    public static let bundleIdentifier = "com.agentwake.app"
+}
+
+public enum AgentWakeError: Error, Equatable, Sendable, CustomStringConvertible {
+    /// A stub entry point that its module owner has not written yet.
+    case notImplemented(String)
+
+    public var description: String {
+        switch self {
+        case .notImplemented(let what): "not implemented: \(what)"
+        }
+    }
+}
+
+/// Exit codes of the `agentwake` CLI, part of its documented contract.
+public enum CLIExitCode: Int32, Sendable {
+    case ok = 0
+    case appUnreachable = 1
+    case usage = 2
+    case refused = 3
+}
+
+/// Values the policy, scanner and UI agree on. Not user settings.
+public enum Tunables {
+    /// Seconds between two app ticks (scan, policy step, effects).
+    public static let tickInterval: TimeInterval = 2
+    /// Lid-awake keeps holding this long after the last work ended.
+    public static let lidAwakeTail: TimeInterval = 60
+    /// Length of the shutdown countdown.
+    public static let countdownDuration: TimeInterval = 60
+    /// Battery guard re-acquires only above `batteryFloor + batteryHysteresis` (or on AC).
+    public static let batteryHysteresis = 5
+    /// A subagent silent this long is dropped unless its parent session is busy.
+    public static let staleSubagentAge: TimeInterval = 30 * 60
+    /// Wait after the graceful shutdown request before the forced tier.
+    public static let shutdownFallbackDelay: TimeInterval = 90
+    /// A session with more children than this shows `childrenShownWhenTruncated` and a "+ N autres" row.
+    public static let maxChildrenBeforeTruncation = 6
+    public static let childrenShownWhenTruncated = 5
+}
+
+/// The `--dry-run` launch flag or `AGENTWAKE_DRY_RUN=1` turns every system action into a log line.
+public enum DryRun {
+    public static let flag = "--dry-run"
+    public static let environmentKey = "AGENTWAKE_DRY_RUN"
+
+    public static func isRequested(
+        arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        arguments.dropFirst().contains(flag) || environment[environmentKey] == "1"
+    }
+}

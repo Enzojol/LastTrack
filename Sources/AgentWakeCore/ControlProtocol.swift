@@ -1,0 +1,240 @@
+import Foundation
+
+/// One request line on the control socket.
+///
+/// JSON shapes (one line each):
+/// ```
+/// {"cmd":"status"}
+/// {"cmd":"setLidAwake","on":true}                  scope kept
+/// {"cmd":"setLidAwake","on":true,"scope":"always"} scope "agents" | "always"
+/// {"cmd":"armShutdown"}                            grace from settings
+/// {"cmd":"armShutdown","grace":300}                seconds
+/// {"cmd":"disarmShutdown"}
+/// {"cmd":"cancelCountdown"}
+/// {"cmd":"doctor"}
+/// ```
+public enum ControlRequest: Codable, Equatable, Sendable {
+    case status
+    case setLidAwake(on: Bool, scope: LidAwakeScope?)
+    case armShutdown(grace: TimeInterval?)
+    case disarmShutdown
+    case cancelCountdown
+    case doctor
+
+    private enum CodingKeys: String, CodingKey { case cmd, on, scope, grace }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let cmd = try c.decode(String.self, forKey: .cmd)
+        switch cmd {
+        case "status": self = .status
+        case "setLidAwake":
+            self = .setLidAwake(
+                on: try c.decode(Bool.self, forKey: .on),
+                scope: try c.decodeIfPresent(LidAwakeScope.self, forKey: .scope))
+        case "armShutdown":
+            let grace = try c.decodeIfPresent(TimeInterval.self, forKey: .grace)
+            if let grace, !Settings.graceRange.contains(grace) {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .grace, in: c, debugDescription: "grace out of range \(Settings.graceRange)")
+            }
+            self = .armShutdown(grace: grace)
+        case "disarmShutdown": self = .disarmShutdown
+        case "cancelCountdown": self = .cancelCountdown
+        case "doctor": self = .doctor
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .cmd, in: c, debugDescription: "unknown cmd \(cmd)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .status: try c.encode("status", forKey: .cmd)
+        case .setLidAwake(let on, let scope):
+            try c.encode("setLidAwake", forKey: .cmd)
+            try c.encode(on, forKey: .on)
+            try c.encodeIfPresent(scope, forKey: .scope)
+        case .armShutdown(let grace):
+            try c.encode("armShutdown", forKey: .cmd)
+            try c.encodeIfPresent(grace, forKey: .grace)
+        case .disarmShutdown: try c.encode("disarmShutdown", forKey: .cmd)
+        case .cancelCountdown: try c.encode("cancelCountdown", forKey: .cmd)
+        case .doctor: try c.encode("doctor", forKey: .cmd)
+        }
+    }
+
+    /// The policy command behind a request; nil for read-only requests.
+    public var userCommand: UserCommand? {
+        switch self {
+        case .status, .doctor: nil
+        case .setLidAwake(let on, let scope): .setLidAwake(on: on, scope: scope)
+        case .armShutdown(let grace): .armShutdown(grace: grace)
+        case .disarmShutdown: .disarmShutdown
+        case .cancelCountdown: .cancelCountdown
+        }
+    }
+}
+
+public enum ControlErrorCode: String, Codable, Equatable, Sendable {
+    /// Malformed or unknown request line.
+    case badRequest
+    /// The sudoers rule is missing for what was asked.
+    case permissionMissing
+    /// Refused for another reason given in the message.
+    case refused
+    case notImplemented
+    case internalError
+
+    public var exitCode: CLIExitCode {
+        switch self {
+        case .badRequest: .usage
+        case .permissionMissing, .refused: .refused
+        case .notImplemented, .internalError: .appUnreachable
+        }
+    }
+}
+
+public struct ControlFailure: Codable, Equatable, Sendable {
+    public var code: ControlErrorCode
+    /// French, shown to the user as is.
+    public var message: String
+
+    public init(code: ControlErrorCode, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+/// One response line. Exactly one of `status`, `doctor`, `error` is non-null.
+///
+/// ```
+/// {"doctor":null,"error":null,"ok":true,"status":{...StatusReport...}}
+/// {"doctor":{...DoctorReport...},"error":null,"ok":true,"status":null}
+/// {"doctor":null,"error":{"code":"permissionMissing","message":"..."},"ok":false,"status":null}
+/// ```
+/// Every request that changes a switch answers with the resulting status.
+public struct ControlResponse: Codable, Equatable, Sendable {
+    public var ok: Bool
+    public var status: StatusReport?
+    public var doctor: DoctorReport?
+    public var error: ControlFailure?
+
+    public init(ok: Bool, status: StatusReport? = nil, doctor: DoctorReport? = nil, error: ControlFailure? = nil) {
+        self.ok = ok
+        self.status = status
+        self.doctor = doctor
+        self.error = error
+    }
+
+    public static func success(_ status: StatusReport) -> ControlResponse {
+        ControlResponse(ok: true, status: status)
+    }
+
+    public static func success(_ doctor: DoctorReport) -> ControlResponse {
+        ControlResponse(ok: true, doctor: doctor)
+    }
+
+    public static func failure(_ code: ControlErrorCode, _ message: String) -> ControlResponse {
+        ControlResponse(ok: false, error: ControlFailure(code: code, message: message))
+    }
+
+    private enum CodingKeys: String, CodingKey { case ok, status, doctor, error }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ok, forKey: .ok)
+        try c.encode(status, forKey: .status)
+        try c.encode(doctor, forKey: .doctor)
+        try c.encode(error, forKey: .error)
+    }
+}
+
+/// Output of `doctor`.
+public struct DoctorReport: Codable, Equatable, Sendable {
+    public var privilegeRule: PrivilegeStatus
+    public var appleEventPermission: AppleEventPermission
+    public var loginItem: LoginItemStatus
+    public var appVersion: String
+    public var cliVersion: String
+    /// e.g. "26.6.1".
+    public var macOSVersion: String
+    /// From the newest session file's `version`, nil when no session is live.
+    public var claudeVersion: String?
+    public var dryRun: Bool
+    /// The ownership flag exists: SleepDisabled = 1 was set by us.
+    public var ownsSleepDisabled: Bool
+    /// Free-form French remarks.
+    public var notes: [String]
+
+    public init(
+        privilegeRule: PrivilegeStatus, appleEventPermission: AppleEventPermission,
+        loginItem: LoginItemStatus, appVersion: String, cliVersion: String, macOSVersion: String,
+        claudeVersion: String?, dryRun: Bool, ownsSleepDisabled: Bool, notes: [String] = []
+    ) {
+        self.privilegeRule = privilegeRule
+        self.appleEventPermission = appleEventPermission
+        self.loginItem = loginItem
+        self.appVersion = appVersion
+        self.cliVersion = cliVersion
+        self.macOSVersion = macOSVersion
+        self.claudeVersion = claudeVersion
+        self.dryRun = dryRun
+        self.ownsSleepDisabled = ownsSleepDisabled
+        self.notes = notes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case privilegeRule, appleEventPermission, loginItem, appVersion, cliVersion, macOSVersion
+        case claudeVersion, dryRun, ownsSleepDisabled, notes
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(privilegeRule, forKey: .privilegeRule)
+        try c.encode(appleEventPermission, forKey: .appleEventPermission)
+        try c.encode(loginItem, forKey: .loginItem)
+        try c.encode(appVersion, forKey: .appVersion)
+        try c.encode(cliVersion, forKey: .cliVersion)
+        try c.encode(macOSVersion, forKey: .macOSVersion)
+        try c.encode(claudeVersion, forKey: .claudeVersion)
+        try c.encode(dryRun, forKey: .dryRun)
+        try c.encode(ownsSleepDisabled, forKey: .ownsSleepDisabled)
+        try c.encode(notes, forKey: .notes)
+    }
+}
+
+/// Line framing shared by server, client and the CLI's `--json` output:
+/// sorted keys, ISO 8601 dates (UTC, seconds), no slash escaping, one line ending in "\n".
+public enum ControlWire {
+    /// Longer lines are rejected by both ends.
+    public static let maxLineBytes = 1 << 20
+
+    public static func makeEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    public static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    /// JSON of `value` followed by a single "\n". JSON escapes newlines inside strings,
+    /// so the line never contains another one.
+    public static func encodeLine<T: Encodable>(_ value: T) throws -> Data {
+        var data = try makeEncoder().encode(value)
+        data.append(0x0A)
+        return data
+    }
+
+    /// Accepts the line with or without its trailing "\n" (or "\r\n").
+    public static func decodeLine<T: Decodable>(_ type: T.Type, from line: Data) throws -> T {
+        var trimmed = line
+        while let last = trimmed.last, last == 0x0A || last == 0x0D { trimmed.removeLast() }
+        return try makeDecoder().decode(type, from: trimmed)
+    }
+}

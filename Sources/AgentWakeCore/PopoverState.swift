@@ -1,0 +1,190 @@
+import Foundation
+
+/// Which template symbol the menu-bar item shows.
+public enum BarSymbol: String, Equatable, Sendable {
+    case idle
+    case working
+    case shutdownArmed
+    case heldAwake
+}
+
+/// Menu-bar item: a symbol, and the agent count next to it while agents work.
+public struct BarItemState: Equatable, Sendable {
+    public var symbol: BarSymbol
+    /// nil when nobody works.
+    public var count: Int?
+
+    public init(symbol: BarSymbol, count: Int?) {
+        self.symbol = symbol
+        self.count = count
+    }
+
+    /// Priority: shutdown armed or counting, then held awake, then working, then idle.
+    public init(agentCount: Int, lidAwake: LidAwakeState, shutdown: ShutdownState) {
+        if shutdown.isArmedOrCounting {
+            symbol = .shutdownArmed
+        } else if lidAwake == .holding {
+            symbol = .heldAwake
+        } else if agentCount > 0 {
+            symbol = .working
+        } else {
+            symbol = .idle
+        }
+        count = agentCount > 0 ? agentCount : nil
+    }
+}
+
+/// Everything the popover, the bar item and the countdown panel draw. Plain value, no I/O.
+/// Elapsed times are computed by the views from `since` (they tick every second).
+public struct PopoverState: Equatable, Sendable {
+    public struct ChildRow: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var kind: ChildKind
+        public var phase: String?
+        public var since: Date
+
+        public init(id: String, name: String, kind: ChildKind, phase: String? = nil, since: Date) {
+            self.id = id
+            self.name = name
+            self.kind = kind
+            self.phase = phase
+            self.since = since
+        }
+    }
+
+    public struct SessionRow: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var since: Date
+        /// Longest-running first, already truncated.
+        public var children: [ChildRow]
+        /// Children not shown; > 0 means a "+ N autres" row.
+        public var hiddenChildCount: Int
+        public var backgroundShellCount: Int
+
+        public init(
+            id: String, name: String, since: Date, children: [ChildRow] = [], hiddenChildCount: Int = 0,
+            backgroundShellCount: Int = 0
+        ) {
+            self.id = id
+            self.name = name
+            self.since = since
+            self.children = children
+            self.hiddenChildCount = hiddenChildCount
+            self.backgroundShellCount = backgroundShellCount
+        }
+
+        /// "+ 4 autres", nil when nothing is hidden.
+        public var hiddenChildrenLabel: String? {
+            hiddenChildCount > 0 ? "+ \(hiddenChildCount) \(hiddenChildCount == 1 ? "autre" : "autres")" : nil
+        }
+    }
+
+    public struct WaitingRow: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var since: Date
+
+        public init(id: String, name: String, since: Date) {
+            self.id = id
+            self.name = name
+            self.since = since
+        }
+
+        public static let detail = "attend une réponse"
+    }
+
+    public var agentCount: Int
+    /// Longest-running first.
+    public var sessions: [SessionRow]
+    public var waiting: [WaitingRow]
+    public var lidAwake: LidAwakeState
+    public var lidAwakeScope: LidAwakeScope
+    public var shutdown: ShutdownDisplay
+    public var power: PowerReadings
+    public var launchAtLogin: Bool
+    public var dryRun: Bool
+    public var bar: BarItemState
+
+    public init(
+        agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
+        lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
+        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState
+    ) {
+        self.agentCount = agentCount
+        self.sessions = sessions
+        self.waiting = waiting
+        self.lidAwake = lidAwake
+        self.lidAwakeScope = lidAwakeScope
+        self.shutdown = shutdown
+        self.power = power
+        self.launchAtLogin = launchAtLogin
+        self.dryRun = dryRun
+        self.bar = bar
+    }
+
+    /// Built by the app every tick from the latest snapshot and policy state.
+    public init(
+        snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
+        launchAtLogin: Bool, dryRun: Bool
+    ) {
+        let agentCount = snapshot.agentCount
+        self.init(
+            agentCount: agentCount,
+            sessions: snapshot.workingSessions.sorted(by: StatusReport.longestFirst).map(Self.row(for:)),
+            waiting: snapshot.waitingSessions.sorted(by: StatusReport.longestFirst).map {
+                WaitingRow(id: $0.id, name: $0.name, since: $0.since)
+            },
+            lidAwake: policy.lidAwake,
+            lidAwakeScope: settings.lidAwakeScope,
+            shutdown: ShutdownDisplay(policy.shutdown, now: now),
+            power: power,
+            launchAtLogin: launchAtLogin,
+            dryRun: dryRun,
+            bar: BarItemState(agentCount: agentCount, lidAwake: policy.lidAwake, shutdown: policy.shutdown))
+    }
+
+    /// More than `Tunables.maxChildrenBeforeTruncation` children: keep the
+    /// `childrenShownWhenTruncated` longest-running and count the rest.
+    static func row(for session: AgentSession) -> SessionRow {
+        let sorted = session.children.sorted(by: StatusReport.longestFirst)
+        let shown = sorted.count > Tunables.maxChildrenBeforeTruncation
+            ? Array(sorted.prefix(Tunables.childrenShownWhenTruncated)) : sorted
+        return SessionRow(
+            id: session.id, name: session.name, since: session.since,
+            children: shown.map { ChildRow(id: $0.id, name: $0.name, kind: $0.kind, phase: $0.phase, since: $0.since) },
+            hiddenChildCount: sorted.count - shown.count,
+            backgroundShellCount: session.backgroundShellCount)
+    }
+
+    /// Status line at the top: "3 agents au travail", "1 agent au travail", "Personne au travail".
+    public var headline: String {
+        switch agentCount {
+        case 0: "Personne au travail"
+        case 1: "1 agent au travail"
+        default: "\(agentCount) agents au travail"
+        }
+    }
+
+    public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
+
+    /// Seconds left when the countdown panel must be on screen, nil otherwise.
+    public var countdownSecondsLeft: Int? {
+        if case .countdown(let left) = shutdown { return left }
+        return nil
+    }
+}
+
+/// French labels shared by the popover and the CLI.
+public enum Wording {
+    public static let shutdownSwitchTitle = "Éteindre le Mac quand tout est fini"
+    public static let lidAwakeSwitchTitle = "Rester éveillé capot fermé"
+    public static let launchAtLogin = "Lancer au démarrage"
+    public static let quit = "Quitter"
+    public static let cancel = "Annuler"
+    public static let agentsSection = "AU TRAVAIL"
+    public static let waitingSection = "EN ATTENTE"
+    public static let switchesSection = "INTERRUPTEURS"
+    public static let dryRunBadge = "SIMULATION"
+}

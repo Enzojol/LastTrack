@@ -1,0 +1,162 @@
+import Foundation
+
+/// `status` field of `~/.claude/sessions/<pid>.json`. Unknown values decode as `.unknown`.
+public enum SessionStatus: String, Codable, Equatable, Sendable, CaseIterable {
+    case busy
+    case idle
+    case waiting
+    case unknown
+
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = SessionStatus(rawValue: raw) ?? .unknown
+    }
+
+    public init(parsing raw: String?) {
+        self = raw.flatMap(SessionStatus.init(rawValue:)) ?? .unknown
+    }
+}
+
+public enum ChildKind: String, Codable, Equatable, Sendable {
+    /// Agent-tool subagent (`subagents/agent-<id>.meta.json`).
+    case agent
+    /// Workflow agent (`subagents/workflows/wf_<run>/agent-<id>.meta.json`).
+    case workflow
+}
+
+/// A running subagent under a live session. The scanner only emits running children.
+public struct AgentChild: Codable, Equatable, Sendable, Identifiable {
+    /// The 17-hex agent id.
+    public var id: String
+    /// Meta `description` (Agent tool) or journal/meta label (workflow).
+    public var name: String
+    public var kind: ChildKind
+    /// `workflowPhase` for workflow agents, nil otherwise.
+    public var phase: String?
+    /// First timestamp of the agent `.jsonl`, else the file's creation time.
+    public var since: Date
+
+    public init(id: String, name: String, kind: ChildKind, phase: String? = nil, since: Date) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.phase = phase
+        self.since = since
+    }
+}
+
+/// One live Claude Code CLI process.
+public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
+    /// `sessionId`.
+    public var id: String
+    public var pid: Int32
+    /// Latest transcript `aiTitle`, else `name`, else last path component of `cwd`.
+    public var name: String
+    public var status: SessionStatus
+    /// Start of the current stretch: `statusUpdatedAt` for busy/idle/waiting. When the session is
+    /// idle but works through children or shells, the scanner may use the earliest child start.
+    public var since: Date
+    public var cwd: String
+    /// `waitingFor` when status is waiting.
+    public var waitingFor: String?
+    /// `entrypoint` (`cli`, `sdk-cli`, ...), informative only.
+    public var entrypoint: String?
+    /// Running Bash tool processes (`/.claude/shell-snapshots/` in argv) descending from `pid`.
+    public var backgroundShellCount: Int
+    /// Running subagents, any order; views sort them.
+    public var children: [AgentChild]
+
+    public init(
+        id: String, pid: Int32, name: String, status: SessionStatus, since: Date, cwd: String,
+        waitingFor: String? = nil, entrypoint: String? = nil, backgroundShellCount: Int = 0,
+        children: [AgentChild] = []
+    ) {
+        self.id = id
+        self.pid = pid
+        self.name = name
+        self.status = status
+        self.since = since
+        self.cwd = cwd
+        self.waitingFor = waitingFor
+        self.entrypoint = entrypoint
+        self.backgroundShellCount = backgroundShellCount
+        self.children = children
+    }
+
+    /// The spec's "working" rule: busy, or at least one running child or background shell.
+    public var isWorking: Bool {
+        status == .busy || !children.isEmpty || backgroundShellCount > 0
+    }
+
+    /// Waiting for the user, and not working through children or shells.
+    public var isWaiting: Bool {
+        status == .waiting && !isWorking
+    }
+}
+
+/// What the scanner saw at one instant. Only live sessions are included.
+public struct Snapshot: Codable, Equatable, Sendable {
+    public var takenAt: Date
+    public var sessions: [AgentSession]
+
+    public init(takenAt: Date, sessions: [AgentSession]) {
+        self.takenAt = takenAt
+        self.sessions = sessions
+    }
+
+    public static func empty(at date: Date) -> Snapshot {
+        Snapshot(takenAt: date, sessions: [])
+    }
+
+    public var workingSessions: [AgentSession] { sessions.filter(\.isWorking) }
+    public var waitingSessions: [AgentSession] { sessions.filter(\.isWaiting) }
+
+    /// Number shown as "N agents au travail" and next to the bar icon:
+    /// each working session counts one, plus one per running child.
+    public var agentCount: Int {
+        workingSessions.reduce(0) { $0 + 1 + $1.children.count }
+    }
+
+    public var summary: SnapshotSummary {
+        SnapshotSummary(
+            workingCount: workingSessions.count,
+            waiting: waitingSessions.map { WaitingSession(sessionID: $0.id, since: $0.since) }
+        )
+    }
+}
+
+public struct WaitingSession: Codable, Equatable, Sendable {
+    public var sessionID: String
+    /// When it started waiting (`statusUpdatedAt`).
+    public var since: Date
+
+    public init(sessionID: String, since: Date) {
+        self.sessionID = sessionID
+        self.since = since
+    }
+}
+
+/// The part of a snapshot the policy needs.
+public struct SnapshotSummary: Codable, Equatable, Sendable {
+    /// Working sessions (see `AgentSession.isWorking`).
+    public var workingCount: Int
+    public var waiting: [WaitingSession]
+
+    public init(workingCount: Int, waiting: [WaitingSession] = []) {
+        self.workingCount = workingCount
+        self.waiting = waiting
+    }
+
+    public static let none = SnapshotSummary(workingCount: 0)
+}
+
+public enum WorkRule {
+    /// Work present = any working session, or a session that started waiting less than
+    /// `waitingPatience` ago. Shared by the policy and `agentwake wait`.
+    public static func isWorkPresent(
+        _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
+    ) -> Bool {
+        if summary.workingCount > 0 { return true }
+        return summary.waiting.contains { now.timeIntervalSince($0.since) < waitingPatience }
+    }
+}

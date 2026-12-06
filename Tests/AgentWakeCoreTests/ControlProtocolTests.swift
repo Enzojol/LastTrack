@@ -1,0 +1,116 @@
+import AgentWakeCore
+import Foundation
+import Testing
+
+func line<T: Encodable>(_ value: T) throws -> String {
+    String(decoding: try ControlWire.encodeLine(value), as: UTF8.self)
+}
+
+@Suite struct RequestShapes {
+    @Test(arguments: [
+        (ControlRequest.status, #"{"cmd":"status"}"#),
+        (.setLidAwake(on: true, scope: nil), #"{"cmd":"setLidAwake","on":true}"#),
+        (.setLidAwake(on: false, scope: .always), #"{"cmd":"setLidAwake","on":false,"scope":"always"}"#),
+        (.armShutdown(grace: nil), #"{"cmd":"armShutdown"}"#),
+        (.armShutdown(grace: 300), #"{"cmd":"armShutdown","grace":300}"#),
+        (.disarmShutdown, #"{"cmd":"disarmShutdown"}"#),
+        (.cancelCountdown, #"{"cmd":"cancelCountdown"}"#),
+        (.doctor, #"{"cmd":"doctor"}"#),
+    ])
+    func encodesToOneStableLine(request: ControlRequest, json: String) throws {
+        #expect(try line(request) == json + "\n")
+        #expect(try ControlWire.decodeLine(ControlRequest.self, from: Data((json + "\r\n").utf8)) == request)
+    }
+
+    @Test(arguments: [#"{"cmd":"reboot"}"#, #"{"on":true}"#, #"{"cmd":"setLidAwake"}"#, #"{"cmd":"armShutdown","grace":-1}"#, "not json"])
+    func rejectsBadLines(json: String) {
+        #expect(throws: (any Error).self) {
+            try ControlWire.decodeLine(ControlRequest.self, from: Data(json.utf8))
+        }
+    }
+
+    @Test func userCommandMapping() {
+        #expect(ControlRequest.status.userCommand == nil)
+        #expect(ControlRequest.doctor.userCommand == nil)
+        #expect(ControlRequest.armShutdown(grace: 60).userCommand == .armShutdown(grace: 60))
+        #expect(ControlRequest.setLidAwake(on: true, scope: .agents).userCommand == .setLidAwake(on: true, scope: .agents))
+        #expect(ControlRequest.cancelCountdown.userCommand == .cancelCountdown)
+    }
+}
+
+@Suite struct ResponseShapes {
+    @Test func failureLine() throws {
+        let response = ControlResponse.failure(.permissionMissing, "Autorisation requise.")
+        #expect(try line(response)
+            == #"{"doctor":null,"error":{"code":"permissionMissing","message":"Autorisation requise."},"ok":false,"status":null}"# + "\n")
+        #expect(ControlErrorCode.permissionMissing.exitCode == .refused)
+        #expect(ControlErrorCode.badRequest.exitCode == .usage)
+    }
+
+    @Test func doctorRoundTrip() throws {
+        let doctor = DoctorReport(
+            privilegeRule: .missing, appleEventPermission: .wouldPrompt, loginItem: .enabled, appVersion: "0.1.0",
+            cliVersion: "0.1.0", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: true, ownsSleepDisabled: false)
+        let data = try ControlWire.encodeLine(ControlResponse.success(doctor))
+        #expect(String(decoding: data, as: UTF8.self).contains(#""claudeVersion":null"#))
+        #expect(try ControlWire.decodeLine(ControlResponse.self, from: data) == .success(doctor))
+    }
+
+    @Test func statusResponseRoundTrip() throws {
+        let report = StatusReport(
+            app: .running, snapshot: .sampleBusyNight(now: t0), now: t0, settings: Settings(lidAwake: true),
+            policy: PolicyState(lidAwake: .holding, shutdown: .countdown(grace: 120, endsAt: t0 + 43)),
+            power: .unknown, dryRun: true)
+        let data = try ControlWire.encodeLine(ControlResponse.success(report))
+        #expect(data.filter { $0 == 0x0A }.count == 1)
+        #expect(try ControlWire.decodeLine(ControlResponse.self, from: data) == .success(report))
+    }
+}
+
+@Suite struct StatusShape {
+    @Test func appNotRunningHasNullSwitches() throws {
+        let report = StatusReport(app: .notRunning, snapshot: .empty(at: t0), now: t0)
+        #expect(try line(report) == #"""
+            {"app":"notRunning","dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","lidAwake":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"sessionCount":0,"waitingCount":0}}
+            """# + "\n")
+    }
+
+    @Test func runningAppDocumentedShape() throws {
+        let snapshot = Snapshot(takenAt: t0, sessions: [
+            AgentSession(
+                id: "s1", pid: 11773, name: "Build", status: .busy, since: t0 - 3840, cwd: "/Users/me/Code/AgentWake",
+                children: [
+                    AgentChild(id: "c2", name: "build:ui", kind: .workflow, phase: "Build", since: t0 - 60),
+                    AgentChild(id: "c1", name: "probe", kind: .agent, since: t0 - 600),
+                ]),
+            AgentSession(id: "s2", pid: 3220, name: "Gym tracker", status: .waiting, since: t0 - 120, cwd: "/Users/me/Code/Gym tracker", waitingFor: "input needed"),
+            AgentSession(id: "s3", pid: 4000, name: "Idle", status: .idle, since: t0 - 5, cwd: "/tmp"),
+        ])
+        let report = StatusReport(
+            app: .running, snapshot: snapshot, now: t0, settings: Settings(lidAwake: true),
+            policy: PolicyState(lidAwake: .holding, shutdown: .armed(grace: 120, workSeen: true, idleSince: nil)),
+            power: PowerReadings(onBattery: true, batteryPercent: nil, thermal: .fair, lidClosed: true, sleepDisabled: true),
+            dryRun: false)
+        let expected = #"""
+            {"app":"running","dryRun":false,"generatedAt":"2026-12-06T02:32:20Z",\#
+            "lidAwake":{"detail":"actif","enabled":true,"scope":"agents","state":"holding"},\#
+            "power":{"batteryPercent":null,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
+            "schema":1,\#
+            "sessions":[{"backgroundShells":0,"children":[\#
+            {"elapsedSeconds":600,"id":"c1","kind":"agent","name":"probe","phase":null,"since":"2026-12-06T02:22:20Z"},\#
+            {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
+            "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","name":"Build","pid":11773,\#
+            "since":"2026-12-06T01:28:20Z","status":"busy"}],\#
+            "shutdown":{"detail":"armé, extinction 2 min après le dernier agent","graceSeconds":120,"secondsLeft":null,"state":"armed"},\#
+            "waiting":[{"elapsedSeconds":120,"id":"s2","name":"Gym tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
+            "work":{"agentCount":3,"present":true,"sessionCount":1,"waitingCount":1}}
+            """#
+        #expect(try line(report) == expected + "\n")
+    }
+
+    @Test func waitingAloneIsWorkWithinPatience() {
+        let snapshot = Snapshot(takenAt: t0, sessions: [session("w", status: .waiting, since: t0 - 60)])
+        #expect(StatusReport(app: .notRunning, snapshot: snapshot, now: t0).work.present)
+        #expect(!StatusReport(app: .notRunning, snapshot: snapshot, now: t0 + 600).work.present)
+    }
+}

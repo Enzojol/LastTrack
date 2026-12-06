@@ -1,0 +1,195 @@
+import AgentWakeCore
+import Foundation
+import Testing
+
+let t0 = Date(timeIntervalSince1970: 1_796_524_340)
+
+func session(
+    _ id: String, status: SessionStatus, since: Date = t0, children: Int = 0, shells: Int = 0
+) -> AgentSession {
+    AgentSession(
+        id: id, pid: 100, name: id, status: status, since: since, cwd: "/tmp/\(id)",
+        backgroundShellCount: shells,
+        children: (0..<children).map { AgentChild(id: "\(id)-\($0)", name: "c\($0)", kind: .workflow, since: since + Double($0)) })
+}
+
+@Suite struct WorkingRule {
+    @Test func busySessionIsWorking() {
+        #expect(session("a", status: .busy).isWorking)
+    }
+
+    @Test func idleSessionIsNotWorking() {
+        #expect(!session("a", status: .idle).isWorking)
+    }
+
+    @Test func idleSessionWithRunningChildIsWorking() {
+        #expect(session("a", status: .idle, children: 1).isWorking)
+    }
+
+    @Test func idleSessionWithBackgroundShellIsWorking() {
+        #expect(session("a", status: .idle, shells: 1).isWorking)
+    }
+
+    @Test func waitingSessionIsReportedSeparately() {
+        let s = session("a", status: .waiting)
+        #expect(!s.isWorking)
+        #expect(s.isWaiting)
+    }
+
+    @Test func waitingSessionWithShellCountsAsWorkingNotWaiting() {
+        let s = session("a", status: .waiting, shells: 1)
+        #expect(s.isWorking)
+        #expect(!s.isWaiting)
+    }
+
+    @Test func unknownStatusDecodesAsUnknown() throws {
+        let decoded = try JSONDecoder().decode([SessionStatus].self, from: Data(#"["busy","sleepy"]"#.utf8))
+        #expect(decoded == [.busy, .unknown])
+        #expect(SessionStatus(parsing: nil) == .unknown)
+        #expect(SessionStatus(parsing: "idle") == .idle)
+    }
+}
+
+@Suite struct SnapshotCounts {
+    let snapshot = Snapshot(takenAt: t0, sessions: [
+        session("busy", status: .busy, children: 9),
+        session("idle", status: .idle),
+        session("shell", status: .idle, shells: 2),
+        session("wait", status: .waiting, since: t0 - 30),
+    ])
+
+    @Test func agentCountIsWorkingSessionsPlusChildren() {
+        #expect(snapshot.workingSessions.map(\.id) == ["busy", "shell"])
+        #expect(snapshot.agentCount == 11)
+    }
+
+    @Test func summaryCarriesWaitingSince() {
+        #expect(snapshot.summary == SnapshotSummary(
+            workingCount: 2, waiting: [WaitingSession(sessionID: "wait", since: t0 - 30)]))
+    }
+
+    @Test func emptySnapshot() {
+        let empty = Snapshot.empty(at: t0)
+        #expect(empty.agentCount == 0)
+        #expect(empty.summary == .none)
+    }
+}
+
+@Suite struct WorkPresence {
+    @Test func workingSessionMeansWork() {
+        #expect(WorkRule.isWorkPresent(SnapshotSummary(workingCount: 1), now: t0, waitingPatience: 600))
+    }
+
+    @Test func nothingMeansNoWork() {
+        #expect(!WorkRule.isWorkPresent(.none, now: t0, waitingPatience: 600))
+    }
+
+    @Test func waitingCountsOnlyWithinPatience() {
+        let summary = SnapshotSummary(workingCount: 0, waiting: [WaitingSession(sessionID: "w", since: t0)])
+        #expect(WorkRule.isWorkPresent(summary, now: t0 + 599, waitingPatience: 600))
+        #expect(!WorkRule.isWorkPresent(summary, now: t0 + 600, waitingPatience: 600))
+    }
+}
+
+let tickingCases: [(Double, String)] = [
+    (0, "0 s"), (-5, "0 s"), (45, "45 s"), (59.9, "59 s"), (60, "1 min"), (779, "12 min"),
+    (3599, "59 min"), (3600, "1 h 00"), (3840, "1 h 04"), (8100, "2 h 15"), (90000, "25 h 00"),
+    (Double.infinity, "0 s"),
+]
+
+@Suite struct ElapsedText {
+    @Test(arguments: tickingCases)
+    func ticking(seconds: Double, expected: String) {
+        #expect(ElapsedFormatter.string(seconds: seconds) == expected)
+    }
+
+    @Test func betweenDates() {
+        #expect(ElapsedFormatter.string(from: t0, to: t0 + 45) == "45 s")
+    }
+
+    @Test(arguments: [(45.0, "45 s"), (120.0, "2 min"), (90.0, "1 min 30"), (65.0, "1 min 05"), (3840.0, "1 h 04")])
+    func exactDurations(seconds: Double, expected: String) {
+        #expect(ElapsedFormatter.duration(seconds: seconds) == expected)
+    }
+}
+
+@Suite struct PowerValues {
+    @Test func thermalGuards() {
+        #expect(ThermalLevel.serious.isHot)
+        #expect(ThermalLevel.critical.isHot)
+        #expect(ThermalLevel.fair.hasCooledDown)
+        #expect(ThermalLevel(ProcessInfo.ThermalState.nominal) == .nominal)
+    }
+
+    @Test func footerSummary() {
+        let onAC = PowerReadings(onBattery: false, batteryPercent: 82, thermal: .nominal, lidClosed: false, sleepDisabled: false)
+        #expect(onAC.frenchSummary == "Secteur · 82 % · température normale")
+        #expect(PowerReadings.unknown.frenchSummary == "Secteur · température normale")
+    }
+}
+
+@Suite struct SeamDoubles {
+    @Test func manualClockAdvances() {
+        let clock = ManualWallClock(t0)
+        clock.advance(by: 2)
+        #expect(clock.now() == t0 + 2)
+        clock.set(t0)
+        #expect(clock.now() == t0)
+    }
+
+    @Test func fakeInspector() {
+        let fake = FakeProcessInspector(alive: [1, 2], claude: [2], processes: [ProcessEntry(pid: 3, parentPID: 2, commandLine: "zsh")])
+        #expect(fake.isAlive(pid: 1))
+        #expect(!fake.isClaude(pid: 1, procStart: nil))
+        #expect(fake.isClaude(pid: 2, procStart: "x"))
+        #expect(!fake.isAlive(pid: 9))
+        #expect(fake.listProcesses().count == 1)
+    }
+
+    @Test func memoryLog() {
+        let log = MemoryEventLog()
+        log.log("one")
+        log.log("two")
+        #expect(log.lines == ["one", "two"])
+    }
+
+    @Test func dryRunSwitch() {
+        #expect(DryRun.isRequested(arguments: ["app", "--dry-run"], environment: [:]))
+        #expect(DryRun.isRequested(arguments: ["app"], environment: ["AGENTWAKE_DRY_RUN": "1"]))
+        #expect(!DryRun.isRequested(arguments: ["app"], environment: ["AGENTWAKE_DRY_RUN": "0"]))
+        #expect(!DryRun.isRequested(arguments: ["--dry-run"], environment: [:]))
+    }
+
+    @Test func sleepDisabledMismatch() {
+        #expect(SleepDisabledWrite(requested: true, actual: false, dryRun: false).isMismatch)
+        #expect(!SleepDisabledWrite(requested: true, actual: false, dryRun: true).isMismatch)
+    }
+}
+
+@Suite struct PathLayout {
+    let paths = AgentWakePaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory))
+
+    @Test func claudePaths() {
+        #expect(paths.claudeSessions.path == "/Users/me/.claude/sessions")
+        #expect(paths.claudeProjects.path == "/Users/me/.claude/projects")
+        #expect(paths.sessionFile(pid: 11773).path == "/Users/me/.claude/sessions/11773.json")
+    }
+
+    @Test func projectFolderReplacesSlashesAndDots() {
+        #expect(AgentWakePaths.projectFolderName(forCwd: "/Users/me/Code/my.app") == "-Users-me-Code-my-app")
+        #expect(paths.projectFolder(forCwd: "/Users/me").path == "/Users/me/.claude/projects/-Users-me")
+    }
+
+    @Test func ownFiles() {
+        #expect(paths.controlSocket.path == "/Users/me/Library/Application Support/AgentWake/control.sock")
+        #expect(paths.logFile.path == "/Users/me/Library/Logs/AgentWake/agentwake.log")
+        #expect(paths.launchAgentPlist.path == "/Users/me/Library/LaunchAgents/com.agentwake.app.plist")
+        #expect(paths.sleepDisabledOwnershipFlag.deletingLastPathComponent() == paths.applicationSupport)
+        #expect(AgentWakePaths.sudoersFile.path == "/etc/sudoers.d/agentwake")
+    }
+
+    @Test func claudeDirectoryOverride() {
+        let custom = AgentWakePaths(home: paths.home, claudeDirectory: URL(filePath: "/tmp/cc", directoryHint: .isDirectory))
+        #expect(custom.claudeSessions.path == "/tmp/cc/sessions")
+    }
+}

@@ -1,0 +1,184 @@
+import Foundation
+
+/// Lid-awake switch state as the policy keeps it. It is also what the UI shows.
+public enum LidAwakeState: Codable, Equatable, Sendable {
+    /// Switch off.
+    case off
+    /// Switch on but the sudoers rule is missing: nothing is held.
+    case needsPermission
+    /// Switch on, scope `agents`, no work (and the 60 s tail is over): nothing is held.
+    case ready
+    /// SleepDisabled requested.
+    case holding
+    /// Released by the battery guard; `percent` is refreshed every tick while released.
+    case releasedBattery(percent: Int)
+    /// Released by the thermal guard.
+    case releasedThermal
+
+    /// Stable identifier used in the status JSON.
+    public var code: String {
+        switch self {
+        case .off: "off"
+        case .needsPermission: "needsPermission"
+        case .ready: "ready"
+        case .holding: "holding"
+        case .releasedBattery: "releasedBattery"
+        case .releasedThermal: "releasedThermal"
+        }
+    }
+
+    /// One-line state under the switch label.
+    public var detail: String {
+        switch self {
+        case .off: "inactif"
+        case .needsPermission: "autorisation requise"
+        case .ready: "prêt, aucun agent"
+        case .holding: "actif"
+        case .releasedBattery(let percent): "coupé : batterie \(percent) %"
+        case .releasedThermal: "coupé : température"
+        }
+    }
+
+    /// The switch is drawn on in every state but `.off`.
+    public var switchIsOn: Bool { self != .off }
+}
+
+/// Shutdown-when-done state. Never persisted: always `.disarmed` at launch.
+public enum ShutdownState: Codable, Equatable, Sendable {
+    case disarmed
+    /// `workSeen`: work was present at or after arming. `idleSince`: start of the current
+    /// continuous no-work stretch after work was seen, nil while work is present.
+    case armed(grace: TimeInterval, workSeen: Bool, idleSince: Date?)
+    /// Countdown to `endsAt`; `grace` is kept so a cancel-by-work returns to the same arming.
+    case countdown(grace: TimeInterval, endsAt: Date)
+
+    public var isArmedOrCounting: Bool { self != .disarmed }
+}
+
+/// The whole policy memory between two ticks.
+public struct PolicyState: Codable, Equatable, Sendable {
+    public var lidAwake: LidAwakeState
+    public var shutdown: ShutdownState
+    /// Last value sent with `.setSleepDisabled`, so the effect is emitted only on change.
+    public var sleepDisabledRequested: Bool
+    /// Last value sent with `.holdIdleAssertion`.
+    public var idleAssertionHeld: Bool
+    /// Last tick at which work was present, for the lid-awake 60 s tail.
+    public var lastWorkAt: Date?
+
+    public init(
+        lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
+        sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil
+    ) {
+        self.lidAwake = lidAwake
+        self.shutdown = shutdown
+        self.sleepDisabledRequested = sleepDisabledRequested
+        self.idleAssertionHeld = idleAssertionHeld
+        self.lastWorkAt = lastWorkAt
+    }
+
+    /// State at launch: nothing held, disarmed. The first step derives `lidAwake` from settings.
+    public static let initial = PolicyState()
+}
+
+/// Commands from the popover or the control socket.
+public enum UserCommand: Codable, Equatable, Sendable {
+    /// `scope` nil keeps the current scope.
+    case setLidAwake(on: Bool, scope: LidAwakeScope?)
+    /// `grace` nil uses `Settings.grace`.
+    case armShutdown(grace: TimeInterval?)
+    case disarmShutdown
+    /// Ends a countdown and disarms.
+    case cancelCountdown
+}
+
+/// Everything one policy step looks at. No clock or I/O inside the policy: `now` is given.
+public struct PolicyInput: Equatable, Sendable {
+    public var now: Date
+    public var work: SnapshotSummary
+    public var power: PowerReadings
+    public var settings: Settings
+    public var privilege: PrivilegeStatus
+    /// Commands received since the previous tick, in arrival order.
+    public var commands: [UserCommand]
+
+    public init(
+        now: Date, work: SnapshotSummary, power: PowerReadings, settings: Settings,
+        privilege: PrivilegeStatus, commands: [UserCommand] = []
+    ) {
+        self.now = now
+        self.work = work
+        self.power = power
+        self.settings = settings
+        self.privilege = privilege
+        self.commands = commands
+    }
+}
+
+/// What the app must do after a step. The policy never touches the system itself.
+public enum PolicyEffect: Equatable, Sendable {
+    /// `sudo -n pmset -a disablesleep 1|0`. Emitted only when the requested value changes.
+    case setSleepDisabled(Bool)
+    /// IOPM `PreventUserIdleSystemSleep` assertion, under the same condition as above.
+    case holdIdleAssertion(Bool)
+    /// Run the shutdown tiers (dry-run aware).
+    case shutdown
+    /// Persist these settings (after `setLidAwake`).
+    case saveSettings(Settings)
+    /// Show the countdown panel and play the sound.
+    case countdownStarted(endsAt: Date)
+    /// Hide the countdown panel (cancelled by work or by the user).
+    case countdownStopped
+    /// One English line for the log file. Never transcript contents.
+    case log(String)
+}
+
+public struct PolicyStep: Equatable, Sendable {
+    public var state: PolicyState
+    public var effects: [PolicyEffect]
+
+    public init(state: PolicyState, effects: [PolicyEffect] = []) {
+        self.state = state
+        self.effects = effects
+    }
+}
+
+/// Shutdown switch line, derived from `ShutdownState` and the current time.
+public enum ShutdownDisplay: Equatable, Sendable {
+    case disarmed
+    case waitingForAgent
+    case armed(grace: TimeInterval)
+    case countdown(secondsLeft: Int)
+
+    public init(_ state: ShutdownState, now: Date) {
+        switch state {
+        case .disarmed:
+            self = .disarmed
+        case .armed(let grace, let workSeen, _):
+            self = workSeen ? .armed(grace: grace) : .waitingForAgent
+        case .countdown(_, let endsAt):
+            self = .countdown(secondsLeft: max(0, Int(endsAt.timeIntervalSince(now).rounded(.up))))
+        }
+    }
+
+    public var code: String {
+        switch self {
+        case .disarmed: "disarmed"
+        case .waitingForAgent: "waitingForAgent"
+        case .armed: "armed"
+        case .countdown: "countdown"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .disarmed: "désarmé"
+        case .waitingForAgent: "armé, attend un agent"
+        case .armed(let grace):
+            "armé, extinction \(ElapsedFormatter.duration(seconds: grace)) après le dernier agent"
+        case .countdown(let secondsLeft): "extinction dans \(secondsLeft) s"
+        }
+    }
+
+    public var switchIsOn: Bool { self != .disarmed }
+}

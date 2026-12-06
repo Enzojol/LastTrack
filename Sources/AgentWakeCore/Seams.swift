@@ -1,0 +1,165 @@
+import Foundation
+import Synchronization
+
+// MARK: Processes
+
+/// One row of the process table.
+public struct ProcessEntry: Codable, Equatable, Sendable {
+    public var pid: Int32
+    public var parentPID: Int32
+    /// Full command line, arguments joined by spaces.
+    public var commandLine: String
+
+    public init(pid: Int32, parentPID: Int32, commandLine: String) {
+        self.pid = pid
+        self.parentPID = parentPID
+        self.commandLine = commandLine
+    }
+}
+
+/// Process queries the scanner needs. Production: `kill(pid, 0)`, libproc/sysctl.
+public protocol ProcessInspecting: Sendable {
+    func isAlive(pid: Int32) -> Bool
+    /// Alive, a Claude Code binary, and (when given) started at `procStart`
+    /// (the session file's `ps lstart` string), which rules out pid reuse.
+    func isClaude(pid: Int32, procStart: String?) -> Bool
+    func listProcesses() -> [ProcessEntry]
+}
+
+/// Test double: answers from fixed sets.
+public struct FakeProcessInspector: ProcessInspecting {
+    public var alive: Set<Int32>
+    public var claude: Set<Int32>
+    public var processes: [ProcessEntry]
+
+    /// `claude` defaults to `alive`.
+    public init(alive: Set<Int32> = [], claude: Set<Int32>? = nil, processes: [ProcessEntry] = []) {
+        self.alive = alive
+        self.claude = claude ?? alive
+        self.processes = processes
+    }
+
+    public func isAlive(pid: Int32) -> Bool { alive.contains(pid) }
+    public func isClaude(pid: Int32, procStart: String?) -> Bool { alive.contains(pid) && claude.contains(pid) }
+    public func listProcesses() -> [ProcessEntry] { processes }
+}
+
+// MARK: Clock
+
+/// Wall-clock time, injected so ticks and elapsed times are testable.
+/// (Named to avoid Swift's own `Clock` protocol.)
+public protocol WallClock: Sendable {
+    func now() -> Date
+}
+
+public struct SystemWallClock: WallClock {
+    public init() {}
+    public func now() -> Date { Date() }
+}
+
+public final class ManualWallClock: WallClock {
+    private let current: Mutex<Date>
+
+    public init(_ start: Date) { current = Mutex(start) }
+
+    public func now() -> Date { current.withLock { $0 } }
+    public func set(_ date: Date) { current.withLock { $0 = date } }
+    public func advance(by seconds: TimeInterval) { current.withLock { $0 += seconds } }
+}
+
+// MARK: Logging
+
+/// One English line per call. Dry-run implementations log here instead of acting.
+public protocol EventLogging: Sendable {
+    func log(_ line: String)
+}
+
+public final class MemoryEventLog: EventLogging {
+    private let storage = Mutex<[String]>([])
+
+    public init() {}
+
+    public func log(_ line: String) { storage.withLock { $0.append(line) } }
+    public var lines: [String] { storage.withLock { $0 } }
+}
+
+// MARK: Power
+
+/// Read-only power state, no root needed. Used by the app and by the CLI without the app.
+public protocol PowerReading: Sendable {
+    func readings() -> PowerReadings
+    func privilegeStatus() -> PrivilegeStatus
+}
+
+/// Result of a `SleepDisabled` write, read back from IORegistry afterwards.
+public struct SleepDisabledWrite: Equatable, Sendable {
+    public var requested: Bool
+    public var actual: Bool
+    /// True when nothing was executed (dry run).
+    public var dryRun: Bool
+
+    public init(requested: Bool, actual: Bool, dryRun: Bool) {
+        self.requested = requested
+        self.actual = actual
+        self.dryRun = dryRun
+    }
+
+    public var isMismatch: Bool { !dryRun && requested != actual }
+}
+
+public enum PowerControlError: Error, Equatable, Sendable {
+    /// `sudo -n` refused: the sudoers rule is missing.
+    case permissionMissing
+    /// The administrator prompt was cancelled.
+    case userCancelled
+    case commandFailed(command: String, status: Int32)
+    case invalidUserName(String)
+}
+
+/// Everything that changes power state. Every method has a dry-run implementation that logs.
+public protocol PowerControlling: PowerReading {
+    /// Writes `pmset -a disablesleep`, maintains the ownership flag and the watchdog.
+    func setSleepDisabled(_ disabled: Bool) throws -> SleepDisabledWrite
+    /// Holds or releases the idle-sleep assertion.
+    func setIdleAssertion(_ held: Bool) throws
+    /// At launch: if we own `SleepDisabled = 1` and do not want it, reset it to 0.
+    func reconcileAtLaunch(wantSleepDisabled: Bool) throws
+    /// Installs the sudoers rule through the single administrator prompt.
+    func installPrivilegeRule() throws
+    /// Removes the sudoers rule through the same prompt.
+    func removePrivilegeRule() throws
+}
+
+// MARK: Shutdown
+
+public enum ShutdownTier: String, Codable, Equatable, Sendable {
+    case resetSleepDisabled
+    case appleEvent
+    case sudoShutdown
+    case sleepNow
+}
+
+public struct ShutdownTierResult: Equatable, Sendable {
+    public enum Outcome: Equatable, Sendable {
+        case performed
+        case loggedOnly
+        case skipped(String)
+        case failed(String)
+    }
+
+    public var tier: ShutdownTier
+    public var outcome: Outcome
+
+    public init(tier: ShutdownTier, outcome: Outcome) {
+        self.tier = tier
+        self.outcome = outcome
+    }
+}
+
+/// Executes the shutdown tiers. Only the dry-run implementation is ever exercised by tests.
+public protocol ShutdownExecuting: Sendable {
+    /// Probes the Apple-event permission without prompting (`askUserIfNeeded` false).
+    func appleEventPermission() -> AppleEventPermission
+    /// Runs the tiers in order and returns what happened to each.
+    func execute() async -> [ShutdownTierResult]
+}
