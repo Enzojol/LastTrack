@@ -290,6 +290,7 @@ public struct English: Localization {
     public let rowWork = "Work"
     public let rowWarning = "Warning"
     public let rowShutdown = "Shutdown"
+    public let rowEndActionSleep = "Sleep"
     public let rowLidClosed = "Lid closed"
     public let rowIdleSleep = "Idle sleep"
     public let rowPower = "Power"
@@ -707,7 +708,7 @@ public struct English: Localization {
             "“\(key.rawValue)” expects a whole number from \(number(min)) to \(number(max))."
         case .expectsChoice(let key, let choices): "“\(key.rawValue)” expects one of: \(choices.joined(separator: ", "))."
         case .tooManyEntries(let key, let max): "“\(key.rawValue)” takes at most \(max) entries."
-        case .invalidEntry(.extraClaudeRoots, let entry): "“\(entry)” is not a folder path (it starts with / or ~/)."
+        case .invalidEntry(.extraClaudeRoots, let entry): "“\(entry)” is not a folder path: it must start with / or ~/."
         case .invalidEntry(let key, let entry):
             "“\(key.rawValue)”: “\(entry)” is not a command name (letters, digits and . _ + -)."
         }
@@ -749,6 +750,6 @@ public struct English: Localization {
         key == .extraClaudeRoots ? "folder path" : "command name"
     }
 
-    public let manualHoldPreventsSleepLine = "automatic sleep prevented: kept awake by hand"
+    public let manualHoldPreventsSleepLine = "idle sleep prevented: kept awake by hand"
     public let showOwnerAppHint = "Brings the app that runs this session to the front"
 }

@@ -313,6 +313,7 @@ public struct French: Localization {
     public let rowWork = "Travail"
     public let rowWarning = "Attention"
     public let rowShutdown = "Extinction"
+    public let rowEndActionSleep = "Mise en veille"
     public let rowLidClosed = "Capot fermé"
     public let rowIdleSleep = "Veille auto"
     public let rowPower = "Énergie"
@@ -736,7 +737,7 @@ public struct French: Localization {
             "« \(key.rawValue) » attend un nombre entier de \(number(min)) à \(number(max))."
         case .expectsChoice(let key, let choices): "« \(key.rawValue) » attend l’un de ces mots : \(choices.joined(separator: ", "))."
         case .tooManyEntries(let key, let max): "« \(key.rawValue) » accepte \(max) entrées au plus."
-        case .invalidEntry(.extraClaudeRoots, let entry): "« \(entry) » n’est pas un chemin de dossier (il commence par / ou ~/)."
+        case .invalidEntry(.extraClaudeRoots, let entry): "« \(entry) » n’est pas un chemin de dossier : il doit commencer par / ou ~/."
         case .invalidEntry(let key, let entry):
             "« \(key.rawValue) » : « \(entry) » n’est pas un nom de commande (lettres, chiffres et . _ + -)."
         }

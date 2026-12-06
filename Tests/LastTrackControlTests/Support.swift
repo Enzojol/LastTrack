@@ -71,7 +71,10 @@ func makeEnvironment(
     CLIEnvironment(
         client: ControlClient(socketPath: socket), localSnapshot: snapshot, settings: settings, now: now, sleep: sleep,
         launchApp: launchApp, write: { capture.write($0) }, writeError: { capture.writeError($0) },
-        macOSVersion: "26.6.1", launchAttempts: 3, launchRetryInterval: 0, requestTimeout: 2, language: language)
+        macOSVersion: "26.6.1", launchAttempts: 3, launchRetryInterval: 0,
+        // Generous: a reply that should come is never waited for this long, and under a fully
+        // parallel run on a loaded machine a fake server has taken more than 2 s to answer.
+        requestTimeout: 10, language: language)
 }
 
 /// French as the table writes it: ordinary spaces before `:` and `%`, fixed by its typography.

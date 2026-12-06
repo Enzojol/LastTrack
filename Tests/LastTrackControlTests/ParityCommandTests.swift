@@ -356,13 +356,14 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
         @Test func aHoldThatTimesOutPrintsTheStateReadAfterwards() async throws {
             let socket = TempSocket()
             let server = try startServer(on: socket) { request in
-                if case .startManualHold = request { try? await Task.sleep(for: .seconds(2)) }
+                if case .startManualHold = request { try? await Task.sleep(for: .seconds(6)) }
                 return .success(holdReport(endsIn: 3600))
             }
             defer { server.stop() }
             let capture = Capture()
             var env = makeEnvironment(socket: socket.path, capture: capture)
-            env.requestTimeout = 0.3
+            // Also the timeout of the status read that follows: a full second, see CLITests.
+            env.requestTimeout = 1
 
             let code = await offThePool { [env] in CLI.run(arguments: ["hold", "for", "1h"], environment: env) }
 
@@ -741,13 +742,14 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
     @Test func aSetThatTimesOutSaysTheRequestMayHaveBeenApplied() async throws {
             let socket = TempSocket()
             let server = try startServer(on: socket) { request in
-                if case .setConfig = request { try? await Task.sleep(for: .seconds(2)) }
+                if case .setConfig = request { try? await Task.sleep(for: .seconds(6)) }
                 return self.reply(self.settings { $0.grace = 10 })
             }
             defer { server.stop() }
             let capture = Capture()
             var env = makeEnvironment(socket: socket.path, capture: capture)
-            env.requestTimeout = 0.3
+            // Also the timeout of the status read that follows: a full second, see CLITests.
+            env.requestTimeout = 1
 
             let code = await offThePool { [env] in CLI.run(arguments: ["config", "set", "grace", "10"], environment: env) }
 

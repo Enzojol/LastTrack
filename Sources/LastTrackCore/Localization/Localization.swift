@@ -178,6 +178,8 @@ public protocol Localization: Sendable {
     var rowWork: String { get }
     var rowWarning: String { get }
     var rowShutdown: String { get }
+    /// The status row of the end-action switch when its action is sleep.
+    var rowEndActionSleep: String { get }
     var rowLidClosed: String { get }
     var rowIdleSleep: String { get }
     var rowPower: String { get }

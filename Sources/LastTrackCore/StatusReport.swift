@@ -526,9 +526,13 @@ public struct StatusReport: Codable, Equatable, Sendable {
                 enabled: policy.lidAwake.switchIsOn, scope: settings.lidAwakeScope,
                 state: policy.lidAwake.code, detail: policy.lidAwake.detail, problem: sleepDisabledProblem?.text,
                 capHours: settings.lidHoldCapHours)
+            // Held for the manual hold alone: say so, rather than "agents at work".
+            let heldByHand = policy.idleAwake == .holding && !work.present
+                && ManualHoldDisplay(policy.manualHold, now: now) != nil
             idleSleep = IdleSleep(
                 setting: settings.keepAwakeWhileWorking, state: policy.idleAwake.code,
-                prevented: policy.idleAwake == .holding, detail: policy.idleAwake.detail)
+                prevented: policy.idleAwake == .holding,
+                detail: heldByHand ? L10n.current.manualHoldPreventsSleepLine : policy.idleAwake.detail)
             let display = ShutdownDisplay(policy.shutdown, now: now)
             var grace: Int?
             switch policy.shutdown {

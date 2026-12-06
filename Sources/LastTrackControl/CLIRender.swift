@@ -67,7 +67,7 @@ enum CLIRender {
         if let health = scanHealth(report.work) { rows.append((t.rowWarning, health)) }
         if let shutdown = report.shutdown {
             let cancel = shutdown.pendingFallback == nil ? "" : " · \(t.pendingFallbackHint)"
-            rows.append((t.rowShutdown, shutdown.detail + cancel))
+            rows.append((shutdown.endAction == .sleep ? t.rowEndActionSleep : t.rowShutdown, shutdown.detail + cancel))
         }
         // Only while it runs: an "off" row on every status would be noise.
         if let hold = report.manualHold, hold.active { rows.append((t.rowManualHold, hold.detail)) }
@@ -120,7 +120,7 @@ enum CLIRender {
 
     /// The line for the idle-sleep state of a report.
     static func idleSleepLine(_ idle: StatusReport.IdleSleep) -> String {
-        idle.prevented ? IdleAwakeState.preventedLine : idle.detail
+        idle.detail
     }
 
     private struct Row {

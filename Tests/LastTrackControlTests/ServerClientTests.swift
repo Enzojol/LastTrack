@@ -311,7 +311,7 @@ import Testing
     @Test func slowHandlerMakesTheClientTimeOutNotHang() async throws {
         let socket = TempSocket()
         let server = try startServer(on: socket) { _ in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(10))
             return .success(sampleReport())
         }
         defer { server.stop() }
@@ -320,7 +320,8 @@ import Testing
         await #expect(throws: ControlClientError.timeout) {
             try await ControlClient(socketPath: socket.path).sendAsync(.status, timeout: 0.3)
         }
-        #expect(started.duration(to: .now) < .seconds(1.5))
+        // Far below the handler's 10 s, with room for a loaded machine.
+        #expect(started.duration(to: .now) < .seconds(5))
     }
 
     @Test func garbageFromTheServerIsMalformedResponse() async throws {

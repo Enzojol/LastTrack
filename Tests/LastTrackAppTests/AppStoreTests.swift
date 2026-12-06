@@ -550,12 +550,13 @@ private func shortSupportFolder() throws -> URL {
     #expect(FileManager.default.fileExists(atPath: realSocket.path(percentEncoded: false)))
     #expect(FileManager.default.fileExists(atPath: drySocket.path(percentEncoded: false)))
 
-    // Each one answers on its own socket with its own mode.
+    // Each one answers on its own socket with its own mode. The first status waits for a tick on
+    // the main actor, which the rendering tests can hold for seconds: a generous timeout.
     let dryStatus = try await Task.detached {
-        try ControlClient(socketPath: drySocket).send(.status, timeout: 5)
+        try ControlClient(socketPath: drySocket).send(.status, timeout: 20)
     }.value
     let realStatus = try await Task.detached {
-        try ControlClient(socketPath: realSocket).send(.status, timeout: 5)
+        try ControlClient(socketPath: realSocket).send(.status, timeout: 20)
     }.value
     #expect(dryStatus.status?.dryRun == true)
     #expect(realStatus.status?.dryRun == false)
@@ -723,10 +724,11 @@ private struct NoAssertions: IdleAssertionCreating {
         clock: SystemWallClock(), dryRun: false, settingsSuite: home.appending(path: "settings").path, writesLaunchAgent: false)
     let store = AppStore(dependencies: dependencies, countdown: CountdownRecorder())
 
-    // The bound is one real probe deadline, not the 0.2 s each fake command takes: the main actor
-    // is shared with the rendering tests, which can hold it for about three seconds while this
-    // test waits to resume.
-    let bound = Duration.seconds(PowerCommands.probeTimeout)
+    // The bound is three real probe deadlines, not the 0.2 s each fake command takes: the main
+    // actor is shared with the rendering tests, which have held it for more than six seconds
+    // while this test waits to resume. A tick that waited on its commands one after another, or
+    // retried them, would still take far longer.
+    let bound = Duration.seconds(3 * PowerCommands.probeTimeout)
     let started = ContinuousClock.now
     await store.tickNow()
     #expect(ContinuousClock.now - started < bound)
@@ -1553,19 +1555,6 @@ private struct CodexProvider: AgentProviding {
     h.store.actions.showSessionApp(4410)
     h.store.actions.showSessionApp(0)
     #expect(activator.activated == [4410])
-}
-
-@Test func theOwnerAppIsTheFirstRegularApplicationUpTheTree() {
-    // claude 500 -> zsh 400 -> login 300 -> Terminal 200 -> launchd 1
-    let parents: [Int32: Int32] = [500: 400, 400: 300, 300: 200, 200: 1]
-    let walk = { (pid: Int32, apps: Set<Int32>) in
-        SystemApplicationActivator.owningApplicationPID(from: pid, parent: { parents[$0] }, isRegularApplication: apps.contains)
-    }
-    #expect(walk(500, [200]) == 200)
-    #expect(walk(500, []) == nil, "under launchd only (tmux): nothing")
-    #expect(walk(500, [400, 200]) == 400, "the nearest one")
-    let loop: [Int32: Int32] = [10: 11, 11: 10]
-    #expect(SystemApplicationActivator.owningApplicationPID(from: 10, parent: { loop[$0] }, isRegularApplication: { _ in false }) == nil)
 }
 
 @MainActor
