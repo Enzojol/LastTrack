@@ -136,7 +136,7 @@ launchctl bootout "gui/$(id -u)/dev.lasttrack.app"    # quits the app, which giv
 pkill -TERM -x LastTrackApp                           # in case it was started another way
 sudo pmset -a disablesleep 0
 sudo rm -f /etc/sudoers.d/lasttrack /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist
-rm -rf ~/Applications/Last Track.app ~/Library/LaunchAgents/dev.lasttrack.app.plist \
+rm -rf ~/Applications/Last\ Track.app ~/Library/LaunchAgents/dev.lasttrack.app.plist \
        ~/.local/bin/lasttrack ~/.claude/skills/lasttrack \
        ~/Library/Application\ Support/LastTrack ~/Library/Logs/LastTrack
 defaults delete dev.lasttrack.app
