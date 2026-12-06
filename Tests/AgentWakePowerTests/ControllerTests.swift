@@ -61,6 +61,16 @@ final class RunnerBox: @unchecked Sendable {
         }
     }
 
+    @Test func aRepeatingFailureIsLoggedOnceWithItsWatchdogLines() throws {
+        let rig = try ControllerRig(results: [PowerCommands.setSleepDisabled(true): CommandResult(status: 2, stderr: "pmset: bad")])
+        for _ in 0..<3 { _ = try? rig.controller.setSleepDisabled(true) }
+        #expect(rig.log.lines.filter { $0.hasPrefix("command failed") }.count == 1)
+        #expect(rig.log.lines.filter { $0.hasPrefix("watchdog started") }.count == 1)
+        #expect(rig.log.lines.filter { $0.hasPrefix("watchdog stopped") }.count == 1)
+        #expect(!rig.flagExists)
+        #expect(rig.controller.watchdogPID == nil, "every failed attempt still stops its watchdog")
+    }
+
     @Test func releaseWhenOwnedWritesZeroClearsFlagAndStopsWatchdog() throws {
         let rig = try ControllerRig()
         _ = try rig.controller.setSleepDisabled(true)

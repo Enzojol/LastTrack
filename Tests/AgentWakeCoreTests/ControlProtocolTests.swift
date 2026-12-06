@@ -122,7 +122,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
         let expected = #"""
             {"app":"running","dryRun":false,"generatedAt":"2026-12-06T02:32:20Z",\#
             "idleSleep":{"detail":"veille automatique empêchée : agents au travail","prevented":true,"setting":true,"state":"holding"},\#
-            "lidAwake":{"detail":"actif","enabled":true,"scope":"agents","state":"holding"},\#
+            "lidAwake":{"detail":"actif","enabled":true,"problem":null,"scope":"agents","state":"holding"},\#
             "power":{"batteryPercent":null,"batteryUnreadable":false,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
             "schema":1,\#
             "sessions":[{"activeShells":0,"backgroundShells":0,"children":[\#

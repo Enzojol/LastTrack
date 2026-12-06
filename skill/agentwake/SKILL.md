@@ -65,7 +65,7 @@ One line, keys always present, unknown values `null`:
   "dryRun": false,
   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1,
            "uncertainCount": 0, "scanFailed": false},
-  "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "actif"},
+  "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "actif", "problem": null},
   "idleSleep": {"setting": true, "state": "holding", "prevented": true,
                 "detail": "veille automatique empêchée : agents au travail"},
   "shutdown": {"state": "armed", "detail": "armé, extinction 2 min après le dernier agent",
@@ -86,7 +86,7 @@ One line, keys always present, unknown values `null`:
 
 - `app`: `running` or `notRunning`. When `notRunning`, `dryRun`, `lidAwake`, `idleSleep`, `shutdown` and `power` are `null` and only the agents are real.
 - `work.present` is the answer to "is anything still working": true when a session is busy or has running subagents or background shells, or when a session started waiting for the user less than 10 minutes ago. `agentCount` = working sessions + their running subagents. `uncertainCount` counts live Claude Code sessions whose state cannot be told (unknown status, or a session file in a format AgentWake does not know); `scanFailed` is true when the sessions could not be read. Either one holds the shutdown off (it never starts the grace period) without counting as work, so `present` can be false while the shutdown still waits.
-- `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`. It controls SleepDisabled only.
+- `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`. It controls SleepDisabled only. `problem` (French, else `null`) says SleepDisabled is not what the switch asks: a failing write (retried after 2, 4, 8 ... up to 60 s) or a release that did not take. Relay it.
 - `idleSleep`: idle-sleep prevention while agents work. `setting` is the user's choice (`awake idle on|off`), `prevented` is true while the Mac is being kept from idle sleep right now. `state`: `off` (setting off), `ready` (no work), `holding`, `releasedBattery` (on battery under the floor, or a battery that cannot be read), `releasedThermal`.
 - `power.batteryUnreadable`: a battery exists but its charge could not be read; after a few such readings both holds are released.
 - `shutdown.state`: `disarmed`, `waitingForAgent` (armed, no work seen yet), `armed`, `countdown` (`secondsLeft` is set). `graceSeconds` is set while armed or counting.

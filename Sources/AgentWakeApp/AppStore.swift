@@ -66,6 +66,23 @@ final class AppStore {
     @ObservationIgnored private var lastScanHealth: String?
     @ObservationIgnored private var lastFailure: String?
 
+    /// A SleepDisabled write that failed (or a release that did not take while ours), retried
+    /// with a capped exponential backoff instead of on every tick.
+    struct WriteRetry: Equatable {
+        /// The value that could not be written.
+        var value: Bool
+        var failures: Int
+        var lastFailureAt: Date
+    }
+    @ObservationIgnored private(set) var writeRetry: WriteRetry?
+    /// French, for the status: why SleepDisabled is not what the switch asks; nil when it is.
+    @ObservationIgnored private(set) var sleepDisabledProblem: String?
+
+    /// 2, 4, 8 ... seconds after the last failure, at most 60.
+    static func retryDelay(afterFailures failures: Int) -> TimeInterval {
+        min(60, pow(2, Double(max(1, failures))))
+    }
+
     /// `sudo -n -l` is a process launch and leaves a line in the auth log, so it is not run every tick.
     static let privilegeRefreshInterval: TimeInterval = 60
 
@@ -233,6 +250,8 @@ final class AppStore {
             now: now,
             workPresent: WorkRule.isWorkPresent(snapshot.summary, now: now, waitingPatience: settings.waitingPatience))
 
+        armDueRetry(now: now)
+
         let commands = pendingCommands
         pendingCommands = []
         let input = PolicyInput(
@@ -257,20 +276,38 @@ final class AppStore {
         switch effect {
         case .setSleepDisabled(let on):
             let result = await Task.detached { Result { try deps.power.setSleepDisabled(on) } }.value
+            let now = deps.clock.now()
             switch result {
             case .success(let write):
-                lastFailure = nil
                 // The readings were taken before the write; answer with what it read back.
                 readings.sleepDisabled = write.actual
-                if write.isMismatch {
-                    log.log("SleepDisabled mismatch: asked \(on ? 1 : 0), reads \(write.actual ? 1 : 0)")
+                if write.isMismatch, !on, !deps.paths.existingOwnershipFlags().isEmpty {
+                    // A release that did not take while the 1 is still ours: release again later.
+                    noteWriteFailure(value: false, at: now)
+                    sleepDisabledProblem = "SleepDisabled reste à 1 après la remise à 0 : nouvel essai dans \(Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1))) s"
+                    logFailure("SleepDisabled release did not take (reads 1, still ours), retrying")
+                } else {
+                    // A mismatch without our flag (not ours), or an acquire that reads 0: never
+                    // fight a value AgentWake does not own, and never loop on `disablesleep 1`.
+                    if write.isMismatch {
+                        logFailure("SleepDisabled mismatch: asked \(on ? 1 : 0), reads \(write.actual ? 1 : 0)")
+                    } else {
+                        lastFailure = nil
+                    }
+                    writeRetry = nil
+                    sleepDisabledProblem = nil
                 }
             case .failure(let error):
-                // Roll the request back so the next tick retries; a missing rule turns into
-                // `needsPermission` instead, which stops the retries.
-                policy.sleepDisabledRequested = !on
                 if error as? PowerControlError == .permissionMissing {
-                    updatePrivilege(.missing, at: deps.clock.now())
+                    // A missing rule turns the lid state into `needsPermission`, which stops the
+                    // policy from asking again.
+                    policy.sleepDisabledRequested = !on
+                    updatePrivilege(.missing, at: now)
+                } else {
+                    // The policy keeps the value it asked for; `armDueRetry` hands the effect back
+                    // to it once the backoff has passed, so it is not re-emitted on every tick.
+                    noteWriteFailure(value: on, at: now)
+                    sleepDisabledProblem = "la commande pmset a échoué : nouvel essai dans \(Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1))) s"
                 }
                 logFailure("SleepDisabled \(on ? 1 : 0) failed: \(error)")
             }
@@ -286,6 +323,12 @@ final class AppStore {
             fireShutdown()
 
         case .saveSettings(let new):
+            if new != settings, var retry = writeRetry {
+                // The owner changed something: the next tick tries again at once.
+                retry.failures = 0
+                retry.lastFailureAt = .distantPast
+                writeRetry = retry
+            }
             settings = new
             new.save(to: defaults)
 
@@ -409,6 +452,21 @@ final class AppStore {
         } else if workPresent, pending.helper != nil {
             cancelPendingShutdown(reason: "work present")
         }
+    }
+
+    private func noteWriteFailure(value: Bool, at now: Date) {
+        let failures = writeRetry?.value == value ? (writeRetry?.failures ?? 0) + 1 : 1
+        writeRetry = WriteRetry(value: value, failures: failures, lastFailureAt: now)
+    }
+
+    /// Once the backoff after a failed write has passed, makes the policy believe the value was
+    /// not written, so the coming step emits it again if it still wants it.
+    private func armDueRetry(now: Date) {
+        guard let retry = writeRetry,
+              now.timeIntervalSince(retry.lastFailureAt) >= Self.retryDelay(afterFailures: retry.failures),
+              policy.sleepDisabledRequested == retry.value
+        else { return }
+        policy.sleepDisabledRequested = !retry.value
     }
 
     private func logFailure(_ line: String) {
@@ -562,7 +620,8 @@ final class AppStore {
     func statusReport() -> StatusReport {
         StatusReport(
             app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
-            policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown)
+            policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
+            sleepDisabledProblem: sleepDisabledProblem)
     }
 
     private func refreshPrivilege() async {

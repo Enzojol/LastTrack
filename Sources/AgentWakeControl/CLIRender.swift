@@ -79,6 +79,7 @@ enum CLIRender {
         }
         if let lid = report.lidAwake {
             rows.append(("Capot fermé", lid.enabled ? "\(lid.detail) · \(scopeLabel(lid.scope))" : lid.detail))
+            if let problem = lid.problem { rows.append(("Attention", problem)) }
         }
         if let idle = report.idleSleep { rows.append(("Veille auto", idleSleepLine(idle))) }
         if let power = report.power { rows.append(("Énergie", power.frenchSummary)) }

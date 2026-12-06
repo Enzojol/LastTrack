@@ -61,7 +61,8 @@ private struct Harness {
         privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil, dryRun: Bool = true,
         supportDirectory: URL? = nil, shutdown: (any ShutdownExecuting)? = nil,
         consent: any AutomationConsentRequesting = NoAutomationConsent(),
-        prepare: (AgentWakePaths, UserDefaults) throws -> Void = { _, _ in }
+        prepare: (AgentWakePaths, UserDefaults) throws -> Void = { _, _ in },
+        controller: ((AgentWakePaths, ManualWallClock) -> any PowerControlling)? = nil
     ) throws {
         home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -78,7 +79,7 @@ private struct Harness {
         try prepare(paths, try #require(UserDefaults(suiteName: suite)))
         let dependencies = AppDependencies(
             paths: paths,
-            scan: { snapshots.get() }, power: power,
+            scan: { snapshots.get() }, power: controller?(paths, clock) ?? power,
             shutdown: shutdown ?? DryRunShutdownExecutor(power: power, log: log), helpers: helpers, consent: consent,
             log: log, clock: clock,
             dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false)
@@ -893,4 +894,171 @@ func aConsentAlreadyDecidedIsNeverAskedAgain(_ permission: AppleEventPermission)
     executor.set(.wouldPrompt)
     doctor = try #require(await h.store.respond(to: .doctor).doctor)
     #expect(doctor.notes.contains(AutomationConsent.notYetAskedNote))
+}
+
+// MARK: - SleepDisabled writes that fail or do not take
+
+/// A controller that writes nothing: SleepDisabled is a variable, ownership flags are real files
+/// under the harness home, and failures are scripted.
+private final class ScriptedPower: PowerControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private let paths: AgentWakePaths
+    private let clock: ManualWallClock
+    private var sleepDisabled = false
+    private var privilege: PrivilegeStatus
+    /// A release reads back 1. `keepFlag`: the flag stays (still ours) or goes (not ours any more).
+    var releaseSticks = false
+    var keepFlagOnStuckRelease = true
+    var acquireFails = false
+    var releaseNeedsPermission = false
+    private(set) var acquires: [Date] = []
+    private(set) var releases: [Date] = []
+    private(set) var ruleRemovals = 0
+    private(set) var ruleInstalls = 0
+
+    init(paths: AgentWakePaths, clock: ManualWallClock, privilege: PrivilegeStatus = .installed) {
+        self.paths = paths
+        self.clock = clock
+        self.privilege = privilege
+    }
+
+    func with<T>(_ body: (ScriptedPower) throws -> T) rethrows -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(self)
+    }
+
+    func setPrivilege(_ value: PrivilegeStatus) { with { $0.privilege = value } }
+
+    func readings() -> PowerReadings {
+        with { PowerReadings(onBattery: false, batteryPercent: 100, thermal: .nominal, lidClosed: false, sleepDisabled: $0.sleepDisabled) }
+    }
+
+    func privilegeStatus() -> PrivilegeStatus { with { $0.privilege } }
+
+    func setSleepDisabled(_ disabled: Bool) throws -> SleepDisabledWrite {
+        try with { power in
+            if disabled {
+                power.acquires.append(power.clock.now())
+                if power.acquireFails {
+                    throw PowerControlError.commandFailed(command: "/usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1", status: 1)
+                }
+                try FileManager.default.createDirectory(at: power.paths.applicationSupport, withIntermediateDirectories: true)
+                FileManager.default.createFile(atPath: power.paths.ownershipFlag(id: "x").path(percentEncoded: false), contents: Data())
+                power.sleepDisabled = true
+                return SleepDisabledWrite(requested: true, actual: true, dryRun: false)
+            }
+            power.releases.append(power.clock.now())
+            if power.releaseNeedsPermission { throw PowerControlError.permissionMissing }
+            if power.releaseSticks {
+                if !power.keepFlagOnStuckRelease { power.removeFlags() }
+                return SleepDisabledWrite(requested: false, actual: true, dryRun: false)
+            }
+            power.sleepDisabled = false
+            power.removeFlags()
+            return SleepDisabledWrite(requested: false, actual: false, dryRun: false)
+        }
+    }
+
+    private func removeFlags() {
+        for flag in paths.existingOwnershipFlags() { try? FileManager.default.removeItem(at: flag) }
+    }
+
+    func setIdleAssertion(_ held: Bool) throws {}
+    func reconcileAtLaunch(wantSleepDisabled: Bool) throws {}
+    func releaseForQuit() throws {}
+    func installPrivilegeRule() throws { with { $0.ruleInstalls += 1; $0.privilege = .installed } }
+    func removePrivilegeRule() throws {
+        with { power in
+            power.ruleRemovals += 1
+            power.sleepDisabled = false
+            power.removeFlags()
+            power.privilege = .missing
+        }
+    }
+}
+
+@MainActor
+private func scriptedHarness(privilege: PrivilegeStatus = .installed) throws -> (Harness, ScriptedPower) {
+    let box = Box<ScriptedPower>()
+    let h = try Harness(dryRun: false, controller: { paths, clock in
+        let power = ScriptedPower(paths: paths, clock: clock, privilege: privilege)
+        box.value = power
+        return power
+    })
+    return (h, try #require(box.value))
+}
+
+private final class Box<T>: @unchecked Sendable { var value: T? }
+
+@MainActor
+private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) async {
+    h.clock.advance(by: seconds)
+    await h.store.tickNow()
+}
+
+@MainActor
+@Test func aReleaseThatDoesNotTakeWhileOursIsTriedAgainOnTheNextTick() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: nil))
+    #expect(power.acquires.count == 1)
+
+    power.releaseSticks = true
+    let off = try #require(await h.store.respond(to: .setLidAwake(on: false, scope: nil)).status)
+    #expect(power.releases.count == 1)
+    #expect(off.power?.sleepDisabled == true)
+    #expect(off.lidAwake?.problem != nil, "the status says the release did not take")
+
+    await tick(h)
+    #expect(power.releases.count == 2, "released again")
+
+    power.releaseSticks = false
+    await tick(h, seconds: 4)
+    #expect(power.releases.count == 3)
+    #expect(h.store.statusReport().lidAwake?.problem == nil)
+    for _ in 0..<10 { await tick(h) }
+    #expect(power.releases.count == 3, "done once it took")
+}
+
+@MainActor
+@Test func aReleaseThatDoesNotTakeWithoutOurFlagIsLeftAlone() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: nil))
+    power.releaseSticks = true
+    power.keepFlagOnStuckRelease = false
+    _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
+    for _ in 0..<40 { await tick(h) }
+    #expect(power.releases.count == 1, "a 1 that is not ours is never fought")
+}
+
+@MainActor
+@Test func aFailingAcquireBacksOffInsteadOfRetryingEveryTick() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    power.acquireFails = true
+    h.snapshots.set(h.busy())
+    let start = h.clock.now()
+    let status = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: nil)).status)
+    #expect(status.lidAwake?.problem?.contains("pmset") == true)
+    for _ in 0..<150 { await tick(h, seconds: 1) }
+    let offsets = power.acquires.map { Int($0.timeIntervalSince(start).rounded()) }
+    let gaps = zip(offsets.dropFirst(), offsets).map { $0 - $1 }
+    #expect(gaps == [2, 4, 8, 16, 32, 60], "attempts at \(offsets)")
+    #expect(h.log.lines.filter { $0.contains("SleepDisabled 1 failed") }.count == 1, "logged once")
+
+    // A settings change tries again at once.
+    let before = power.acquires.count
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    await tick(h, seconds: 1)
+    #expect(power.acquires.count == before + 1)
+
+    // Success clears the backoff and the problem.
+    power.acquireFails = false
+    for _ in 0..<70 { await tick(h, seconds: 1) }
+    #expect(h.store.statusReport().lidAwake?.problem == nil)
+    #expect(h.store.policy.sleepDisabledRequested)
 }

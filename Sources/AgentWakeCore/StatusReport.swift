@@ -19,7 +19,7 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///            "uncertainCount": 0, "scanFailed": false},
 ///   "lidAwake": {"enabled": true, "scope": "agents" | "always",
 ///                "state": "off" | "needsPermission" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
-///                "detail": "actif"} | null,
+///                "detail": "actif", "problem": null | "..."} | null,
 ///   "idleSleep": {"setting": true, "state": "off" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
 ///                 "prevented": true, "detail": "veille automatique empêchée : agents au travail"} | null,
 ///   "shutdown": {"state": "disarmed" | "waitingForAgent" | "armed" | "countdown",
@@ -85,12 +85,27 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var scope: LidAwakeScope
         public var state: String
         public var detail: String
+        /// French: SleepDisabled is not what the switch asks (a write failing, a release that does
+        /// not take, a 1 that cannot be reset), whatever the switch says. Null when all is well.
+        public var problem: String?
 
-        public init(enabled: Bool, scope: LidAwakeScope, state: String, detail: String) {
+        public init(enabled: Bool, scope: LidAwakeScope, state: String, detail: String, problem: String? = nil) {
             self.enabled = enabled
             self.scope = scope
             self.state = state
             self.detail = detail
+            self.problem = problem
+        }
+
+        private enum CodingKeys: String, CodingKey { case enabled, scope, state, detail, problem }
+
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(enabled, forKey: .enabled)
+            try c.encode(scope, forKey: .scope)
+            try c.encode(state, forKey: .state)
+            try c.encode(detail, forKey: .detail)
+            try c.encode(problem, forKey: .problem)
         }
     }
 
@@ -262,7 +277,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
     public init(
         app: AppPresence, snapshot: Snapshot, now: Date, settings: Settings = .defaults,
         policy: PolicyState? = nil, power: PowerReadings? = nil, dryRun: Bool? = nil,
-        pendingShutdown: ShutdownPending? = nil
+        pendingShutdown: ShutdownPending? = nil, sleepDisabledProblem: String? = nil
     ) {
         func elapsed(_ since: Date) -> Int { max(0, Int(now.timeIntervalSince(since).rounded(.down))) }
 
@@ -280,7 +295,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
         if let policy {
             lidAwake = LidAwake(
                 enabled: policy.lidAwake.switchIsOn, scope: settings.lidAwakeScope,
-                state: policy.lidAwake.code, detail: policy.lidAwake.detail)
+                state: policy.lidAwake.code, detail: policy.lidAwake.detail, problem: sleepDisabledProblem)
             idleSleep = IdleSleep(
                 setting: settings.keepAwakeWhileWorking, state: policy.idleAwake.code,
                 prevented: policy.idleAwake == .holding, detail: policy.idleAwake.detail)

@@ -71,6 +71,9 @@ public final class SystemPowerController: PowerControlling {
         var assertionID: UInt32?
         /// This instance's own flag, while it owns SleepDisabled = 1.
         var flag: URL?
+        /// Text of the last `command failed` line, until a command succeeds. While a failure keeps
+        /// repeating, neither it nor the watchdog started/stopped lines around it are logged again.
+        var repeatingFailure: String?
     }
     private let state = Mutex(State())
     /// Serialises every SleepDisabled write (acquire, release, launch reconcile, the flag part of
@@ -147,12 +150,13 @@ public final class SystemPowerController: PowerControlling {
             flag = try createFlag()
             created = flag
         }
+        let retrying = state.withLock { $0.repeatingFailure != nil }
         do {
-            try ensureWatchdog(flag: flag)
+            try ensureWatchdog(flag: flag, quiet: retrying)
             try runSudo(PowerCommands.setSleepDisabled(true))
         } catch {
             if let created { removeFlags([created]) }
-            stopWatchdog()
+            stopWatchdog(quiet: retrying)
             throw error
         }
         let actual = readBack(expecting: true)
@@ -241,7 +245,10 @@ public final class SystemPowerController: PowerControlling {
     /// follows decides what happened.
     private func runSudo(_ command: ExternalCommand) throws {
         let result = environment.runner.run(command)
-        guard !result.succeeded else { return }
+        guard !result.succeeded else {
+            state.withLock { $0.repeatingFailure = nil }
+            return
+        }
         if result.timedOut {
             log.log("command timed out, the read-back decides: \(command.commandLine)")
             return
@@ -251,7 +258,12 @@ public final class SystemPowerController: PowerControlling {
             log.log("permission missing for \(command.commandLine)")
             throw PowerControlError.permissionMissing
         }
-        log.log("command failed (\(result.status)): \(command.commandLine)")
+        let line = "command failed (\(result.status)): \(command.commandLine)"
+        let repeated = state.withLock { state in
+            defer { state.repeatingFailure = line }
+            return state.repeatingFailure == line
+        }
+        if !repeated { log.log(line) }
         throw PowerControlError.commandFailed(command: command.commandLine, status: result.status)
     }
 
@@ -280,23 +292,23 @@ public final class SystemPowerController: PowerControlling {
 
     public var watchdogPID: Int32? { state.withLock { $0.watchdogPID } }
 
-    private func ensureWatchdog(flag: URL) throws {
+    private func ensureWatchdog(flag: URL, quiet: Bool = false) throws {
         if let pid = state.withLock({ $0.watchdogPID }), environment.runner.isDetachedRunning(pid: pid) { return }
         let command = PowerCommands.watchdog(appPID: environment.appPID, ownershipFlag: flag)
         let pid = try environment.runner.spawnDetached(command)
         state.withLock { $0.watchdogPID = pid }
         // The flag names its watchdog, so the next launch can stop it if this run dies.
         try? OwnershipFlag(appPID: environment.appPID, watchdogPID: pid).data.write(to: flag)
-        log.log("watchdog started, pid \(pid)")
+        if !quiet { log.log("watchdog started, pid \(pid)") }
     }
 
-    private func stopWatchdog() {
+    private func stopWatchdog(quiet: Bool = false) {
         guard let pid = state.withLock({ state in
             defer { state.watchdogPID = nil }
             return state.watchdogPID
         }) else { return }
         environment.runner.terminateDetached(pid: pid)
-        log.log("watchdog stopped, pid \(pid)")
+        if !quiet { log.log("watchdog stopped, pid \(pid)") }
     }
 
     // MARK: Idle assertion
