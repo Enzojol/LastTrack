@@ -1,118 +1,211 @@
 # AgentWake
 
-A menu-bar app for one Mac (macOS 26) that answers three questions about the Claude Code agents running on it:
+[README in French](README.fr.md)
 
-1. **Who is working right now, and for how long?** The menu-bar icon shows the number of working agents. The popover lists only working sessions, each with its running subagents and workflow agents underneath, and the sessions waiting for an answer.
-2. **"Éteindre le Mac quand tout est fini"**: shut the Mac down once every agent has finished.
-3. **"Rester éveillé capot fermé"**: keep the Mac running with the lid closed while agents work (or always, if you choose).
+**A macOS menu-bar app that shows which Claude Code agents are working right now, keeps the Mac awake while they do, and can shut it down once the last one is done.**
 
-Besides the two switches, AgentWake keeps the Mac from going to idle sleep whenever agents are working, lid open or closed, because Claude Code's own `caffeinate` does not cover a session that only waits on background agents. This needs no permission and is on by default (see "Idle sleep while agents work" below).
+<p align="center">
+  <img src="docs/images/banner.png" alt="AgentWake: the menu-bar popover listing working Claude Code agents, with the two switches underneath" width="720">
+</p>
 
-A command-line tool, `agentwake`, and a skill let Claude Code read the same state and flip the same switches.
+## Screenshots
 
-No hook is needed. AgentWake reads the files Claude Code already writes under `~/.claude` (session files, transcript titles, subagent metadata and workflow journals). It never reads `*.key` or `.credentials.json` and never stores or logs message contents.
+| The popover | The shutdown countdown | The command line |
+|---|---|---|
+| <img src="docs/images/popover.png" alt="The popover: a list of working sessions with their subagents and elapsed times, and two switches" width="260"> | <img src="docs/images/countdown.png" alt="The countdown panel in the middle of the screen with a large cancel button" width="260"> | <img src="docs/images/cli.png" alt="Output of the agentwake status command in a terminal" width="260"> |
 
-## Install
+## What it does
+
+**See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are shown separately and muted.
+
+**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 % or the Mac runs hot.
+
+**Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save.
+
+A command-line client, `agentwake`, and a Claude Code skill let an agent read the same state and flip the same switches.
+
+No hook is needed. The app reads the files Claude Code already writes under `~/.claude`.
+
+## Requirements
+
+- macOS 26 or later.
+- A Swift 6 toolchain (Xcode 26 or the Command Line Tools; developed with Swift 6.3).
+- Claude Code. The format of its files is not documented by its maker, so the tested version is pinned in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
+## Install from source
 
 ```sh
-scripts/install.sh            # builds build/AgentWake.app if missing, installs it and starts it
-scripts/install.sh --rebuild  # rebuild first
+git clone <repository-url> agentwake
+cd agentwake
+scripts/install.sh
+agentwake doctor
 ```
 
-No `sudo`. The script:
+`scripts/install.sh` builds a release bundle if there is none (`--rebuild` forces a new build) and never uses `sudo`. It:
 
-- copies the bundle to `~/Applications/AgentWake.app` (ad hoc signed, built locally, so Gatekeeper does not get involved);
-- writes `~/Library/LaunchAgents/com.agentwake.app.plist` (starts at login, restarted after a crash but not after you quit it, Aqua sessions only) and loads it, which starts the app now;
-- links the CLI: `~/.local/bin/agentwake` points to `~/Applications/AgentWake.app/Contents/MacOS/agentwake` (add `~/.local/bin` to your `PATH` if it is not there);
-- links the skill: `~/.claude/skills/agentwake` points to `skill/agentwake` in this repo, so the repo must stay where it is.
+- copies the bundle to `~/Applications/AgentWake.app`, ad hoc signed;
+- writes `~/Library/LaunchAgents/com.agentwake.app.plist`, which starts the app at login, restarts it after a crash but not after you quit it, and loads it, so the app starts now;
+- links `~/.local/bin/agentwake` to the command-line client (add `~/.local/bin` to your `PATH` if it is not there);
+- links `~/.claude/skills/agentwake` to `skill/agentwake` in the clone, so keep the clone where it is.
 
-`scripts/uninstall.sh` reverses all of it (see below). The footer menu's "Lancer au démarrage" writes or removes the same LaunchAgent file. It takes effect at the next login. The app never runs `launchctl` itself.
+To build without installing, run `scripts/build-app.sh`, which produces `build/AgentWake.app`. To remove everything, run `scripts/uninstall.sh` (see [SECURITY.md](SECURITY.md#removing-everything)).
 
-To build without installing: `scripts/build-app.sh` produces `build/AgentWake.app`.
+## First run
 
-## The one administrator prompt
+The app starts disarmed, with nothing to configure. Click the icon in the menu bar to open the popover.
 
-Lid-closed mode and the last-resort shutdown need root. AgentWake asks once. Turn "Rester éveillé capot fermé" on, and the line under it reads "autorisation requise". Tap it, and macOS shows one standard administrator dialog. When you accept, the app installs the rule file `/etc/sudoers.d/agentwake`, mode `0440`, owner `root:wheel`, after checking it with `visudo -cf`:
+Two things can ask for your attention, each at most once:
+
+1. **The administrator prompt.** The lid-closed switch and the last-resort shutdown need root. When you first turn the lid-closed switch on, the line under it asks for authorization. Tap it and macOS shows one standard administrator dialog. When you accept, the app installs exactly two files, after checking each one (`visudo -cf` for the first, `plutil -lint` for the second):
+
+   | File | Mode and owner | What it is |
+   |---|---|---|
+   | `/etc/sudoers.d/agentwake` | `0440`, `root:wheel` | One line that lets your user run three exact commands without a password |
+   | `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` | `0644`, `root:wheel` | A boot-time safety net that undoes a stuck lid-closed hold; run once at boot, never kept alive, not loaded until the next boot |
+
+   The sudoers line, with your user name in front:
+
+   ```
+   <your user> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now
+   ```
+
+   Nothing else is installed, and nothing else runs as root. [SECURITY.md](SECURITY.md) explains each command and what the rule means for your Mac. Without the rule, everything still works except the lid-closed switch and the forced-shutdown fallback.
+
+2. **The Automation dialog.** The first time you arm the shutdown switch, macOS asks whether AgentWake may control the login window. That is how the app sends the normal, save-friendly shutdown request. It is asked when you arm, while you are at the Mac, never at shutdown time. If you refuse, the Mac goes to sleep instead of shutting down (or is powered off by force if the sudoers rule is installed; see the FAQ).
+
+`agentwake doctor` reports the state of both.
+
+## How it finds agents
+
+Every 2 seconds the app scans, read-only:
+
+- `~/.claude/sessions/<pid>.json`: one file per live Claude Code process, giving its state (busy, idle, waiting), when that state began and the session id. A file whose process is gone, or whose pid now belongs to another program, is ignored.
+- `~/.claude/projects/*/<sessionId>.jsonl`: the session transcript, read incrementally for its title lines only, to show a readable name.
+- `<sessionId>/subagents/` next to the transcript: the metadata of Agent-tool subagents, and the folders of workflow runs with their journals, to tell which are still running.
+- The process table of your own user: pids, parents and CPU time, plus the command line of processes that sit under a live Claude Code session, only to recognise the shell snapshots of its background commands.
+
+It never reads `*.key` or `.credentials.json`, and it never stores or logs message contents. Some of the files it opens are JSON lines that contain message text; the text is parsed past and discarded at once, and only titles, ids, states and timestamps are kept, in memory. It does not install hooks or change Claude Code's settings. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) lists every file and field, and what happens when a format changes: a live session whose state cannot be told is never counted as an agent, and it also holds the shutdown off.
+
+## Safety model
+
+The short version. [SECURITY.md](SECURITY.md) has the full threat model.
+
+- **Never armed at launch.** The shutdown switch lives in memory only. A login, a crash restart or a reboot always starts it disarmed, so a boot can never lead to a shutdown.
+- **Arming waits for work.** The countdown starts only after agents have been seen working since you armed, followed by a full grace period with no work. If the Mac slept in the meantime, the grace period or countdown starts over, so you never open the lid onto three seconds.
+- **Anything unclear holds the shutdown.** A live session in an unknown state or an unknown file format, a suspended session, an idle background command, or a scan that failed all keep the shutdown from starting.
+- **The shutdown is a normal one.** Apps get the chance to ask to save. If one refuses because of unsaved work, a detached helper puts the Mac to sleep 90 seconds later, provided nobody touched the keyboard or mouse. It never forces a power-off in that path. The one exception: when the request cannot be sent at all (the Automation permission is missing or refused) and the sudoers rule is installed, the app runs `sudo shutdown -h now`, which does not wait for apps.
+- **The Mac is never left unable to sleep.** The app only resets a lid-closed hold that it set itself, and gives it back when you quit, on SIGTERM, SIGINT and SIGHUP, through a watchdog that notices a crash within about 5 seconds, at the next launch, before every shutdown and at the next boot through the boot-reset daemon.
+- **Guards.** The lid-closed hold is released on battery under 15 % (taken again at 20 % or on AC) and when the thermal state is serious or critical. If the battery cannot be read, it is released.
+- **One copy only.** An exclusive lock keeps a second launch from touching anything.
+- **Local only.** The control socket is a Unix socket in a folder only you can open. The app makes no network connection of any kind.
+
+## The command line
 
 ```
-<your user> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now
-```
-
-This rule allows exactly three commands, with exactly these arguments, and nothing else, without a password:
-
-| Command | Used for |
-|---|---|
-| `/usr/bin/pmset -a disablesleep 1` | keep the Mac awake with the lid closed |
-| `/usr/bin/pmset -a disablesleep 0` | give that back |
-| `/sbin/shutdown -h now` | the forced shutdown, only when the graceful request could not be sent at all (Automation consent missing or refused) |
-
-sudo matches the argument list exactly, so any other `pmset` or `shutdown` invocation still asks for your password. Your user name is checked against `^[a-z_][a-z0-9_-]*$` before it goes into the rule. The app checks whether the rule is present with `sudo -n -l /usr/bin/pmset -a disablesleep 1`, at most once a minute, and that check changes nothing. The same dialog also installs `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` (mode `0644`, owner `root:wheel`, run once at boot, never kept alive). At boot it looks for AgentWake's ownership flags in `~/Library/Application Support/AgentWake` (`sleep-disabled-owned.*`); only if one is there, meaning a crash or a power cut left AgentWake's SleepDisabled = 1 behind, it runs `pmset -a disablesleep 0` and removes the flags. Without a flag it does nothing, so a SleepDisabled set by someone else is never touched. It is not loaded at install time; launchd picks it up at the next boot. `agentwake doctor` says whether it is installed. `scripts/uninstall.sh` removes the rule and the daemon through the same kind of dialog, unless you pass `--keep-privilege`.
-
-Without the rule, the lid switch stays on but shows "autorisation requise" and holds nothing. If the rule disappears while AgentWake holds the Mac awake, it cannot reset SleepDisabled on its own: the lid row then reads "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)" whatever the switch says, with a "Remettre la veille" button (one administrator dialog that resets it) and a "réinstaller l’autorisation" choice. Nothing automatic ever opens that dialog; the app only retries the reset once a minute without a prompt. Shutdown-when-done still works: it asks loginwindow for a normal shutdown, and if that request cannot be sent it puts the Mac to sleep instead.
-
-## The CLI
-
-```
-agentwake status [--json]                     app state, switches, power, working agents
+agentwake status [--json]                     app state, switches, power readings, working agents
 agentwake agents [--json]                     working agents and waiting sessions only
-agentwake awake on|off [--always]             lid-closed switch (--always: not only while agents work, until off)
+agentwake awake on|off [--always]             lid-closed switch (--always: not only while agents work)
 agentwake awake idle on|off                   idle-sleep prevention while agents work (on by default)
 agentwake shutdown arm [--grace <s>] | disarm | cancel
-agentwake wait [--timeout <s>]                exits 0 once no work is present
-agentwake doctor [--json]                     privilege rule, Apple-event permission, login item, versions
+agentwake wait [--timeout <s>]                exit 0 once no work is present
+agentwake doctor [--json]                     sudoers rule, Apple-event permission, login item, versions
 ```
-
-`status`, `agents` and `wait` work without the app: the CLI scans by itself and reports `app: notRunning`. Commands that change a switch need the app and start it from `~/Applications` if it is not running. Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the privilege rule), `4` a switch command timed out and may have been applied (the state read afterwards is printed, or "état inconnu"). On failure stdout stays empty and the reason goes to stderr, except `doctor` without `--json` when the app is unreachable: it prints a partial offline report (CLI and macOS versions) and exits 1; `doctor --json` then prints nothing on stdout. Every count includes the calling session, so from inside a Claude Code session `agentwake wait` (or polling until `agentCount` is 0) does not end while that session works: poll `agentwake agents --json` until no session other than `$CLAUDE_CODE_SESSION_ID` is listed, or run `wait` from a detached script. The JSON shapes are documented in `skill/agentwake/SKILL.md`.
-
-For development, the app binary takes `--dry-run`, and so does the environment variable `AGENTWAKE_DRY_RUN=1`. With it, every system action (pmset writes, the idle assertion, the shutdown tiers, the LaunchAgent file, the sudoers install) is written to the log instead of being done, and the settings go to a separate `com.agentwake.app.dry-run` domain. A dry-run instance uses its own socket (`control-dry-run.sock`), its own flag and marker names and its own log (`~/Library/Logs/AgentWake/agentwake-dry-run.log`), so it runs next to the installed app without answering for it or touching its log. Its countdown panel plays no sound and says "simulation". Two environment variables are honoured in dry run only, and ignored (with a log line) in real mode:
-
-- `AGENTWAKE_CLAUDE_ROOT`: the folder scanned instead of `~/.claude`;
-- `AGENTWAKE_SUPPORT_DIR`: the folder that holds the socket, the flags, the log and the settings (a `settings.plist` there instead of any preferences domain).
-
-Drive a dry-run instance with `agentwake --dry-run ...` (or `AGENTWAKE_DRY_RUN=1 agentwake ...`, with the same `AGENTWAKE_SUPPORT_DIR` if you set one). A dry-run CLI only talks to the dry-run socket, never starts the installed app, and exits 1 with "aucune instance dry-run lancée" when no dry-run instance answers. Its switching requests carry `"requireDryRun": true`, which a real instance refuses. A plain `agentwake` that gets an answer from a dry-run instance warns on stderr. `--render-preview <png>` draws the popover from sample data and exits.
-
-## Idle sleep while agents work
-
-Whenever work is present (a busy session, running subagents, an active background command, or a session waiting for an answer for less than 10 minutes) and for 60 s after it ends, the app holds a `PreventUserIdleSystemSleep` power assertion, so macOS does not go to idle sleep under a running workflow. It is released on battery under the battery floor (15 %, back at 20 % or on AC), when the battery cannot be read, and when the Mac is hot, like the lid switch. A background command that has used almost no CPU for 30 minutes (an idle `npm run dev`) under a session that is not busy does not count either: it is shown as "commande inactive (ignorée pour la veille)" and still holds off the shutdown. Sessions in an unknown state do not count, nor do suspended ones (stopped with ^Z or SIGSTOP): those are listed as "suspendue" and still hold off the shutdown, since you may resume them. It needs no permission and does not touch SleepDisabled: closing the lid still puts the Mac to sleep unless "Rester éveillé capot fermé" is on. While it is held, the popover footer, `agentwake status` and `agentwake doctor` say "veille automatique empêchée : agents au travail". Turn it off with the footer menu's "Empêcher la veille pendant le travail" or `agentwake awake idle off` (saved, `keepAwakeWhileWorking` in the settings).
-
-## Safety rules
-
-- **Never armed at launch.** The shutdown switch lives in memory only and is not saved. A login, a crash restart or a reboot always starts disarmed, so a boot can never lead to a shutdown.
-- **Arming waits for work.** The countdown starts only after work has been seen since you armed it, followed by a full grace period with no work (default 2 min). Then a 60 s panel appears in the middle of the screen with a sound and a large "Annuler" button. Work coming back cancels the countdown and the switch stays armed. Annuler disarms it. If more than 10 s pass between two checks while the grace period or the countdown runs (the Mac slept), that phase starts over in full, so you never open the lid onto a countdown with a few seconds left. A live session whose state cannot be told (a session file format AgentWake does not know, an unknown status) or a scan that could not read the sessions also holds the countdown off, and `agentwake status` and `doctor` say so; such a session is not counted as an agent and never keeps the Mac awake.
-- **The shutdown is graceful, and never forced over unsaved work.** SleepDisabled is reset to 0, then loginwindow gets the standard shutdown request, so apps can ask to save. Just before it, a small detached helper starts (`agentwake-shutdown-fallback` in `ps`); it does not die with the app. If the Mac is still up 90 s later (an app refused because of unsaved work) and nobody touched the keyboard or mouse meanwhile, the helper puts the Mac to sleep with `pmset sleepnow` and reopens AgentWake. It never forces a power-off. Only when the request cannot be sent at all (the Automation consent is missing or refused) does the app run `sudo -n /sbin/shutdown -h now` at once, or `pmset sleepnow` without the rule. While the helper waits, the panel, the popover and `agentwake status` show "veille dans N s si le Mac est encore allumé" with a cancel; any command (`agentwake shutdown cancel`, the switches), work coming back or a wake cancels it, and quitting the app does not.
-- **The Mac is never left unable to sleep.** AgentWake only resets a SleepDisabled = 1 that it set itself (an ownership flag file in `~/Library/Application Support/AgentWake`), and gives it back:
-  - when you quit, and on SIGTERM, SIGINT or SIGHUP;
-  - through a watchdog: every time the app sets 1, a small detached shell (`agentwake-watchdog` in `ps`) waits for the app's pid to disappear (crash, `kill -9`) and then resets it within about 5 s. Each hold has its own flag file (`sleep-disabled-owned.<id>`) and its own watchdog, which only ever looks at that file, so an old watchdog cannot undo a newer hold;
-  - at launch, when a previous run left a flag behind: its watchdog is stopped first, then the setting is reset;
-  - while holding: if SleepDisabled reads 0 although the flag is still there (someone reset it), the app sets it again, at most every 30 s;
-  - before every shutdown, because the setting survives a reboot;
-  - when you uninstall.
-- **Guards.** Lid-closed mode lets go when the Mac is on battery below 15 % or when the thermal state is serious or critical. The line under the switch says why ("coupé : batterie 12 %", "coupé : température"). It takes hold again only when the battery is back to 20 % or more (or on AC), or when the Mac has cooled to nominal or fair.
-- **Only one copy runs.** Each instance takes an exclusive lock on `~/Library/Application Support/AgentWake/control.lock` (`control-dry-run.lock` in dry run) before it touches the control socket (`control.sock`, mode 0600, in a 0700 folder). A second launch finds the lock held and exits without touching anything. If the socket itself cannot be opened, the app keeps running and the popover says so.
-- The log, `~/Library/Logs/AgentWake/agentwake.log` (`agentwake-dry-run.log` for a dry-run instance), gets one line per state change and every system action. It holds no session names and no transcript contents.
-
-## Uninstall
 
 ```sh
-scripts/uninstall.sh                   # everything, including the sudoers rule (one administrator dialog)
-scripts/uninstall.sh --keep-privilege  # leave /etc/sudoers.d/agentwake
-scripts/uninstall.sh --purge           # also delete the log and the settings
+agentwake status                      # one screen: switches, power, who is working
+agentwake agents --json | jq '.agentCount'
+agentwake awake on                    # keep the Mac awake lid closed, while agents work
+agentwake awake on --always           # ... or until you run: agentwake awake off
+agentwake awake idle off              # allow idle sleep again while agents work
+agentwake shutdown arm --grace 300    # shut down 5 minutes after the last agent finishes
+agentwake shutdown disarm             # change your mind
+agentwake wait --timeout 3600         # block until nothing is working (exit 1 on timeout)
+agentwake doctor                      # what is installed and what is missing
 ```
 
-The script quits the app (which resets SleepDisabled if it owns it). It then runs the installed app once with `--uninstall-cleanup`, which resets anything still owned and removes the sudoers rule. Finally it removes the bundle, the LaunchAgent, the CLI link and the skill link. The script itself never calls sudo.
+`status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. Commands that change a switch need the app, and start it from `~/Applications` if it is not running.
 
-## Manual tests only you can run
+Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 
-Everything above was tested with fakes and in dry-run mode. These steps need your password, your lid or a real shutdown, so they are yours to run after installing. Keep `tail -f ~/Library/Logs/AgentWake/agentwake.log` open in a terminal while you do them.
+With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/agentwake/SKILL.md](skill/agentwake/SKILL.md). For example, `agents --json` looks like this:
 
-1. **Privilege prompt.** Turn on "Rester éveillé capot fermé", then tap "autorisation requise". You should get exactly one administrator dialog, with the French text. Afterwards:
-   - `ls -l /etc/sudoers.d/agentwake` shows `-r--r----- root wheel`;
-   - `sudo -n -l /usr/bin/pmset -a disablesleep 1` exits 0 without asking for a password;
-   - `agentwake doctor` says the rule is installed.
+```json
+{"agentCount": 3, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
+ "sessions": [{"id": "...", "pid": 4242, "name": "my-project", "status": "busy",
+               "since": "2026-12-06T09:40:00Z", "elapsedSeconds": 1200, "cwd": "/path/to/project",
+               "backgroundShells": 0, "activeShells": 0, "idleShells": 0, "suspended": false,
+               "children": [{"id": "...", "name": "review", "kind": "agent", "phase": null,
+                             "since": "2026-12-06T09:55:00Z", "elapsedSeconds": 300}]}],
+ "waiting": []}
+```
 
-   Run it a second time and cancel the dialog: the switch should stay on "autorisation requise" and the log should say the prompt was cancelled. If the rule is installed but `sudo -n -l` still refuses, `/etc/sudoers` lacks `#includedir /private/etc/sudoers.d`.
-2. **Lid closed, on AC.** With an agent working and the switch on, check that `pmset -g | grep -i sleepdisabled` shows 1 and the bar icon is the eye. Close the lid for a few minutes; the agent should keep going (Wi-Fi up, transcript still growing). Open the lid, turn the switch off, and the setting goes back to 0.
-3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`defaults write com.agentwake.app batteryFloor -int 90` while the app is not running, then relaunch), the switch should read "coupé : batterie N %" and SleepDisabled should go back to 0. Set it back to 15 afterwards.
-4. **Watchdog.** With SleepDisabled at 1 from the app, run `kill -9 $(pgrep -x AgentWakeApp)`. Within about 5 s, `pmset -g` should no longer show SleepDisabled 1 and no `~/Library/Application Support/AgentWake/sleep-disabled-owned.*` file should be left. launchd then restarts the app, disarmed.
-5. **A real shutdown.** Save your work. Start a short agent task, arm with `agentwake shutdown arm --grace 10`, and let the task finish. After 10 s the countdown panel appears with a sound, and Return or "Annuler" stops it. Run it once to cancel and once to the end. At zero the Mac should shut down normally. Run `agentwake doctor` before this: the graceful request is only sent when the Apple-event permission says `granted`; otherwise the app shuts down through sudo (with the rule) or puts the Mac to sleep. The first time you arm, macOS shows the Automation dialog for AgentWake (asked at arm time, while you are at the Mac, never at shutdown time); the line under the switch and the `agentwake shutdown arm` output say so until you answer. After a refusal macOS does not ask again: the line then says what happens instead and where to change it (System Settings > Privacy & Security > Automation). Once with an unsaved document open in TextEdit, to see the refusal: the shutdown stops, the panel shows "veille dans N s si le Mac est encore allumé", and 90 s later the Mac goes to sleep (if you did not touch it) instead of shutting down; "Annuler" stops that. After the reboot, check that `pmset -g` does not show SleepDisabled 1 and that the app came back disarmed.
-6. **Login.** Log out and back in (or reboot): the menu-bar icon should come back by itself, and "Lancer au démarrage" should be ticked.
+Every count includes the session that runs the command. From inside a busy Claude Code session, `agentwake wait` therefore does not return while that session works; the skill explains the workaround.
+
+### Trying a switch without touching your Mac
+
+Never test switching against the installed app. The app and the client both take `--dry-run` (or `AGENTWAKE_DRY_RUN=1`): every system action is written to a log instead of being done, and the instance has its own socket, settings and log. [CONTRIBUTING.md](CONTRIBUTING.md#dry-run-rules) has the recipe.
+
+## Using it from an agent
+
+`scripts/install.sh` links the skill into `~/.claude/skills/agentwake`. Once it is there, you can ask Claude Code things like "what is running right now?", "keep the Mac awake lid closed while this runs", or "shut the Mac down when everything is finished", and it will use the client. The skill sets two rules for the agent: arm the shutdown only when you explicitly asked for it, and never change a switch you did not mention. The full text is in [skill/agentwake/SKILL.md](skill/agentwake/SKILL.md).
+
+## FAQ
+
+**Is the sudoers rule safe?**
+It allows three exact commands and nothing else: `pmset -a disablesleep 0`, `pmset -a disablesleep 1` and `shutdown -h now`. sudo matches the argument list exactly, so any other `pmset` or `shutdown` call still asks for a password. The honest cost: any program already running as you can use those three commands without a password, so it can keep your Mac awake in a bag, or power it off at once and lose unsaved work. It cannot run anything else as root. If you do not want that, skip the administrator prompt; everything except the lid-closed switch and the forced-shutdown fallback keeps working. Details in [SECURITY.md](SECURITY.md).
+
+**What if the app crashes while the Mac is held awake?**
+A small detached watchdog notices that the app's process is gone and resets the setting within about 5 seconds. If that fails too, for example after a power cut, the boot-reset daemon resets it at the next boot, but only when AgentWake's own ownership flag is present, so a setting made by someone else is never touched. AgentWake assumes the setting can outlive a reboot, which is why it also resets before every shutdown. If the sudoers rule is removed while the app holds the Mac awake, the app cannot reset the setting by itself; the lid-closed row says so and offers a button that runs one administrator dialog to reset it.
+
+**Does it work on battery?**
+Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold works on battery too, and lets go under 15 % (it takes hold again at 20 % or on AC) or when the Mac gets hot. A closed MacBook in a bag gets warm and drains its battery; use the lid-closed switch on purpose. The floor can be changed with `defaults write com.agentwake.app batteryFloor -int <percent>` while the app is not running.
+
+**Why does macOS say the app cannot be opened?**
+Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. A prebuilt copy downloaded in a browser would be quarantined and is only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
+
+**Which agents are supported?**
+Claude Code only, for now, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Codex is next on the roadmap.
+
+**Does it send anything anywhere?**
+No. Nothing leaves the Mac: no telemetry, no update check, no network connection. The only socket is a local Unix socket for the command-line client. You can check: `grep -rnE 'URLSession|import Network|AF_INET' Sources` finds nothing. The app starts local processes only (`sudo`, `pmset`, `osascript`, `/bin/sh`, `ioreg` and `open`, each by absolute path).
+
+## How it compares
+
+Several projects keep a Mac awake for coding agents, and some show which agents run. This is a short, factual map as of 2026-12-06, from each project's README and, for the ones marked "source", a read of its code. The field moves quickly, so check before relying on it, and please open an issue if something here is out of date.
+
+| Project | What it does best |
+|---|---|
+| [Adrafinil](https://github.com/kageroumado/adrafinil) | The most widely adopted keep-awake tool we found. Hooks for many agents, a privileged helper, a thermal cut-out, a command-line client and an MCP server, Homebrew install. |
+| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) | Closest in shape: menu-bar app, agents tab, lid-closed sessions with a watchdog, command-line client with JSON, its own skill, a signed build, and Linux and Windows betas. Covers more agents by process scan. |
+| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) | Claude Code and Codex through hooks, sleep-when-done, notarized releases, Homebrew, and Linux and Windows builds. |
+| [Crema](https://github.com/karanb192/crema) | Reads Claude Code's files like AgentWake does, with no sudo, no helper and no hooks, according to its README. It lists no lid-closed mode. |
+| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) | Process scan for around fifteen agents, a helper-based lid-closed mode, and an iOS companion. Its source (direct-download build) also has a shut-down-after-agents option. |
+| Notch and status-bar monitors (for example [coucou](https://github.com/Louis-CFM/coucou) and [agent-hud-open](https://github.com/jazzenchen/agent-hud-open)) | Showing agents and their state at a glance, with a much larger audience than keep-awake tools. |
+| Claude Code itself | `claude agents` lists background sessions in the terminal (a research preview), and Claude Code keeps the Mac from idle sleep while it works. In one case the author observed, that did not cover a session that was only waiting on background agents. As far as we know, neither covers a lid-closed hold or a shutdown. |
+| Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | General keep-awake with no knowledge of agents. |
+
+What AgentWake brings together on macOS: one list of sessions, subagents, workflow agents and background commands, read from files with no hook to install; idle-sleep prevention and a guarded lid-closed switch; and an opt-in, cancellable shutdown when everything is done, with a `doctor`, a `wait` and a `--dry-run` mode in the client. Shutdown-when-done is not unique to it (the source of Sleep Switch has one, and night-owl-claude does it on Windows through hooks), and neither is a skill (Keepwatch ships one). What it lacks today: signed releases, Homebrew, more agents, timers and notifications.
+
+## Roadmap
+
+- Other agents, starting with Codex.
+- Notarized releases.
+- Notifications.
+
+These are directions, not promises. Open a feature request to weigh in.
+
+## Documentation
+
+- [SECURITY.md](SECURITY.md): threat model and how to report a vulnerability.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, the tick, the policy, the safety chain.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): which Claude Code files and fields are read.
+- [docs/TESTING.md](docs/TESTING.md): the manual checks that need your password, your lid or a real shutdown.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Independence
+
+AgentWake is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic or any other agent vendor. Claude and Claude Code are trademarks of their respective owners and are named here only to say which software the app works with.
+
+## Licence
+
+[MIT](LICENSE).

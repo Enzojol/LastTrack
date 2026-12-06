@@ -1,0 +1,145 @@
+# Security
+
+This document is written for a skeptical reader. It says what the app can do with elevated rights, what it cannot, what an attacker who already runs code as you gains from the privileges it asks for, and how to remove all of it. Everything below was checked against the code. Where something is assumed rather than tested, it says so.
+
+## Reporting a vulnerability
+
+Use GitHub's private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. That opens a private advisory visible only to you and the maintainers. Please do not open a public issue for a vulnerability, and do not post exploit details in discussions or pull requests.
+
+Include the version (`agentwake --version`), the output of `agentwake doctor`, what you did, what you expected and what happened. Only the latest released version is supported. Reports are handled on a best-effort basis by volunteers; expect an acknowledgement within about a week.
+
+## What runs with root
+
+Two things, both installed by one administrator prompt that you start and approve yourself:
+
+1. A sudoers rule, `/etc/sudoers.d/agentwake` (mode `0440`, `root:wheel`).
+2. A launch daemon, `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` (mode `0644`, `root:wheel`).
+
+Nothing else in the app runs as root. The app, the command-line client and the helper scripts it starts all run as your user. The app never asks for an administrator password on its own: the tick loop, the quit path, the watchdog and the launch-time reset never open a prompt. Only a click of yours does (the authorization line under the lid-closed switch, the reset button, or the uninstall script).
+
+The prompt runs `/usr/bin/osascript` with `do shell script ... with administrator privileges`. The script text is built from constants and your user name, which is checked against `^[a-z_][a-z0-9_-]*$` (on Unicode scalars, so no look-alike or control character passes) before it goes anywhere near a shell string. The script writes each file to a temporary file created by root under `umask 077`, validates it (`visudo -cf` for the rule, `plutil -lint` for the daemon), and only then installs it with `install -m ... -o root -g wheel`. No user process can swap the content between the check and the install.
+
+## The sudoers rule
+
+The whole file is one line:
+
+```
+<your user> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now
+```
+
+sudo matches an argument list exactly when the rule spells one out, and there is no wildcard here. `pmset -a displaysleep 1`, `shutdown -r now` and `pmset -a disablesleep 1 ; anything` all still ask for your password. Both binaries are in system locations protected by SIP.
+
+| Command | Why it is needed |
+|---|---|
+| `/usr/bin/pmset -a disablesleep 1` | The lid-closed switch. A power assertion does not stop the sleep that closing the lid triggers; this setting does. It is the only thing the app writes to the power configuration. |
+| `/usr/bin/pmset -a disablesleep 0` | Giving it back. Used when you switch off or quit, by the watchdog after a crash, at launch to clean up after a previous run, and before every shutdown. Without it a hold could not be undone without a password. |
+| `/sbin/shutdown -h now` | A last resort for the shutdown switch, used only when the normal shutdown request cannot be sent at all (the Automation permission is missing or refused). Without it the app puts the Mac to sleep in that case instead. |
+
+The third command is a different kind of power from the first two. The first two change a power setting; the third turns the Mac off. If you would rather not grant it, either skip the administrator prompt (then you lose the lid-closed switch as well) or, after installing, edit the file with `sudo visudo -f /etc/sudoers.d/agentwake` and delete that entry. The app then finds the forced shutdown refused and falls back to putting the Mac to sleep.
+
+The app checks that the rule is present with `sudo -n -l /usr/bin/pmset -a disablesleep 1`, at most once a minute. That command lists what is allowed and changes nothing. It does leave a line in the system log each time sudo runs, which is why the check is rate-limited.
+
+### What an attacker who already runs as you gains
+
+Be clear about the threat: the rule is a standing permission for your user account, not for the app. Any program running as you can run those three commands without a password, whether or not AgentWake is running. A malicious npm install script, a compromised editor extension or a hijacked agent is such a program. What it gains:
+
+- It can keep the Mac from sleeping, including with the lid closed in a bag. Result: heat and a flat battery. No data is exposed by that.
+- It can undo the app's own hold. Result: the Mac sleeps when the app meant it to stay awake.
+- **It can power the Mac off immediately and without a prompt.** The forced `shutdown -h now` does not wait for apps to save, so unsaved work in any open app can be lost. This is the main cost of the rule, and it is real.
+
+What it does not gain: any other command as root; the ability to edit or replace the rule or the daemon (both files are owned by root); any read access it did not already have. An attacker who already runs as you can already delete your files and read your documents, so the rule adds three narrow capabilities to that position: the two sleep-related ones and a fast, lossy power-off.
+
+Nothing user-writable is ever executed as root. In particular the app bundle in `~/Applications` is not referenced by the rule or by the daemon, so replacing the app does not yield root.
+
+## The boot-reset daemon
+
+Why it exists: a lid-closed hold (`SleepDisabled = 1`) set by the app has to be undone. The app does that on quit, a watchdog does it after a crash, and the next launch does it if both failed. This daemon covers the case where none of them got to run, for example a power cut with the hold active. AgentWake assumes `disablesleep` can persist across a reboot (public reports say it does; this has not been tested here), so it resets the setting rather than relying on the reboot.
+
+What it is: a property list in `/Library/LaunchDaemons`, `RunAtLoad`, no `KeepAlive`. It is not loaded when you install it; launchd loads it at the next boot, which is the only time it runs. Its `ProgramArguments` are a fixed `/bin/sh -c` script, a name for `ps`, and one positional argument: `/Users/<your user>/Library/Application Support/AgentWake`. The script, in plain words:
+
+1. Take the folder argument. Derive the user name from it and exit silently if the name does not match `[a-z_][a-z0-9_-]*`.
+2. Exit silently unless the folder is exactly `/Users/<that name>/Library/Application Support/AgentWake`.
+3. Look for AgentWake's ownership flag files in that folder: `sleep-disabled-owned` and `sleep-disabled-owned.*`. Exit silently if there is none.
+4. Only then run `/usr/bin/pmset -a disablesleep 0`, and delete the flag files if that succeeded.
+
+The dry-run flags (`sleep-disabled-owned-dry-run.*`) never match. Without a flag the daemon does nothing, so a `SleepDisabled` that someone else set is never touched.
+
+Why a user-writable file cannot steer it. The script and its arguments are inside a root-owned plist; no file you can write is executed, sourced or parsed for content. The only thing the script looks at in your folder is whether files with those names exist. So what can a user-level attacker do with it?
+
+- Create a flag file, so that the next boot runs `pmset -a disablesleep 0`. That command is one the rule already lets the same attacker run at any time.
+- Plant a symlink at the folder path or at a flag file. `[ -f ]` follows symlinks, but `rm -f` never follows one to delete its target, and the glob only matches names beginning with `sleep-disabled-owned`. The worst case is that root deletes a file with exactly that name pattern in a directory the attacker chose. Nothing is read from it or run from it.
+
+If your user name does not match the pattern, the installer refuses and nothing is installed.
+
+## The control socket
+
+The app listens on `~/Library/Application Support/AgentWake/control.sock`, a Unix domain socket. The folder is created with mode `0700` (or tightened to it if it already exists and is yours) and the socket is `chmod`ed to `0600` before it starts listening, so there is no window with a wider mode. An instance lock (`control.lock`, taken with `flock`) means a second copy exits without touching the socket. A stale socket file is removed only by the lock holder, and only if nothing answers on it; a path occupied by something that is not a socket is left alone.
+
+Protocol: one JSON request line (at most 1 MiB) in, one JSON line out, then the connection closes. Each connection has a short deadline.
+
+There is no authentication beyond the file permissions. Any process running as you can talk to the socket and flip the switches, including arming the shutdown. That gives it nothing the sudoers rule did not already give it, and it is the reason the socket is local and not on a network port. Other users on the Mac cannot reach it; root can, as always.
+
+Requests sent by `agentwake --dry-run` carry `"requireDryRun": true`, which a real instance refuses. This is a guard against test mistakes, not a security boundary.
+
+## What is read, and what is stored
+
+Under `~/.claude` the app reads, read-only: `sessions/*.json` (never the `.key` files next to them), transcript title lines in `projects/*/<sessionId>.jsonl`, subagent metadata and workflow journals under `projects/*/<sessionId>/`, and timestamps and sizes of those files. It never opens `*.key` or `.credentials.json`. It also reads your own processes' pids, parent pids and CPU time, and the command line of processes under a live Claude Code session, only to recognise the marker of Claude Code's background-shell snapshots. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) lists every file and field.
+
+Some of those files are JSON lines that also hold message text. The parser extracts the few fields it needs (a title, a timestamp, an id, a state) and drops the rest at once; lines longer than a small cap are not parsed for titles at all. Message contents are never stored, never logged and never sent anywhere.
+
+What the app keeps:
+
+| Where | What |
+|---|---|
+| Memory only | Session titles, working directories, ids and states, shown in the popover and returned by `agentwake status` and `agents` |
+| `~/Library/Application Support/AgentWake/` | The socket and lock, ownership flags (small marker files holding process ids), a marker for a shutdown that just fired (a time and a helper's pid) |
+| `~/Library/Logs/AgentWake/agentwake.log` | One English line per state change and per system action; no session names, no paths, no transcript contents; rotated once at 2 MiB |
+| The `com.agentwake.app` preferences domain | Six settings: lid-closed switch and scope, idle-sleep setting, battery floor, grace period, waiting patience. The shutdown switch is never saved |
+
+`agentwake status` and `agentwake agents` print session titles and working directories, which are often project names. Look at them before pasting them anywhere public. `agentwake doctor` prints versions and permission states only, and no session names.
+
+## Network
+
+The app makes no network connection: no telemetry, no update check, no crash reporting. It has no listening network port; the only socket is the local Unix one. The package has no third-party dependency. You can check:
+
+```sh
+grep -rnE 'URLSession|import Network|AF_INET' Sources
+```
+
+finds nothing. The app starts local programs only, each by absolute path and with an argument array, never through a shell string: `/usr/bin/sudo`, `/usr/bin/pmset`, `/sbin/shutdown`, `/usr/bin/osascript` and `/bin/sh` (for three fixed scripts that take their parameters positionally: the crash watchdog, the shutdown follow-up and the boot-reset script), plus `ioreg` and `open` inside the shutdown follow-up.
+
+## The shutdown path
+
+Beyond the rule, the shutdown sends a standard Apple event to the login window. That needs the Automation permission, which macOS asks for once, at the moment you arm. The app probes the permission without prompting. The sequence is: reset `SleepDisabled`, start the detached follow-up helper, send the event. If an app refuses to quit because of unsaved work, the helper waits 90 seconds and, only if nobody touched the keyboard or mouse in the meantime, runs `pmset sleepnow` and reopens the app. It uses no `sudo` and never forces a power-off. The forced `sudo shutdown -h now` is used only when the event cannot be sent at all.
+
+## Known limits
+
+- The binary you build is ad hoc signed. It is not notarized and the hardened runtime is not enabled. Build it yourself and read the code; there is no prebuilt binary to trust.
+- The assumption that `disablesleep` can outlive a reboot has not been tested on a real machine. If it cannot, the boot-reset daemon is harmless and unneeded.
+- Claude Code's file formats are not a contract. A forged or corrupted session file can make the app believe agents are working (it then keeps the Mac awake) or not working (an armed shutdown could start earlier than you expect). An attacker who can write those files already runs as you and has the rule's power directly.
+- The automated tests use fakes and dry-run mode. The real administrator prompt, the real lid test and the real shutdown are manual checks, listed in [docs/TESTING.md](docs/TESTING.md).
+
+## Removing everything
+
+```sh
+scripts/uninstall.sh                   # everything, including the sudoers rule and the daemon (one administrator dialog)
+scripts/uninstall.sh --keep-privilege  # leave the sudoers rule and the daemon in place
+scripts/uninstall.sh --purge           # also delete the log and the settings
+```
+
+The script quits the app, which resets `SleepDisabled` if it owns it. It then runs the installed app once with `--uninstall-cleanup`, which resets anything still owned and removes `/etc/sudoers.d/agentwake` and the daemon through the same kind of administrator dialog. Finally it removes the bundle, the login item, the command-line link and the skill link. The script itself never calls `sudo`.
+
+By hand, if the app is already gone:
+
+```sh
+launchctl bootout "gui/$(id -u)/com.agentwake.app"    # quits the app, which gives SleepDisabled back
+pkill -TERM -x AgentWakeApp                           # in case it was started another way
+sudo pmset -a disablesleep 0
+sudo rm -f /etc/sudoers.d/agentwake /Library/LaunchDaemons/com.agentwake.boot-reset.plist
+rm -rf ~/Applications/AgentWake.app ~/Library/LaunchAgents/com.agentwake.app.plist \
+       ~/.local/bin/agentwake ~/.claude/skills/agentwake \
+       ~/Library/Application\ Support/AgentWake ~/Library/Logs/AgentWake
+defaults delete com.agentwake.app
+```
+
+Also remove the Automation entry in System Settings > Privacy & Security > Automation if you want the permission gone.
