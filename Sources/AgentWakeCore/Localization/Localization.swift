@@ -7,8 +7,9 @@ import Foundation
 /// every one of them by reflection and fails on a blank. Strings with values are methods; the
 /// language owns its plural rules and its typography.
 ///
-/// Not here on purpose: log lines (English, for whoever reads the log), JSON keys and state codes
-/// (machine output), and the elapsed-time format ("45 s", "12 min", "1 h 04", `ElapsedFormatter`),
+/// Not here on purpose: log lines (English, for whoever reads the log), the idle-sleep assertion
+/// name shown by `pmset -g assertions` (system-visible, so one English name), JSON keys and state
+/// codes (machine output), and the elapsed-time format ("45 s", "12 min", "1 h 04", `ElapsedFormatter`),
 /// which is the same in every language.
 ///
 /// See `Language` for how the language is chosen and how to add one.
@@ -283,8 +284,6 @@ public protocol Localization: Sendable {
     var installPrompt: String { get }
     /// The administrator dialog that removes it.
     var removePrompt: String { get }
-    /// Name of the idle-sleep assertion, shown by `pmset -g assertions`: "AgentWake: agents at work"
-    var assertionName: String { get }
 }
 
 /// One command or option in the CLI help: what follows the command name, then its description.

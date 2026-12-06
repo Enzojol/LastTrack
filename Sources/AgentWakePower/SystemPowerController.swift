@@ -81,8 +81,9 @@ public final class SystemPowerController: PowerControlling {
     /// take `state`.
     private let writeLock = Locked(false)
 
-    /// Shown by `pmset -g assertions`, in the current language.
-    public static var assertionName: String { L10n.current.assertionName }
+    /// Shown by `pmset -g assertions`. System-visible output, so one English name whatever the
+    /// language, like the log lines.
+    public static let assertionName = "\(AgentWakeVersion.appName): agents at work"
 
     public convenience init(paths: AgentWakePaths, log: any EventLogging) {
         self.init(paths: paths, log: log, environment: .live)

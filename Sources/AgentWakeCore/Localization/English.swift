@@ -443,5 +443,4 @@ public struct English: Localization {
     public let installPrompt =
         "\(app) wants to allow the lid-closed mode and the automatic shutdown without asking for your password again."
     public let removePrompt = "\(app) wants to remove its permission for the lid-closed mode and the automatic shutdown."
-    public let assertionName = "\(app): agents at work"
 }

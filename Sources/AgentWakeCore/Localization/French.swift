@@ -471,5 +471,4 @@ public struct French: Localization {
     public let installPrompt =
         "\(app) veut autoriser le mode capot fermé et l’extinction automatique sans redemander votre mot de passe."
     public let removePrompt = "\(app) veut retirer son autorisation du mode capot fermé et de l’extinction automatique."
-    public let assertionName = fr("\(app) : agents au travail")
 }

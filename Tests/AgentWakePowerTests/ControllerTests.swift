@@ -346,6 +346,16 @@ final class RunnerBox: @unchecked Sendable {
         #expect(rig.assertions.released == [77])
     }
 
+    @Test func idleAssertionNameIsTheSameInEveryLanguage() throws {
+        let name = "\(AgentWakeVersion.appName): agents at work"
+        #expect(SystemPowerController.assertionName == name)
+        for language in Language.allCases {
+            let rig = try ControllerRig()
+            try Language.withLanguage(language) { try rig.controller.setIdleAssertion(true) }
+            #expect(rig.assertions.created == [name], "\(language)")
+        }
+    }
+
     @Test func readingsFallBackFieldByField() throws {
         let probe = FakeProbe(.init(sleepDisabled: nil, lidClosed: true, battery: BatteryReading(onBattery: true, percent: 42), thermal: .serious))
         #expect(probe.readings() == PowerReadings(onBattery: true, batteryPercent: 42, thermal: .serious, lidClosed: true, sleepDisabled: false))
