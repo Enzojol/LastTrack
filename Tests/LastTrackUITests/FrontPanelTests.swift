@@ -435,16 +435,16 @@ private func pixels(of url: URL) throws -> Data {
 }
 
 @MainActor
-@Test func everyReviewCaseRendersInBothLanguagesAndAppearances() throws {
+@Test func everyReviewCaseRendersInBothLanguagesAndAppearances() async throws {
     registerFonts()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-review-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
-    let files = try PreviewRenderer.renderReviewSet(to: folder, now: Date(timeIntervalSinceReferenceDate: 800_000_000))
-    #expect(files.count == PreviewRenderer.ReviewCase.allCases.count * 4 + 6 + 2 + 1)
+    let files = try await PreviewRenderer.renderReviewSet(to: folder, now: Date(timeIntervalSinceReferenceDate: 800_000_000))
+    #expect(files.count == PreviewRenderer.ReviewCase.allCases.count * 4 + 6 + 2 + 1 + 2)
     for file in files {
         #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
     }
-    // Light and dark differ (the plate), English and French differ (the words).
+    // Light and dark differ (the stage and the panel), English and French differ (the words).
     #expect(try pixels(of: folder.appending(path: "busy-en-light.png")) != pixels(of: folder.appending(path: "busy-en-dark.png")))
     #expect(try pixels(of: folder.appending(path: "busy-en-dark.png")) != pixels(of: folder.appending(path: "busy-fr-dark.png")))
 }

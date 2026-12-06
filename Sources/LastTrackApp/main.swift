@@ -1,3 +1,4 @@
+import AppKit
 import LastTrackCore
 import LastTrackUI
 import Foundation
@@ -14,6 +15,12 @@ import Foundation
 Language.bootstrap()
 Typeface.registerBundledFonts()
 let arguments = CommandLine.arguments
+
+// The off-screen renders draw in windows that are never shown; this keeps the process out of the
+// Dock and the app switcher while they do.
+if arguments.contains("--render-review") || arguments.contains("--render-preview") {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+}
 
 if let index = arguments.firstIndex(of: "--render-review") {
     guard index + 1 < arguments.count else {

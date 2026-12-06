@@ -1,3 +1,4 @@
+import AppKit
 import LastTrackCore
 import Foundation
 import ImageIO
@@ -16,43 +17,52 @@ public enum PreviewRenderError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// Off-screen rendering for `LastTrackApp --render-preview <png path>` and
-/// `--render-review <folder>`, because build agents cannot take screenshots. The views get a frozen
-/// motion clock, so a render is one exact frame, and are told to skip what only a live window has
-/// (the menu control, the window probe, scrolling).
+/// Off-screen rendering for `LastTrackApp --render-preview <png path>`, `--render-review <folder>`
+/// and the tests, which have no screen to look at. Each view is laid out in a window that is never
+/// shown and drawn into a bitmap by AppKit, so system controls (switches, segmented pickers, menus,
+/// steppers, date pickers) draw as they do on screen; glass cannot be drawn this way, and
+/// `Glass.swift` puts an opaque stand-in in its place. The views get a frozen motion clock, so a
+/// render is one exact frame, and are told to skip what only a live window has (the window probe,
+/// scrolling). The menu-bar panel and the countdown alert are drawn on a `Stage`.
 public enum PreviewRenderer {
     /// Pixel scale of every preview.
     static let scale: CGFloat = 2
 
     @MainActor
+    /// The menu-bar panel on its stage: `Stage.margin` of backdrop around a stand-in window
+    /// `Metrics.panelWidth` wide.
     public static func renderPNG(_ state: PopoverState, to url: URL, colorScheme: ColorScheme = .dark, now: Date = Date()) throws {
-        try write(popover(state, colorScheme: colorScheme, now: now), to: url)
+        try write(Stage.panel(popover(state, now: now)), colorScheme: colorScheme, to: url)
     }
 
-    /// The countdown panel, for the same kind of check.
+    /// The countdown alert on the dark backdrop: it always shows in the dark appearance.
     @MainActor
     public static func renderCountdownPNG(secondsLeft: Int, pending: Bool = false, simulation: Bool = false, to url: URL) throws {
-        try write(CountdownPanelView(secondsLeft: secondsLeft, simulation: simulation, pending: pending, onCancel: {}), to: url)
+        try write(
+            Stage.alert(CountdownPanelView(secondsLeft: secondsLeft, simulation: simulation, pending: pending, onCancel: {})),
+            colorScheme: .dark, to: url)
     }
 
-    /// The countdown panel of a given kind (the end action `sleep` among them).
+    /// The countdown alert of a given kind (the end action `sleep` among them).
     @MainActor
     public static func renderCountdownPNG(secondsLeft: Int, kind: CountdownKind, simulation: Bool = false, to url: URL) throws {
-        try write(CountdownPanelView(secondsLeft: secondsLeft, simulation: simulation, kind: kind, onCancel: {}), to: url)
+        try write(
+            Stage.alert(CountdownPanelView(secondsLeft: secondsLeft, simulation: simulation, kind: kind, onCancel: {})),
+            colorScheme: .dark, to: url)
     }
 
-    /// The Settings window's content.
+    /// The Settings window's content, on the window background.
     @MainActor
     public static func renderSettingsPNG(_ state: SettingsState, to url: URL, colorScheme: ColorScheme = .dark) throws {
-        try write(SettingsView(state: state, actions: .noop).environment(\.colorScheme, colorScheme), to: url)
+        try write(Stage.window(SettingsView(state: state, actions: .noop)), colorScheme: colorScheme, to: url)
     }
 
-    /// The clock-time chooser of the manual hold, set from `initial`.
+    /// The clock-time chooser of the manual hold, set from `initial`, on the window background.
     @MainActor
     public static func renderClockChooserPNG(initial: Date, to url: URL, colorScheme: ColorScheme = .dark) throws {
         try write(
-            ClockChooserView(initial: initial, onStart: { _ in }, onCancel: {}).environment(\.colorScheme, colorScheme),
-            to: url)
+            Stage.window(ClockChooserView(initial: initial, onStart: { _ in }, onCancel: {})),
+            colorScheme: colorScheme, to: url)
     }
 
     // MARK: Review set
@@ -220,12 +230,67 @@ public enum PreviewRenderer {
 
     /// The new windows for the same review: the Settings window (defaults, and a filled-in one with
     /// notifications refused by macOS), the clock-time chooser and the countdown panel of the end
-    /// action `sleep`, in both languages and both appearances (the panel is always graphite).
+    /// action `sleep`, in both languages and both appearances (the panel is always dark).
     @MainActor
     @discardableResult
     public static func renderWindowsSet(to folder: URL, now: Date = Date()) throws -> [URL] {
+        try run(windowsJobs(folder: folder, now: now), in: folder)
+    }
+
+    /// The same, letting other work on the main actor run between two images.
+    @MainActor
+    @discardableResult
+    public static func renderWindowsSet(to folder: URL, now: Date = Date()) async throws -> [URL] {
+        try await run(windowsJobs(folder: folder, now: now), in: folder)
+    }
+
+    /// Writes the review set to `folder`: every case in both languages and both appearances, the
+    /// countdown panel in both languages, an eight-frame strip of the busy popover over two
+    /// seconds in each appearance, a sheet of the menu-bar glyphs, and a probe of the system
+    /// controls in each appearance (it shows at a glance whether this Mac draws them off screen).
+    /// Returns the files written.
+    @MainActor
+    @discardableResult
+    public static func renderReviewSet(to folder: URL, now: Date = Date()) throws -> [URL] {
+        try run(reviewJobs(folder: folder, now: now), in: folder)
+    }
+
+    /// The same, letting other work on the main actor run between two images.
+    @MainActor
+    @discardableResult
+    public static func renderReviewSet(to folder: URL, now: Date = Date()) async throws -> [URL] {
+        try await run(reviewJobs(folder: folder, now: now), in: folder)
+    }
+
+    /// One image of a set: where it goes, the language it speaks, and how it is drawn.
+    private struct Job {
+        let url: URL
+        let language: Language
+        let draw: @MainActor (URL) throws -> Void
+    }
+
+    @MainActor
+    private static func run(_ jobs: [Job], in folder: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var written: [URL] = []
+        for job in jobs {
+            try Language.withLanguage(job.language) { try job.draw(job.url) }
+        }
+        return jobs.map(\.url)
+    }
+
+    @MainActor
+    private static func run(_ jobs: [Job], in folder: URL) async throws -> [URL] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for job in jobs {
+            try Language.withLanguage(job.language) { try job.draw(job.url) }
+            await Task.yield()
+        }
+        return jobs.map(\.url)
+    }
+
+    private static let appearances: [(ColorScheme, String)] = [(.light, "light"), (.dark, "dark")]
+
+    private static func windowsJobs(folder: URL, now: Date) -> [Job] {
         var filled = Settings(
             endAction: .sleep, lidHoldCapHours: 0, keepDisplayOn: true, notificationsEnabled: true, notifyWaiting: false,
             notificationsHideNames: true, customAgentNames: ["crush", "my-agent"], extraClaudeRoots: ["~/.claude-work"])
@@ -234,67 +299,57 @@ public enum PreviewRenderer {
             ("settings", SettingsState(settings: .defaults, notificationAuthorization: .notDetermined)),
             ("settings-filled", SettingsState(settings: filled, notificationAuthorization: .denied, endActionLocked: true)),
         ]
+        var jobs: [Job] = []
         for language in Language.allCases {
-            try Language.withLanguage(language) {
-                for (scheme, name) in [(ColorScheme.light, "light"), (.dark, "dark")] {
-                    for (stem, state) in states {
-                        let url = folder.appending(path: "\(stem)-\(language.rawValue)-\(name).png")
-                        try renderSettingsPNG(state, to: url, colorScheme: scheme)
-                        written.append(url)
-                    }
-                    let clock = folder.appending(path: "clock-chooser-\(language.rawValue)-\(name).png")
-                    try renderClockChooserPNG(initial: now, to: clock, colorScheme: scheme)
-                    written.append(clock)
-                }
-                let panel = folder.appending(path: "sleep-countdown-panel-\(language.rawValue).png")
-                try renderCountdownPNG(secondsLeft: 43, kind: .endAction(.sleep), to: panel)
-                written.append(panel)
+            func job(_ name: String, _ draw: @escaping @MainActor (URL) throws -> Void) {
+                jobs.append(Job(url: folder.appending(path: name), language: language, draw: draw))
             }
+            for (scheme, name) in appearances {
+                for (stem, state) in states {
+                    job("\(stem)-\(language.rawValue)-\(name).png") { try renderSettingsPNG(state, to: $0, colorScheme: scheme) }
+                }
+                job("clock-chooser-\(language.rawValue)-\(name).png") { try renderClockChooserPNG(initial: now, to: $0, colorScheme: scheme) }
+            }
+            job("sleep-countdown-panel-\(language.rawValue).png") { try renderCountdownPNG(secondsLeft: 43, kind: .endAction(.sleep), to: $0) }
         }
-        return written
+        return jobs
     }
 
-    /// Writes the review set to `folder`: every case in both languages and both appearances, the
-    /// countdown panel in both languages, an eight-frame strip of the busy popover over two
-    /// seconds in each appearance, and a sheet of the menu-bar glyphs. Returns the files written.
-    @MainActor
-    @discardableResult
-    public static func renderReviewSet(to folder: URL, now: Date = Date()) throws -> [URL] {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var written: [URL] = []
-        // The states start on a whole second and are drawn 0.6 s later, so no digit is caught in
-        // its afterglow; the strip's frames then cross a second boundary twice.
+    private static func reviewJobs(folder: URL, now: Date) -> [Job] {
+        // The states start on a whole second and are drawn 0.6 s later, so no digit is caught at
+        // the instant it changes; the strip's frames then cross a second boundary twice.
         let stateTime = Date(timeIntervalSinceReferenceDate: now.timeIntervalSinceReferenceDate.rounded(.down))
         let base = stateTime + 0.6
+        var jobs: [Job] = []
+        func job(_ name: String, _ language: Language = .english, _ draw: @escaping @MainActor (URL) throws -> Void) {
+            jobs.append(Job(url: folder.appending(path: name), language: language, draw: draw))
+        }
         for language in Language.allCases {
-            try Language.withLanguage(language) {
-                for reviewCase in ReviewCase.allCases {
-                    for (scheme, name) in [(ColorScheme.light, "light"), (.dark, "dark")] {
-                        let url = folder.appending(path: "\(reviewCase.rawValue)-\(language.rawValue)-\(name).png")
-                        try renderPNG(state(for: reviewCase, now: stateTime), to: url, colorScheme: scheme, now: base)
-                        written.append(url)
+            for reviewCase in ReviewCase.allCases {
+                for (scheme, name) in appearances {
+                    job("\(reviewCase.rawValue)-\(language.rawValue)-\(name).png", language) {
+                        try renderPNG(state(for: reviewCase, now: stateTime), to: $0, colorScheme: scheme, now: base)
                     }
                 }
-                let panel = folder.appending(path: "countdown-panel-\(language.rawValue).png")
-                try renderCountdownPNG(secondsLeft: 43, to: panel)
-                let blocked = folder.appending(path: "countdown-blocked-panel-\(language.rawValue).png")
-                try renderCountdownPNG(secondsLeft: 74, pending: true, to: blocked)
-                let simulated = folder.appending(path: "countdown-dry-run-panel-\(language.rawValue).png")
-                try renderCountdownPNG(secondsLeft: 9, simulation: true, to: simulated)
-                written += [panel, blocked, simulated]
+            }
+            job("countdown-panel-\(language.rawValue).png", language) { try renderCountdownPNG(secondsLeft: 43, to: $0) }
+            job("countdown-blocked-panel-\(language.rawValue).png", language) {
+                try renderCountdownPNG(secondsLeft: 74, pending: true, to: $0)
+            }
+            job("countdown-dry-run-panel-\(language.rawValue).png", language) {
+                try renderCountdownPNG(secondsLeft: 9, simulation: true, to: $0)
             }
         }
-        for (scheme, name) in [(ColorScheme.light, "light"), (.dark, "dark")] {
-            let url = folder.appending(path: "busy-strip-en-\(name).png")
-            try Language.withLanguage(.english) {
-                try renderStrip(state: stripState(now: stateTime), from: base, frames: 8, step: 0.25, colorScheme: scheme, to: url)
+        for (scheme, name) in appearances {
+            job("busy-strip-en-\(name).png") {
+                try renderStrip(state: stripState(now: stateTime), from: base, frames: 8, step: 0.25, colorScheme: scheme, to: $0)
             }
-            written.append(url)
         }
-        let glyphs = folder.appending(path: "menu-bar-glyphs.png")
-        try write(GlyphSheet(now: base), to: glyphs)
-        written.append(glyphs)
-        return written
+        job("menu-bar-glyphs.png") { try write(GlyphSheet(now: base), colorScheme: .dark, to: $0) }
+        for (scheme, name) in appearances {
+            job("controls-probe-\(name).png") { try write(Stage.window(ControlsProbe()), colorScheme: scheme, to: $0) }
+        }
+        return jobs
     }
 
     /// The busy night with one agent started 52 s ago, so the strip shows a time ticking over.
@@ -304,47 +359,143 @@ public enum PreviewRenderer {
         return state
     }
 
-    /// `frames` renders of the popover `step` seconds apart, side by side, each labelled with
-    /// its time on the injected clock.
+    /// `frames` renders of the popover `step` seconds apart, side by side on one backdrop, each on
+    /// its stand-in window and labelled with its time on the injected clock.
     @MainActor
     static func renderStrip(
         state: PopoverState, from start: Date, frames: Int, step: TimeInterval, colorScheme: ColorScheme, to url: URL
     ) throws {
-        let strip = HStack(alignment: .top, spacing: 12) {
+        let strip = HStack(alignment: .top, spacing: Stage.margin) {
             ForEach(0..<frames, id: \.self) { index in
                 let now = start + Double(index) * step
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     Text(verbatim: String(format: "t + %.2f s", Double(index) * step))
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Color.white.opacity(0.7))
-                    popover(state, colorScheme: colorScheme, now: now)
+                        .foregroundStyle(.secondary)
+                    Stage.panelWindow(popover(state, now: now))
                 }
             }
         }
-        .padding(12)
-        .background(Color(hex: 0x070C0C))
-        try write(strip, to: url)
+        .padding(Stage.margin)
+        .background { StageBackdrop() }
+        try write(strip, colorScheme: colorScheme, to: url)
     }
 
     @MainActor
-    static func popover(_ state: PopoverState, colorScheme: ColorScheme, now: Date) -> some View {
+    static func popover(_ state: PopoverState, now: Date) -> some View {
         PopoverView(state: state, actions: .noop)
-            .environment(\.colorScheme, colorScheme)
             .environment(\.motionClock, .frozen(at: now))
     }
 
+    /// Draws `content` at `scale` in `colorScheme` and writes it as a PNG.
     @MainActor
-    private static func write(_ content: some View, to url: URL) throws {
+    private static func write(_ content: some View, colorScheme: ColorScheme, to url: URL) throws {
         Typeface.registerBundledFonts()
-        let renderer = ImageRenderer(content: content.environment(\.staticRender, true))
-        renderer.scale = scale
-        guard let image = renderer.cgImage else { throw PreviewRenderError.renderFailed }
+        let image = try OffscreenHost.image(of: content.environment(\.staticRender, true), colorScheme: colorScheme, scale: scale)
         guard
             let destination = CGImageDestinationCreateWithURL(
                 url as CFURL, UTType.png.identifier as CFString, 1, nil)
         else { throw PreviewRenderError.writeFailed(url.path) }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw PreviewRenderError.writeFailed(url.path) }
+    }
+}
+
+/// Lays a view out in a window that is never put on screen and has AppKit draw it into a bitmap.
+///
+/// SwiftUI's `ImageRenderer` cannot draw the controls AppKit backs (a switch, a segmented picker, a
+/// menu button come out as yellow boxes); drawing the hosting view itself can. Nothing is shown,
+/// nothing is captured from the screen, and no permission is needed.
+@MainActor
+private enum OffscreenHost {
+    /// Far from any display, so even a window server that maps it would show nothing.
+    private static let origin = NSPoint(x: -30_000, y: -30_000)
+
+    static func image(of content: some View, colorScheme: ColorScheme, scale: CGFloat) throws -> CGImage {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: content.environment(\.colorScheme, colorScheme))
+        let window = KeyLookWindow(
+            contentRect: NSRect(origin: origin, size: NSSize(width: 100, height: 100)),
+            styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        // Whole pixels, so the bitmap has no half-covered edge.
+        let fitting = host.fittingSize
+        let pixelWidth = Int((fitting.width * scale).rounded(.up))
+        let pixelHeight = Int((fitting.height * scale).rounded(.up))
+        guard pixelWidth > 0, pixelHeight > 0 else { throw PreviewRenderError.renderFailed }
+        let size = NSSize(width: CGFloat(pixelWidth) / scale, height: CGFloat(pixelHeight) / scale)
+        window.setContentSize(size)
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+
+        guard
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil, width: pixelWidth, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw PreviewRenderError.renderFailed }
+        context.scaleBy(x: scale, y: scale)
+        host.displayIgnoringOpacity(host.bounds, in: NSGraphicsContext(cgContext: context, flipped: false))
+        guard let image = context.makeImage() else { throw PreviewRenderError.renderFailed }
+        return image
+    }
+}
+
+/// A window whose controls draw as in the frontmost window although it is never shown or key:
+/// accent-coloured switches, a selected segment in the accent colour, a tinted prominent button,
+/// which is what a person sees in the open panel. AppKit asks the window `hasKeyAppearance`, an
+/// undocumented question; should a later macOS stop asking, the controls draw in their inactive
+/// grey and the render is otherwise the same.
+private final class KeyLookWindow: NSWindow {
+    @objc func hasKeyAppearance() -> Bool { true }
+}
+
+/// The system controls the redesigned views use, with text in the three label levels and a
+/// symbol: if any of them comes out wrong here, the renders of the real views cannot be trusted.
+private struct ControlsProbe: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: "Primary label").foregroundStyle(.primary)
+            Text(verbatim: "Secondary label").foregroundStyle(.secondary)
+            Text(verbatim: "Tertiary label").foregroundStyle(.tertiary)
+            Label {
+                Text(verbatim: "Caution with a symbol")
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .foregroundStyle(Tone.caution)
+            Toggle(isOn: .constant(true)) { Text(verbatim: "Switch, on") }.toggleStyle(.switch)
+            Toggle(isOn: .constant(false)) { Text(verbatim: "Switch, off") }.toggleStyle(.switch)
+            Picker(selection: .constant(0)) {
+                Text(verbatim: "Shut Down").tag(0)
+                Text(verbatim: "Sleep").tag(1)
+            } label: {
+                Text(verbatim: "End action")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            HStack {
+                Menu {
+                    Button {} label: { Text(verbatim: "Item") }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                Button {} label: { Text(verbatim: "Bordered") }.buttonStyle(.bordered)
+                Button {} label: { Text(verbatim: "Prominent") }.glassButton(prominent: true, tint: Tone.caution)
+            }
+            Stepper(value: .constant(3)) { Text(verbatim: "Stepper 3").monospacedDigit() }
+            Text(verbatim: "43").font(.countdownNumeral)
+        }
+        .padding(16)
+        .frame(width: Metrics.panelWidth, alignment: .leading)
     }
 }
 
@@ -378,12 +529,12 @@ private struct GlyphSheet: View {
                     bar(row.1, count: row.2, light: false)
                     Image(nsImage: row.1.image()).resizable().renderingMode(.template).interpolation(.none)
                         .foregroundStyle(.white).frame(width: 72, height: 72)
-                        .background(Color(hex: 0x15191B))
+                        .background(Color(white: 0.09))
                 }
             }
         }
         .padding(16)
-        .background(Color(hex: 0x070C0C))
+        .background(Color(white: 0.04))
     }
 
     private func bar(_ glyph: MenuBarGlyph, count: Int?, light: Bool) -> some View {
@@ -396,6 +547,6 @@ private struct GlyphSheet: View {
         }
         .padding(.horizontal, 6)
         .frame(width: 70, height: 24, alignment: .leading)
-        .background(light ? Color(hex: 0xF6F7F9) : Color(hex: 0x23252C))
+        .background(light ? Color(white: 0.965) : Color(white: 0.15))
     }
 }

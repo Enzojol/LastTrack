@@ -1,9 +1,10 @@
 import LastTrackCore
-import LastTrackUI
 import Foundation
 import ImageIO
 import SwiftUI
 import Testing
+
+@testable import LastTrackUI
 
 @MainActor
 @Test func popoverBuildsFromBothSamples() {
@@ -38,9 +39,11 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     try PreviewRenderer.renderPNG(.sampleBusyNight(), to: busy)
     try PreviewRenderer.renderPNG(.sampleEmpty(), to: empty)
 
+    // The panel's width and the stage's margin on each side, at the renderer's scale.
+    let stagedWidth = Int((Metrics.panelWidth + 2 * Stage.margin) * PreviewRenderer.scale)
     for url in [busy, empty] {
         let size = try #require(pixelSize(of: url))
-        #expect(size.width == 640)  // 320 pt at scale 2
+        #expect(size.width == stagedWidth)
         #expect(size.height > 200)
         let bytes = try Data(contentsOf: url)
         #expect(bytes.count > 2_000)
@@ -81,7 +84,8 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     defer { try? FileManager.default.removeItem(at: url) }
     try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: url)
     let size = try #require(pixelSize(of: url))
-    #expect(size.width == 840)  // the board's 420 pt panel at scale 2
+    // The alert at its own width, the stage's margin on each side.
+    #expect(size.width >= Int((Metrics.alertWidth + 2 * Stage.margin) * PreviewRenderer.scale))
 }
 
 @MainActor

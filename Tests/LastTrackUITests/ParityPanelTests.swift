@@ -246,11 +246,11 @@ private func pixelHeight(of url: URL) throws -> Int {
 }
 
 @MainActor
-@Test func theNewWindowsRenderInBothLanguagesAndAppearances() throws {
+@Test func theNewWindowsRenderInBothLanguagesAndAppearances() async throws {
     Typeface.register(folder: fontsFolder)
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-windows-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
-    let files = try PreviewRenderer.renderWindowsSet(to: folder, now: Date(timeIntervalSinceReferenceDate: 800_000_000))
+    let files = try await PreviewRenderer.renderWindowsSet(to: folder, now: Date(timeIntervalSinceReferenceDate: 800_000_000))
     #expect(files.count == Language.allCases.count * (2 * 3 + 1))
     #expect(try pixels(of: folder.appending(path: "settings-en-light.png")) != pixels(of: folder.appending(path: "settings-en-dark.png")))
     #expect(try pixels(of: folder.appending(path: "settings-en-dark.png")) != pixels(of: folder.appending(path: "settings-fr-dark.png")))
