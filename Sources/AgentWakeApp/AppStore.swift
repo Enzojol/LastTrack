@@ -370,7 +370,10 @@ final class AppStore {
         updatePrivilege(probed.privilege, at: deps.clock.now())
 
         var notes: [String] = []
-        if deps.dryRun { notes.append("Mode simulation : aucune action système n’est exécutée, tout est écrit dans le journal.") }
+        if deps.dryRun {
+            notes.append("Mode simulation : aucune action système n’est exécutée, tout est écrit dans le journal.")
+            notes.append("La règle sudo n’est pas vérifiée en simulation (elle est supposée installée).")
+        }
         if probed.privilege == .missing {
             notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
         }
@@ -387,7 +390,8 @@ final class AppStore {
 
         let version = ProcessInfo.processInfo.operatingSystemVersion
         return DoctorReport(
-            privilegeRule: probed.privilege, appleEventPermission: probed.appleEvent,
+            // A dry run assumes the rule rather than running sudo, so it cannot vouch for it.
+            privilegeRule: deps.dryRun ? .unknown : probed.privilege, appleEventPermission: probed.appleEvent,
             loginItem: launchAtLogin ? .enabled : .disabled,
             appVersion: AgentWakeVersion.current, cliVersion: AgentWakeVersion.current,
             macOSVersion: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",

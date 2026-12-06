@@ -204,6 +204,7 @@ private struct Harness {
     #expect(!doctor.ownsSleepDisabled)
     #expect(doctor.appVersion == AgentWakeVersion.current)
     #expect(doctor.loginItem == .disabled)
+    #expect(doctor.privilegeRule == .unknown, "a dry run never probes sudo")
     #expect(!doctor.notes.isEmpty)
 }
 
