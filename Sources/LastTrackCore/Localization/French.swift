@@ -628,6 +628,7 @@ public struct French: Localization {
         case .lidHoldReleased(.timeLimit(let hours)): "Maintenu \(hours) h, la durée maximale : \(canSleep)"
         case .endActionCancelled(_, .uncertainSession): "L’état d’une session est inconnu : \(stopped)"
         case .endActionCancelled(_, .scanFailed): "Les sessions sont illisibles : \(stopped)"
+        case .endActionCancelled(_, .sleepBlocked): "La veille est toujours désactivée sur ce Mac : il reste éveillé et l’interrupteur est éteint."
         }
         return fr(text)
     }

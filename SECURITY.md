@@ -124,7 +124,7 @@ Beyond the rule, the shutdown sends a standard Apple event to the login window. 
 
 **Notifications** go through the system notification centre and are off until you turn them on in Settings; that click is the only time macOS is asked (the command line and the socket never ask). They carry the event, and, unless you turn on "Hide session names", the session's name; never message contents. Clicking one only opens the panel. If the system refuses (a build without a Developer ID may be refused), the Settings window says so and nothing else changes. In a dry run a notification is a log line.
 
-**The sleep end action** uses no privilege and no Automation permission. When the countdown ends the policy has already released every hold the app owns, then the app runs `pmset sleepnow`, the same unprivileged call the shutdown follow-up uses. It is not covered by the sudoers rule and does not need to be. The action fires once; the switch is off afterwards.
+**The sleep end action** uses no privilege and no Automation permission. When the countdown ends the policy has already released every hold the app owns, then the app runs `pmset sleepnow`, the same unprivileged call the shutdown follow-up uses. If `SleepDisabled` still reads 1 at that moment (its release failed or did not take), the app does not run it, since it would not sleep the Mac anyway: it logs that, and says so in a notification when those are on. It is not covered by the sudoers rule and does not need to be. The action fires once; the switch is off afterwards.
 
 **The display hold** (`keepDisplayOn`, off by default) is an IOKit power assertion, released when the work ends or the lid closes.
 

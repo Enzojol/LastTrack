@@ -56,6 +56,9 @@ public enum EndActionCancelReason: String, Equatable, Sendable, Codable, CaseIte
     case uncertainSession
     /// The sessions could not be read.
     case scanFailed
+    /// The countdown of the end action `sleep` reached zero, but SleepDisabled still read 1 (its
+    /// release failed or did not take), so the Mac was not asked to sleep: `pmset sleepnow` obeys it.
+    case sleepBlocked
 }
 
 /// Something worth a system notification, decided by the policy (`PolicyEffect.notify`), filtered

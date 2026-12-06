@@ -1210,9 +1210,12 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
 }
 
 @MainActor
-private func scriptedHarness(privilege: PrivilegeStatus = .installed) throws -> (Harness, ScriptedPower) {
+private func scriptedHarness(
+    privilege: PrivilegeStatus = .installed, notifier: any Notifying = RecordingNotifier(authorization: .unavailable),
+    extras: AppExtras = AppExtras()
+) throws -> (Harness, ScriptedPower) {
     let box = Box<ScriptedPower>()
-    let h = try Harness(dryRun: false, controller: { paths, clock in
+    let h = try Harness(dryRun: false, notifier: notifier, extras: extras, controller: { paths, clock in
         let power = ScriptedPower(paths: paths, clock: clock, privilege: privilege)
         box.value = power
         return power
@@ -1603,4 +1606,33 @@ private struct CodexProvider: AgentProviding {
     #expect(await notifier.requestAuthorization() == .unavailable)
     #expect(SystemNotifier.map(.denied) == .denied)
     #expect(SystemNotifier.map(.provisional) == .authorized)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func theSleepIsNotAskedForWhenTheReleaseBeforeItFailed(permissionMissing: Bool) async throws {
+    let extras = AppExtras()
+    let notifier = TextNotifier()
+    let (h, power) = try scriptedHarness(notifier: notifier, extras: extras)
+    defer { h.cleanUp() }
+    await h.store.execute(.saveSettings(Settings(endAction: .sleep, notificationsEnabled: true)))
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: nil))
+    #expect(h.store.readings.sleepDisabled)
+    power.with { if permissionMissing { $0.releaseNeedsPermission = true } else { $0.releaseSticks = true } }
+
+    // What the policy emits when the sleep countdown reaches zero during a lid hold.
+    await h.store.execute(.setSleepDisabled(false))
+    await h.store.execute(.sleep)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(extras.sleeper.requests == 0, "pmset sleepnow obeys SleepDisabled: not asked")
+    #expect(h.log.lines.contains("end action: sleep skipped, SleepDisabled still reads 1"))
+    #expect(notifier.texts.map(\.body) == [L10n.current.notificationBody(.endActionCancelled(action: .sleep, reason: .sleepBlocked), name: nil)])
+
+    // A release that takes lets the sleep through.
+    power.with { $0.releaseNeedsPermission = false; $0.releaseSticks = false }
+    await h.store.execute(.setSleepDisabled(false))
+    await h.store.execute(.sleep)
+    for _ in 0..<50 where extras.sleeper.requests == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(extras.sleeper.requests == 1)
 }

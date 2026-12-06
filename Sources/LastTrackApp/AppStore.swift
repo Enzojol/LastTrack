@@ -427,6 +427,13 @@ final class AppStore {
         case .sleep:
             // The policy released every hold just before this; the sleep path needs no privilege.
             countdown.hide()
+            // `pmset sleepnow` obeys SleepDisabled and still exits 0: when the release just before
+            // failed or did not take, asking would only log a sleep that never happens.
+            guard !readings.sleepDisabled else {
+                log.log("end action: sleep skipped, SleepDisabled still reads 1")
+                await notify(.endActionCancelled(action: .sleep, reason: .sleepBlocked))
+                return
+            }
             log.log(deps.dryRun ? "end action: sleep (dry run)" : "end action: sleep")
             let sleeper = deps.sleeper
             Task.detached {
