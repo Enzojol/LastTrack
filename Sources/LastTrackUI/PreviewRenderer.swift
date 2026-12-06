@@ -73,6 +73,7 @@ public enum PreviewRenderer {
         case manualHold = "manual-hold"
         case mixedTools = "mixed-tools"
         case profiles
+        case profilesWithTools = "profiles-tools"
         case capReleased = "cap-released"
         case uncertain
         case notificationHint = "notification-hint"
@@ -184,6 +185,15 @@ public enum PreviewRenderer {
             state.waiting = [.init(id: "pw", name: "Release notes", since: now - 3 * 60, pid: 6400, profile: ".claude-work")]
             state.agentCount = 3
             state.showsProfiles = true
+        case .profilesWithTools:
+            // Two Claude folders and a Codex session: the tool and the folder share one mark.
+            state = reviewState(for: .profiles, now: now)
+            state.sessions[1].profile = ".claude-client-acme-corporation"
+            state.sessions.append(.init(
+                id: "codex-0193", name: "billing-service", since: now - 18 * 60, pid: 5120,
+                cwd: "/Users/me/Code/billing-service", kind: .codex, source: .rollout))
+            state.agentCount = 4
+            state.showsToolBadges = true
         case .capReleased:
             // The lid-closed hold ran for its 12 hours: released, the switch still on.
             state.sessions = Array(state.sessions.prefix(1))

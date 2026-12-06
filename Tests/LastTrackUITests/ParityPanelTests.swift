@@ -114,6 +114,25 @@ private let fontsFolder = URL(filePath: #filePath)
     #expect(RowMarks(waiting: waiting, in: state).noteLines.isEmpty)
 }
 
+@Test func aToolAndAFolderShareOneShortMarkSoTheNameKeepsTheRoom() throws {
+    var state = PopoverState.sampleEmpty()
+    state.showsToolBadges = true
+    state.showsProfiles = true
+    let badge = L10n.current.agentKindBadge(.claudeCode)
+    func mark(_ profile: String?) -> String? {
+        RowMarks(session: PopoverState.SessionRow(id: "r", name: "Portfolio redesign", since: Date(), pid: 8, profile: profile), in: state).shown
+    }
+    #expect(mark(".claude-work") == "\(badge) · work")
+    #expect(mark(".claude") == badge, "the default folder adds nothing")
+    #expect(mark(nil) == badge)
+    let long = try #require(mark(".claude-client-acme-corporation"))
+    #expect(long.count == RowMarks.maxMarkLength && long.hasSuffix("…") && long.hasPrefix("\(badge) · client"))
+
+    state.showsToolBadges = false
+    #expect(mark(".claude-work") == ".claude-work", "folders alone keep their full name")
+    #expect(mark(".claude-client-acme-corporation")?.count == RowMarks.maxMarkLength)
+}
+
 @Test func theRowTooltipNamesTheProjectFolder() {
     #expect(RowMarks.tooltip(name: "Audit", cwd: "") == "Audit")
     let tip = RowMarks.tooltip(name: "Audit", cwd: NSHomeDirectory() + "/Code/audit")

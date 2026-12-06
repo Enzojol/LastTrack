@@ -332,10 +332,36 @@ struct RowMarks: Equatable {
         processOnly ? [L10n.current.processOnlyNote] : []
     }
 
-    /// The marks after the name: the tool, then the profile.
+    /// The one mark after the name. With both a tool and a folder it reads "CLAUDE · work" (the
+    /// default folder adds nothing), so the session's name, the row's main information, keeps the
+    /// room; a folder is the owner's own name and is cut to `maxMarkLength`.
+    var shown: String? {
+        switch (badge, profile) {
+        case (let badge?, let profile?):
+            Self.shortProfile(profile).map { Self.capped("\(badge) · \($0)") } ?? badge
+        case (let badge?, nil): badge
+        case (nil, let profile?): Self.capped(profile)
+        case (nil, nil): nil
+        }
+    }
+
+    static let maxMarkLength = 16
+
+    /// ".claude-work" -> "work", ".claude" (the default folder) -> nil, ".acme" -> "acme".
+    static func shortProfile(_ profile: String) -> String? {
+        var short = Substring(profile)
+        while short.hasPrefix(".") { short = short.dropFirst() }
+        if short.lowercased() == "claude" || short.isEmpty { return nil }
+        if short.lowercased().hasPrefix("claude-"), short.count > "claude-".count { short = short.dropFirst("claude-".count) }
+        return String(short)
+    }
+
+    static func capped(_ text: String) -> String {
+        text.count <= maxMarkLength ? text : String(text.prefix(maxMarkLength - 1)) + "…"
+    }
+
     @ViewBuilder var view: some View {
-        if let badge { ToolMark(text: badge) }
-        if let profile { ToolMark(text: profile) }
+        if let shown { ToolMark(text: shown) }
     }
 
     /// The row's VoiceOver label with the tool, the profile and the process-only note added.
