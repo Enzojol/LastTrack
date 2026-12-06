@@ -387,10 +387,13 @@ public protocol Localization: Sendable {
     /// "Last Track Settings"
     var settingsWindowTitle: String { get }
     /// Section names of the Settings window, written in capitals: "WHEN EVERYONE IS DONE", "SLEEP AND
-    /// POWER", ... The window shows them in title case.
+    /// POWER", ... The window shows them in sentence case.
     func configSectionTitle(_ section: ConfigSection) -> String
     /// The label of a setting: "Wait before the countdown".
     func configTitle(_ key: ConfigKey) -> String
+    /// What the end-action row shows as its label, since the section header above it already says
+    /// the setting's title: "Action". VoiceOver still hears the full title.
+    var endActionRowLabel: String { get }
     /// One line under the label; nil when the label says it all.
     func configHelp(_ key: ConfigKey) -> String?
     /// A value for a person: "on", "2 min", "sleep", "15%", "no limit", "none", "System".

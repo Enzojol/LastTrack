@@ -668,6 +668,8 @@ public struct English: Localization {
         }
     }
 
+    public let endActionRowLabel = "Action"
+
     public func configHelp(_ key: ConfigKey) -> String? {
         switch key {
         case .grace: "Time with no agent at work before the 60 s countdown starts."
