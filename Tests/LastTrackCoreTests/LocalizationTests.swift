@@ -160,6 +160,14 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     for value in [Bool?.some(true), false, nil] {
         add("passwordAfterSleep(\(String(describing: value)))", strings.passwordAfterSleep(value))
     }
+    for count in [1, 2] {
+        for action in EndAction.allCases {
+            add("uncertainDisplayLine(\(count), \(action))", strings.uncertainDisplayLine(count, action: action))
+        }
+    }
+    for key in [ConfigKey.customAgentNames, .extraClaudeRoots] {
+        add("configEntryPlaceholder(\(key))", strings.configEntryPlaceholder(key))
+    }
     return found
 }
 
@@ -208,6 +216,8 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
             "hold on|off", "hold until <HH:MM>", "config list [--json]",
             // Durations, written the same way in both.
             "2 min", "10 min", "12 h",
+            // The clock-time chooser's minute field.
+            "Minutes",
         ]
         let english = Dictionary(everyString(English()).map { ($0.label, $0.text) }, uniquingKeysWith: { first, _ in first })
         var untranslated: [String] = []

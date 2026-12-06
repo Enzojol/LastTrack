@@ -404,6 +404,19 @@ public protocol Localization: Sendable {
     func passwordAfterSleep(_ immediately: Bool?) -> String
     /// "Lock the screen when the lid closes" is on, but macOS waits before asking for the password.
     var lockWithoutPasswordNote: String { get }
+
+    // MARK: Interface additions (the panel, the Settings window, the clock-time chooser)
+
+    /// On the display while live sessions cannot be judged: "1 session in an unknown state:
+    /// keeps nothing awake, the shutdown waits", worded for the end action.
+    func uncertainDisplayLine(_ count: Int, action: EndAction) -> String
+    /// VoiceOver names of the clock-time chooser's two adjustable fields: "Hour", "Minutes".
+    var clockHourAccessibility: String { get }
+    var clockMinuteAccessibility: String { get }
+    /// Placeholder of the field that adds an entry to a list setting: "command name", "folder path".
+    func configEntryPlaceholder(_ key: ConfigKey) -> String
+    /// VoiceOver hint of a session row: "Brings the app that runs this session to the front"
+    var showOwnerAppHint: String { get }
 }
 
 /// One command or option in the CLI help: what follows the command name, then its description.
