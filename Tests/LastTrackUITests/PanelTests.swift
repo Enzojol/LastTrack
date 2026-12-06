@@ -57,7 +57,7 @@ import Testing
     var model = PanelModel(state)
     #expect(model.lid.detail == .stuck(StuckAwake.line))
     #expect(model.consentLine == AutomationConsent.deniedWarning)
-    #expect(model.problemLine == PopoverState.controlSocketUnavailableLine)
+    #expect(model.problemLine == PanelModel.keepingProductName(PopoverState.controlSocketUnavailableLine))
     #expect(model.badges.last == .init(kind: .dryRun, text: L10n.current.rowDryRun, active: true, caution: true))
     #expect(model.idleSleepLine != nil)
 
@@ -321,6 +321,17 @@ import Testing
     state.dryRun = true
     let cautions = Dictionary(uniqueKeysWithValues: PanelModel(state).shownBadges.map { ($0.kind, $0.caution) })
     #expect(cautions == [.lidHold: false, .shutdown: true, .manualHold: false, .dryRun: true])
+}
+
+@Test(arguments: Language.allCases)
+func theProductNameNeverBreaksAcrossLinesInAPanelSentence(language: Language) throws {
+    try Language.withLanguage(language) {
+        var state = PopoverState.sampleEmpty()
+        state.controlSocketUnavailable = true
+        let line = try #require(PanelModel(state).problemLine)
+        #expect(line.contains("Last\u{00A0}Track"))
+        #expect(!line.contains("Last Track"))
+    }
 }
 
 @Test(arguments: Language.allCases)

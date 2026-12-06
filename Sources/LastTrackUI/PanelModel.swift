@@ -1,3 +1,4 @@
+import Foundation
 import LastTrackCore
 
 /// What the menu-bar panel shows for a `PopoverState`, decided in one place so every state has a
@@ -182,17 +183,25 @@ struct PanelModel: Equatable {
             title: strings.lidAwakeSwitchTitle, isOn: state.lidAwake.switchIsOn, indicator: lidIndicator,
             caution: false, detail: lidDetail)
 
-        consentLine = state.automationConsentLine
-        problemLine = state.controlSocketProblem
+        consentLine = state.automationConsentLine.map(Self.keepingProductName)
+        problemLine = state.controlSocketProblem.map(Self.keepingProductName)
         // With nobody listed, the manual hold is what prevents idle sleep: the line says so
         // rather than blaming agents.
         idleSleepLine = state.idleSleepLine.map { line in
-            state.manualHold != nil && state.isEmpty ? strings.manualHoldPreventsSleepLine : line
+            Self.keepingProductName(state.manualHold != nil && state.isEmpty ? strings.manualHoldPreventsSleepLine : line)
         }
         powerLine = state.power.summary
         selector = Selector(action: state.endAction, locked: state.endActionLocked)
         notificationHint = state.showsNotificationHint
-        uncertainLine = state.uncertainLine
-        displayHeldLine = state.displayHeldLine
+        uncertainLine = state.uncertainLine.map(Self.keepingProductName)
+        displayHeldLine = state.displayHeldLine.map(Self.keepingProductName)
+    }
+
+    /// The text with the product name's space made a no-break space, so a line never breaks inside
+    /// the name. The words themselves stay as the language tables write them.
+    static func keepingProductName(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: LastTrackVersion.appName,
+            with: LastTrackVersion.appName.replacingOccurrences(of: " ", with: "\u{00A0}"))
     }
 }
