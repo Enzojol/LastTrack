@@ -13,6 +13,7 @@ APP_EXECUTABLE="AgentWakeApp"
 CLI_NAME="agentwake"
 
 BASICS_SWIFT="$ROOT/Sources/AgentWakeCore/Basics.swift"
+LANGUAGE_SWIFT="$ROOT/Sources/AgentWakeCore/Localization/Language.swift"
 BUILD_DIR="$ROOT/build"
 DIST_DIR="$ROOT/dist"
 APP_BUNDLE="$BUILD_DIR/$PRODUCT_NAME.app"
@@ -34,5 +35,14 @@ min_system_version() {
     local value
     value="$(sed -n 's/.*\.macOS("\([0-9][0-9.]*\)").*/\1/p' "$ROOT/Package.swift" | head -n 1)"
     [[ -n "$value" ]] || { echo "cannot read the macOS platform from Package.swift" >&2; return 1; }
+    printf '%s\n' "$value"
+}
+
+# ISO codes of the languages the app speaks, one per line, from the cases of `Language`
+# (`case french = "fr"`). English comes first: it is the base language.
+app_languages() {
+    local value
+    value="$(sed -n 's/^[[:space:]]*case [a-zA-Z]* = "\([a-z][a-z]\)".*/\1/p' "$LANGUAGE_SWIFT")"
+    [[ -n "$value" ]] || { echo "cannot read the languages from $LANGUAGE_SWIFT" >&2; return 1; }
     printf '%s\n' "$value"
 }

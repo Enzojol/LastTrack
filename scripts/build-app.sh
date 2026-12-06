@@ -16,7 +16,11 @@
 #                      `xcrun notarytool store-credentials <profile>`
 #   COPYRIGHT_HOLDER   text after the year in NSHumanReadableCopyright (default below)
 #   COPYRIGHT_YEAR     year in NSHumanReadableCopyright (default 2026, fixed for repeatable builds)
-#   DEVELOPMENT_REGION CFBundleDevelopmentRegion (default fr, the language the interface is written in)
+#   DEVELOPMENT_REGION CFBundleDevelopmentRegion (default en, the base language of the interface)
+#
+# CFBundleLocalizations lists the languages of `Language` in Sources/AgentWakeCore/Localization, so
+# that System Settings offers a per-app language. The strings themselves are Swift code, not
+# .lproj resources.
 #
 # The notarization path was written from Apple's documentation and has never been run: it needs a
 # paid Apple Developer account, a Developer ID Application certificate and stored credentials, none
@@ -30,7 +34,12 @@ BUNDLE_ID="$(bundle_identifier)"
 MIN_OS="$(min_system_version)"
 COPYRIGHT_YEAR="${COPYRIGHT_YEAR:-2026}"
 COPYRIGHT_HOLDER="${COPYRIGHT_HOLDER:-$PRODUCT_NAME contributors}"
-DEVELOPMENT_REGION="${DEVELOPMENT_REGION:-fr}"
+DEVELOPMENT_REGION="${DEVELOPMENT_REGION:-en}"
+LOCALIZATIONS=""
+while IFS= read -r code; do
+    LOCALIZATIONS="$LOCALIZATIONS        <string>$code</string>
+"
+done < <(app_languages)
 SIGN_ID="${CODESIGN_IDENTITY:-}"
 [[ "$SIGN_ID" == "-" ]] && SIGN_ID=""
 NOTARIZE="${NOTARIZE:-0}"
@@ -72,6 +81,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>${VERSION}</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>${DEVELOPMENT_REGION}</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+${LOCALIZATIONS}    </array>
     <key>LSMinimumSystemVersion</key>
     <string>${MIN_OS}</string>
     <key>LSApplicationCategoryType</key>
