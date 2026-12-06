@@ -2,11 +2,12 @@ import AgentWakeCore
 import Foundation
 import Testing
 
-/// Removes a throwaway suite and its plist, which cfprefsd would otherwise leave in ~/Library/Preferences.
-func discardDefaults(_ suite: String) {
-    UserDefaults.standard.removePersistentDomain(forName: suite)
-    CFPreferencesAppSynchronize(suite as CFString)
-    try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(suite).plist")
+/// A suite named by an absolute path is stored at that path, so a throwaway suite lives in a temp
+/// folder instead of leaving a plist in ~/Library/Preferences.
+func throwawaySuite() -> (name: String, folder: URL) {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "aw-prefs-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return (folder.appending(path: "settings").path, folder)
 }
 
 @Suite struct SettingsDefaults {
@@ -20,9 +21,9 @@ func discardDefaults(_ suite: String) {
     }
 
     @Test func userDefaultsRoundTrip() throws {
-        let suite = "agentwake-tests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { discardDefaults(suite) }
+        let suite = throwawaySuite()
+        let defaults = try #require(UserDefaults(suiteName: suite.name))
+        defer { try? FileManager.default.removeItem(at: suite.folder) }
 
         #expect(Settings.load(from: defaults) == .defaults)
 
@@ -32,9 +33,9 @@ func discardDefaults(_ suite: String) {
     }
 
     @Test func malformedValuesFallBackOrClamp() throws {
-        let suite = "agentwake-tests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { discardDefaults(suite) }
+        let suite = throwawaySuite()
+        let defaults = try #require(UserDefaults(suiteName: suite.name))
+        defer { try? FileManager.default.removeItem(at: suite.folder) }
         defaults.set("sometimes", forKey: Settings.Key.lidAwakeScope)
         defaults.set(400, forKey: Settings.Key.batteryFloor)
         defaults.set(-10.0, forKey: Settings.Key.grace)

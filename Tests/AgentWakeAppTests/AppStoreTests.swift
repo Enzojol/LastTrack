@@ -49,7 +49,8 @@ private struct Harness {
     init(privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil) throws {
         home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        suite = "com.agentwake.tests.\(UUID().uuidString)"
+        // An absolute-path suite is stored inside `home`, so cleaning up removes it too.
+        suite = home.appending(path: "settings").path
         clock = ManualWallClock(Date(timeIntervalSince1970: 1_800_000_000))
         snapshots = SnapshotBox(snapshot ?? .empty(at: clock.now()))
         log = MemoryEventLog()
@@ -64,9 +65,6 @@ private struct Harness {
     }
 
     func cleanUp() {
-        UserDefaults.standard.removePersistentDomain(forName: suite)
-        CFPreferencesAppSynchronize(suite as CFString)
-        try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(suite).plist")
         try? FileManager.default.removeItem(at: home)
     }
 
