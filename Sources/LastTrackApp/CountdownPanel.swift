@@ -8,21 +8,30 @@ import SwiftUI
 @MainActor
 protocol CountdownPresenting: AnyObject {
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void)
+    /// The end action's countdown, worded for `kind`, with or without its sound.
+    func show(endsAt: Date, kind: CountdownKind, sound: Bool, onCancel: @escaping @MainActor @Sendable () -> Void)
     /// After the shutdown fired: the follow-up puts the Mac to sleep at `sleepAt` if it is still on.
     func showPending(sleepAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void)
     func hide()
     var isVisible: Bool { get }
 }
 
-/// The app's own floating window, centred, above other windows and on every Space. Notifications
-/// are not an option: they are refused for an ad hoc signed app on this Mac.
+extension CountdownPresenting {
+    func show(endsAt: Date, kind: CountdownKind, sound: Bool, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        show(endsAt: endsAt, onCancel: onCancel)
+    }
+}
+
+/// The app's own floating window, centred, above other windows and on every Space. Never a
+/// notification: a countdown must be seen and cancellable at once, and notifications may be off or
+/// refused by macOS for a build without a Developer ID.
 @MainActor
 final class CountdownPanelController: CountdownPresenting {
     /// A dry run plays no sound and labels the panel "simulation".
     let dryRun: Bool
     private var panel: NSPanel?
     private var endsAt: Date?
-    private var pending = false
+    private var kind: CountdownKind = .endAction(.shutdown)
     private var bellTask: Task<Void, Never>?
 
     var isVisible: Bool { panel?.isVisible ?? false }
@@ -32,26 +41,33 @@ final class CountdownPanelController: CountdownPresenting {
     }
 
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
-        present(endsAt: endsAt, pending: false, onCancel: onCancel)
+        present(endsAt: endsAt, kind: .endAction(.shutdown), sound: true, onCancel: onCancel)
+    }
+
+    func show(endsAt: Date, kind: CountdownKind, sound: Bool, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        present(endsAt: endsAt, kind: kind, sound: sound, onCancel: onCancel)
     }
 
     func showPending(sleepAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
-        present(endsAt: sleepAt, pending: true, onCancel: onCancel)
+        present(endsAt: sleepAt, kind: .pendingSleep, sound: false, onCancel: onCancel)
     }
 
-    private func present(endsAt: Date, pending: Bool, onCancel: @escaping @MainActor @Sendable () -> Void) {
-        if isVisible, self.endsAt == endsAt, self.pending == pending { return }
+    private func present(
+        endsAt: Date, kind: CountdownKind, sound: Bool, onCancel: @escaping @MainActor @Sendable () -> Void
+    ) {
+        if isVisible, self.endsAt == endsAt, self.kind == kind { return }
         self.endsAt = endsAt
-        self.pending = pending
+        self.kind = kind
         let panel = panel ?? makePanel()
         self.panel = panel
         panel.contentView = NSHostingView(
-            rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, pending: pending, onCancel: onCancel))
+            rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, kind: kind, onCancel: onCancel))
         panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: CountdownPanelView.width, height: 400))
         panel.center()
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        if !dryRun, !pending { ring(endsAt: endsAt) }
+        // `Settings.countdownSound`; a dry run and the follow-up never ring.
+        if !dryRun, sound, kind != .pendingSleep { ring(endsAt: endsAt) }
     }
 
     func hide() {
@@ -104,7 +120,7 @@ private final class KeyablePanel: NSPanel {
 private struct TickingCountdown: View {
     let endsAt: Date
     let simulation: Bool
-    let pending: Bool
+    let kind: CountdownKind
     let onCancel: @MainActor @Sendable () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -114,7 +130,7 @@ private struct TickingCountdown: View {
             let left = max(0, endsAt.timeIntervalSince(context.date))
             let shown = Int(left.rounded(.up))
             CountdownPanelView(
-                secondsLeft: shown, simulation: simulation, pending: pending,
+                secondsLeft: shown, simulation: simulation, kind: kind,
                 sinceChange: Double(shown) - left, onCancel: onCancel)
         }
     }

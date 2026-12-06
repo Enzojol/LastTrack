@@ -8,6 +8,8 @@ import SwiftUI
 public struct ClockChooserView: View {
     public let onStart: @MainActor @Sendable (ManualHoldSpan) -> Void
     public let onCancel: @MainActor @Sendable () -> Void
+    /// Room at the top for the window's buttons when the window's title bar is drawn over.
+    public let topInset: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -20,7 +22,7 @@ public struct ClockChooserView: View {
 
     /// Starts on `initial` rounded up to the next five minutes.
     public init(
-        initial: Date, calendar: Calendar = .current, onStart: @escaping @MainActor @Sendable (ManualHoldSpan) -> Void,
+        initial: Date, calendar: Calendar = .current, topInset: CGFloat = 0, onStart: @escaping @MainActor @Sendable (ManualHoldSpan) -> Void,
         onCancel: @escaping @MainActor @Sendable () -> Void
     ) {
         let start = Self.rounded(initial, calendar: calendar)
@@ -28,6 +30,7 @@ public struct ClockChooserView: View {
         _minute = State(initialValue: start.minute)
         self.onStart = onStart
         self.onCancel = onCancel
+        self.topInset = topInset
     }
 
     /// `date`'s hour and minute, the minute rounded up to the next multiple of five.
@@ -93,6 +96,7 @@ public struct ClockChooserView: View {
             .padding(.top, 2)
         }
         .padding(14)
+        .padding(.top, topInset)
         .frame(width: Self.width)
         .background(Plate(finish: finish, increasedContrast: contrast == .increased).equatable())
     }

@@ -34,6 +34,8 @@ struct AppDependencies: Sendable {
     var notifier: any Notifying = RecordingNotifier(authorization: .unavailable)
     /// A click on a session row.
     var activator: any ApplicationActivating = RecordingApplicationActivator()
+    /// A language chosen in Settings becomes the process language. Off in tests, which share one.
+    var appliesLanguage = false
 
     /// Production wiring; `dryRun` swaps every system action for a log line.
     static func live(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppDependencies {
@@ -65,7 +67,8 @@ struct AppDependencies: Sendable {
             displayHold: PowerModule.displayHold(dryRun: dryRun, log: log),
             screenLocker: PowerModule.screenLocker(dryRun: dryRun, log: log),
             notifier: dryRun ? LoggingNotifier(log: log) : SystemNotifier(),
-            activator: dryRun ? LoggingApplicationActivator(log: log) : SystemApplicationActivator())
+            activator: dryRun ? LoggingApplicationActivator(log: log) : SystemApplicationActivator(),
+            appliesLanguage: true)
     }
 
     /// The bundle the shutdown follow-up reopens: this one when it is an app bundle, else the

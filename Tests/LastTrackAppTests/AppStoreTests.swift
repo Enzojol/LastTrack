@@ -21,8 +21,16 @@ private final class CountdownRecorder: CountdownPresenting {
     var showCount = 0
     var hideCount = 0
     var cancel: (@MainActor @Sendable () -> Void)?
+    var shownKind: CountdownKind?
+    var shownSound: Bool?
 
     var isVisible: Bool { shownEndsAt != nil || pendingSleepAt != nil }
+
+    func show(endsAt: Date, kind: CountdownKind, sound: Bool, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        shownKind = kind
+        shownSound = sound
+        show(endsAt: endsAt, onCancel: onCancel)
+    }
 
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
         if shownEndsAt != endsAt { showCount += 1 }
@@ -98,6 +106,9 @@ private struct Harness {
         supportDirectory: URL? = nil, shutdown: (any ShutdownExecuting)? = nil,
         consent: any AutomationConsentRequesting = NoAutomationConsent(),
         scanGate: ScanGate? = nil,
+        notifier: any Notifying = RecordingNotifier(authorization: .unavailable),
+        activator: any ApplicationActivating = RecordingApplicationActivator(),
+        extras: AppExtras = AppExtras(),
         prepare: (LastTrackPaths, UserDefaults) throws -> Void = { _, _ in },
         controller: ((LastTrackPaths, ManualWallClock) -> any PowerControlling)? = nil
     ) throws {
@@ -119,7 +130,9 @@ private struct Harness {
             scan: { scanGate?.pass(); return snapshots.get() }, power: controller?(paths, clock) ?? power,
             shutdown: shutdown ?? DryRunShutdownExecutor(power: power, log: log), helpers: helpers, consent: consent,
             log: log, clock: clock,
-            dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false)
+            dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false, agentProviders: extras.providers,
+            sleeper: extras.sleeper, displayHold: extras.displayHold, screenLocker: extras.screenLocker,
+            notifier: notifier, activator: activator)
         store = AppStore(dependencies: dependencies, countdown: countdown)
     }
 
@@ -1346,21 +1359,259 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: false))
 }
 
-/// Until the lanes fill them, the new requests are refused as not implemented, and a request for
-/// the end action `sleep` never arms a shutdown.
+// MARK: Features F1 to F11, app side
+
+/// The system doubles a parity test may want to look at afterwards.
+private struct AppExtras {
+    var providers: [any AgentProviding] = []
+    var sleeper = RecordingSystemSleep()
+    var displayHold = RecordingDisplayHold()
+    var screenLocker = RecordingScreenLocker(passwordRequiredImmediately: false)
+}
+
+/// Remembers the words of each notification, which `RecordingNotifier` does not keep.
+private final class TextNotifier: Notifying {
+    private let state = Locked<(texts: [NotificationText], requests: Int)>(([], 0))
+    let answer: NotificationAuthorization
+
+    init(answer: NotificationAuthorization = .authorized) { self.answer = answer }
+
+    func authorization() async -> NotificationAuthorization { state.withLock { $0.requests } > 0 ? answer : .notDetermined }
+    func requestAuthorization() async -> NotificationAuthorization {
+        state.withLock { $0.requests += 1 }
+        return answer
+    }
+    func post(_ event: NotificationEvent, text: NotificationText) async { state.withLock { $0.texts.append(text) } }
+    func setClickHandler(_ handler: @escaping @MainActor @Sendable () -> Void) {}
+
+    var texts: [NotificationText] { state.withLock { $0.texts } }
+    var requests: Int { state.withLock { $0.requests } }
+}
+
+/// A provider that adds one Codex session.
+private struct CodexProvider: AgentProviding {
+    let now: Date
+    func scan(_ context: AgentScanContext) -> AgentProviderResult {
+        AgentProviderResult(sessions: [
+            AgentSession(
+                id: "codex-1", pid: 900, name: "billing-service", status: .busy, since: now - 30, cwd: "/tmp/billing",
+                kind: .codex, source: .rollout)
+        ], claimedPIDs: [900])
+    }
+}
+
 @MainActor
-@Test func newRequestsAreRefusedUntilImplemented() async throws {
+@Test func theNewRequestsAreAnswered() async throws {
     let h = try Harness()
     defer { h.cleanUp() }
-    let requests: [ControlRequest] = [
-        .armShutdown(grace: nil, action: .sleep), .startManualHold(.untilTurnedOff), .stopManualHold, .config,
-        .setConfig(try ConfigAssignment(.grace, .number(30))),
-    ]
-    for request in requests {
-        let response = await h.store.respond(to: request)
-        #expect(!response.ok, "\(request.name)")
-        #expect(response.error?.code == .notImplemented, "\(request.name)")
+    let config = try #require(await h.store.respond(to: .config).config)
+    #expect(config.app == .running)
+    #expect(config.value(.grace) == .number(120))
+    #expect(config.settings.count == ConfigKey.allCases.count)
+
+    let set = await h.store.respond(to: .setConfig(try ConfigAssignment(.grace, .number(300))))
+    #expect(set.ok)
+    #expect(set.config != nil, "a setConfig reply carries every setting after it")
+    #expect(set.status != nil)
+
+    for request: ControlRequest in [.startManualHold(.duration(3600)), .stopManualHold] {
+        let reply = await h.store.respond(to: request)
+        #expect(reply.ok, "\(request.name)")
+        #expect(reply.status != nil, "\(request.name)")
     }
-    let status = try #require(await h.store.respond(to: .status).status)
-    #expect(status.shutdown?.state == "disarmed")
+}
+
+@MainActor
+@Test func armingForSleepNeverAsksForTheAutomationConsent() async throws {
+    let consent = BlockingConsent()
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(.wouldPrompt), consent: consent)
+    defer { h.cleanUp() }
+    // An explicit action on the request.
+    let reply = await h.store.respond(to: .armShutdown(grace: nil, action: .sleep))
+    #expect(reply.ok)
+    #expect(reply.automationConsent == nil)
+    #expect(reply.status?.shutdown?.state == "waitingForAgent")
+    _ = await h.store.respond(to: .disarmShutdown)
+    // The setting, from the panel switch.
+    await h.store.execute(.saveSettings(Settings(endAction: .sleep)))
+    h.store.actions.setShutdownArmed(true)
+    await tick(h)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(consent.callCount == 0)
+    // Nor does the panel warn about a consent the sleep does not need.
+    #expect(h.store.popover.shutdown != .disarmed)
+    #expect(h.store.popover.automationConsentIssue == nil)
+}
+
+@MainActor
+@Test func theEndActionCannotChangeDuringTheCountdown() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.store.endActionLocked)
+    #expect(h.store.popover.endActionLocked)
+    #expect(h.store.settingsState.endActionLocked)
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+    #expect(h.countdown.shownSound == true)
+
+    let refused = await h.store.respond(to: .setConfig(.endAction(.sleep)))
+    #expect(!refused.ok)
+    #expect(refused.error?.code == .refused)
+    #expect(refused.error?.message == L10n.current.endActionLocked)
+    let rearm = await h.store.respond(to: .armShutdown(grace: nil, action: .sleep))
+    #expect(rearm.error?.code == .refused)
+    // The same action is not a change: answered normally.
+    #expect(await h.store.respond(to: .setConfig(.endAction(.shutdown))).ok)
+
+    // From the selector or the window: nothing is queued.
+    h.store.actions.setEndAction(.sleep)
+    #expect(!h.store.pendingCommands.contains(.setConfig(.endAction(.sleep))))
+}
+
+@MainActor
+@Test func aNotificationFollowsItsSwitchesAndNamesTheSessionUnlessHidden() async throws {
+    let notifier = TextNotifier()
+    let h = try Harness(notifier: notifier)
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    await tick(h)
+    let waiting = NotificationEvent.sessionWaiting(sessionID: "s0", name: nil)
+
+    // The master switch is off by default: nothing is posted, the log says so without a name.
+    await h.store.execute(.notify(waiting))
+    #expect(notifier.texts.isEmpty)
+
+    await h.store.execute(.saveSettings(Settings(notificationsEnabled: true)))
+    await h.store.execute(.notify(waiting))
+    #expect(notifier.texts.last?.body.contains("session 0") == true, "the app fills the name the policy left out")
+
+    await h.store.execute(.saveSettings(Settings(notificationsEnabled: true, notificationsHideNames: true)))
+    await h.store.execute(.notify(waiting))
+    #expect(notifier.texts.count == 2)
+    #expect(notifier.texts.last?.body.contains("session 0") == false)
+
+    await h.store.execute(.saveSettings(Settings(notificationsEnabled: true, notifyWaiting: false)))
+    await h.store.execute(.notify(waiting))
+    await h.store.execute(.notify(.allAgentsFinished))
+    #expect(notifier.texts.count == 3, "its own toggle off, the waiting one is skipped; every-agent-done is not")
+    #expect(!h.log.lines.contains { $0.contains("session 0") }, "a session name never reaches the log")
+}
+
+@Test func aDryRunNotificationIsALogLineWithoutAName() async {
+    let log = MemoryEventLog()
+    let notifier = LoggingNotifier(log: log)
+    let event = NotificationEvent.sessionWaiting(sessionID: "s1", name: "Secret project")
+    await notifier.post(event, text: event.text(hideSessionNames: false))
+    #expect(log.lines == ["dry-run: notification sessionWaiting s1"])
+    #expect(await notifier.requestAuthorization() == .unavailable)
+}
+
+@MainActor
+@Test func onlyTheSettingsSwitchAsksForThePermissionAndARefusalIsShown() async throws {
+    let notifier = TextNotifier(answer: .denied)
+    let h = try Harness(notifier: notifier)
+    defer { h.cleanUp() }
+    _ = h.store.start()
+    defer { h.store.stop() }
+    for _ in 0..<3 { await tick(h) }
+    await h.store.refreshNotificationAuthorization()
+    _ = await h.store.doctorReport()
+    #expect(notifier.requests == 0, "ticks, doctor and reads never ask")
+    #expect(h.store.notificationAuthorization == .notDetermined)
+
+    await h.store.setNotifications(true)
+    #expect(notifier.requests == 1)
+    #expect(h.store.notificationAuthorization == .denied)
+    #expect(h.store.pendingCommands.contains(.setConfig(try ConfigAssignment(.notifications, .bool(true)))))
+    // A later read that says "not asked" does not hide the refusal seen in this run.
+    await h.store.refreshNotificationAuthorization()
+    #expect(h.store.notificationAuthorization == .denied)
+}
+
+@MainActor
+@Test func notNowHidesTheHintAndIsSaved() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    await tick(h)
+    #expect(h.store.popover.showsNotificationHint)
+    h.store.actions.dismissNotificationHint()
+    #expect(!h.store.popover.showsNotificationHint, "gone at once, before the tick")
+    await tick(h)
+    #expect(h.store.settings.notificationHintDismissed)
+    #expect(!h.store.popover.showsNotificationHint)
+    #expect(Settings.load(from: try #require(UserDefaults(suiteName: h.suite))).notificationHintDismissed)
+}
+
+@MainActor
+@Test func aRowClickAsksForTheOwnerAppOfItsProcess() async throws {
+    let activator = RecordingApplicationActivator()
+    let h = try Harness(activator: activator)
+    defer { h.cleanUp() }
+    h.store.actions.showSessionApp(4410)
+    h.store.actions.showSessionApp(0)
+    #expect(activator.activated == [4410])
+}
+
+@Test func theOwnerAppIsTheFirstRegularApplicationUpTheTree() {
+    // claude 500 -> zsh 400 -> login 300 -> Terminal 200 -> launchd 1
+    let parents: [Int32: Int32] = [500: 400, 400: 300, 300: 200, 200: 1]
+    let walk = { (pid: Int32, apps: Set<Int32>) in
+        SystemApplicationActivator.owningApplicationPID(from: pid, parent: { parents[$0] }, isRegularApplication: apps.contains)
+    }
+    #expect(walk(500, [200]) == 200)
+    #expect(walk(500, []) == nil, "under launchd only (tmux): nothing")
+    #expect(walk(500, [400, 200]) == 400, "the nearest one")
+    let loop: [Int32: Int32] = [10: 11, 11: 10]
+    #expect(SystemApplicationActivator.owningApplicationPID(from: 10, parent: { loop[$0] }, isRegularApplication: { _ in false }) == nil)
+}
+
+@MainActor
+@Test func theNewEffectsReachTheirSeams() async throws {
+    let extras = AppExtras()
+    let h = try Harness(extras: extras)
+    defer { h.cleanUp() }
+    await h.store.execute(.holdDisplayAssertion(true))
+    await h.store.execute(.holdDisplayAssertion(false))
+    #expect(extras.displayHold.history == [true, false])
+    await h.store.execute(.lockScreen)
+    #expect(extras.screenLocker.locks == 1)
+    await h.store.execute(.sleep)
+    for _ in 0..<50 where extras.sleeper.requests == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(extras.sleeper.requests == 1)
+    #expect(h.log.lines.contains("end action: sleep (dry run)"))
+}
+
+@MainActor
+@Test func providersAreMergedIntoEachTick() async throws {
+    let h = try Harness(extras: AppExtras(providers: [CodexProvider(now: Date(timeIntervalSince1970: 1_800_000_000))]))
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    await tick(h)
+    #expect(h.store.snapshot.sessions.map(\.id) == ["s0", "codex-1"])
+    #expect(h.store.popover.showsToolBadges)
+    #expect(h.store.popover.sessions.contains { $0.kind == .codex && $0.source == .rollout })
+}
+
+@MainActor
+@Test func doctorReportsTheNewRows() async throws {
+    let h = try Harness(notifier: RecordingNotifier(authorization: .authorized))
+    defer { h.cleanUp() }
+    let doctor = await h.store.doctorReport()
+    #expect(doctor.notificationAuthorization == .authorized)
+    #expect(doctor.claudeRoots == [h.store.dependencies.paths.claudeDirectory.path(percentEncoded: false)])
+    #expect(doctor.passwordRequiredImmediately == false)
+    #expect(doctor.notes.contains(L10n.current.lockWithoutPasswordNote), "lock on lid close is on by default")
+}
+
+@MainActor
+@Test func theSystemNotifierStaysAwayFromTheCentreOutsideAnAppBundle() async {
+    #expect(!SystemNotifier.canUseCenter(bundle: .main))
+    let notifier = SystemNotifier()
+    #expect(await notifier.authorization() == .unavailable)
+    #expect(await notifier.requestAuthorization() == .unavailable)
+    #expect(SystemNotifier.map(.denied) == .denied)
+    #expect(SystemNotifier.map(.provisional) == .authorized)
 }
