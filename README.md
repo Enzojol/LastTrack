@@ -9,7 +9,7 @@
 **A macOS menu-bar app that shows which coding agents are working right now (Claude Code, Codex and other agent tools), keeps the Mac awake while they do, and can shut it down or put it to sleep once the last one is done.**
 
 <p align="center">
-  <img src="docs/images/popover-dark.png" alt="The popover in Dark mode: a dot-matrix display listing two working sessions as tracks, with their subagents and seven-segment times, a waiting session in amber, and two slide switches below" width="320">
+  <img src="docs/images/popover-dark.png" alt="The popover in Dark mode: a dot-matrix display listing five agents at work as tracks, tagged Claude, Codex and Other, with seven-segment times, a waiting session in amber, and two slide switches below, the first with a Shut down or Sleep selector" width="320">
   <img src="docs/images/popover-light.png" alt="The same popover in Light mode, on an aluminium plate" width="320">
 </p>
 
@@ -17,11 +17,16 @@
 
 **See who is working.** The menu-bar icon shows how many agents are working. The popover lists only the working sessions, each with the subagents and workflow agents running under it, the background commands it started, and how long each has been going. Sessions that are waiting for an answer from you are listed after them as paused tracks, in amber. Codex sessions are read from Codex's own files, and other agent tools (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp and the names you add) are watched by their process. Clicking a row brings the terminal or editor that runs it to the front.
 
-**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 %, when the Mac runs hot, or after 12 hours in a row. With no agent at all, "Keep Awake" in the panel menu holds the Mac awake for 1 to 8 hours, until a time, or until you stop it.
+**Keep the Mac awake.** While agents work, and for 60 seconds after, the app stops macOS from going to idle sleep. This needs no permission and is on by default. A second switch keeps the Mac running with the lid closed, either only while agents work or until you switch it off. It lets go on its own when the battery is under 15 %, when the Mac runs hot, or after 12 hours in a row (1 to 72, or no limit). With no agent at all, "Keep Awake" in the panel menu holds the Mac awake for 1, 2, 4 or 8 hours, until a time, or until you stop it; it is lit on the display with the time left, counts as work for every hold and for an armed end action, and is forgotten when the app restarts. Two options are off or on as you like: keep the display on while agents work (off), and lock the screen when the lid closes during the lid-closed hold, with no external display (on).
 
-**Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save. A selector next to the switch makes it put the Mac to sleep instead.
+**Close up after the last one.** A third switch shuts the Mac down once every agent has finished. It is never armed at launch. After the last agent has been idle for a grace period (2 minutes by default), a panel with a sound and a large cancel button counts down 60 seconds, then macOS is asked to shut down in the normal way so apps can offer to save. A selector next to the switch makes it put the Mac to sleep instead: same grace, same countdown, no Automation dialog. Either way it fires once and the switch is off afterwards.
 
 **Tell you when it matters.** Once you turn notifications on in Settings, the app can tell you when every agent is done, when a session has been waiting for you for 30 seconds, when the lid-closed hold lets go, and when a guard stops the countdown. Each one has its own switch, and session names can be hidden. Every setting is in a Settings window drawn in the same front-panel style, and in `lasttrack config`.
+
+<p align="center">
+  <img src="docs/images/manual-hold.png" alt="The popover with nobody at work and a lit legend, Keep awake 1 h 59, under the other three legends; the line at the bottom says idle sleep is prevented, kept awake by hand" width="280">
+  <img src="docs/images/settings.png" alt="The Settings window, in the same front-panel style: end action selector, grace, battery floor, lid-closed time limit, switches, notifications and their toggles, other agent commands, other Claude Code folders, countdown sound and language" width="280">
+</p>
 
 A command-line client, `lasttrack`, and a Claude Code skill let an agent read the same state and flip the same switches.
 
@@ -31,7 +36,8 @@ The popover is drawn as the front panel of a mid-2000s mini hi-fi: the agents at
 
 <p align="center">
   <img src="docs/images/popover-motion.gif" alt="Two seconds of the popover while agents work: the level bars move, the waiting session's pause mark breathes, and a subagent's time ticks from 52 to 54 seconds" width="320">
-  <img src="docs/images/countdown.png" alt="The countdown panel: SHUTTING DOWN, 43 seconds in large amber seven-segment digits, a draining rule, and a full-width Cancel key" width="420">
+  <img src="docs/images/countdown.png" alt="The countdown panel: SHUTTING DOWN, 43 seconds in large amber seven-segment digits, a draining rule, and a full-width Cancel key" width="300">
+  <img src="docs/images/countdown-sleep.png" alt="The same panel worded for the sleep end action: GOING TO SLEEP, 43 seconds, Cancel" width="300">
 </p>
 
 The icon, the wordmark, the colours and how to redraw them are in [docs/brand](docs/brand/README.md). The images on this page are rendered by the app itself from sample data (`scripts/make-screenshots.sh`).
@@ -150,7 +156,7 @@ lasttrack shutdown arm [--grace <s>] [--action shutdown|sleep] | disarm | cancel
 lasttrack hold on|off | for <duration> | until <HH:MM>   keep the Mac awake with no agent (30m, 2h, 1h30m)
 lasttrack config list|get <key>|set <key> <value>        the settings, as in the Settings window
 lasttrack wait [--timeout <s>]                exit 0 once no work is present
-lasttrack doctor [--json]                     sudoers rule, Apple-event permission, login item, versions
+lasttrack doctor [--json]                     sudoers rule, Apple-event permission, notifications, Claude folders, login item, versions
 ```
 
 ```sh
@@ -160,10 +166,12 @@ lasttrack awake on                    # keep the Mac awake lid closed, while age
 lasttrack awake on --always           # ... or until you run: lasttrack awake off
 lasttrack awake idle off              # allow idle sleep again while agents work
 lasttrack shutdown arm --grace 300    # shut down 5 minutes after the last agent finishes
-lasttrack shutdown arm --action sleep # sleep instead of shutting down, once, after the last agent
+lasttrack shutdown arm --action sleep # arm, and sleep rather than shut down (the choice sticks)
 lasttrack shutdown disarm             # change your mind
-lasttrack hold for 2h                 # keep the Mac awake for two hours, agents or not
-lasttrack config set grace 600        # change a setting; `config list` shows them all
+lasttrack hold for 2h                 # keep the Mac awake for two hours (24 h at most), agents or not
+lasttrack hold until 23:30            # ... or until a time (`hold off` ends it)
+lasttrack config set grace 600        # change a setting, effective on the next tick; `config list` shows them all
+lasttrack config set lidHoldCapHours 0   # no time limit on the lid-closed hold
 lasttrack wait --timeout 3600         # block until nothing is working (exit 1 on timeout)
 lasttrack doctor                      # what is installed and what is missing
 ```
@@ -172,15 +180,15 @@ lasttrack doctor                      # what is installed and what is missing
 
 Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 
-With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md). For example, `agents --json` looks like this:
+With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md). `status --json` also carries `manualHold`, `lidAwake` (with its time limit) and `shutdown.endAction`; `tool` is `claudeCode`, `codex` or `other`. For example, `agents --json` looks like this (with a subagent, `children` holds an entry for it):
 
 ```json
-{"agentCount": 3, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
- "sessions": [{"id": "...", "pid": 4242, "name": "my-project", "status": "busy",
+{"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
+ "sessions": [{"id": "...", "pid": 4242, "name": "my-project", "status": "busy", "tool": "claudeCode",
+               "source": "sessionFile", "profile": "claude",
                "since": "2026-12-06T09:40:00Z", "elapsedSeconds": 1200, "cwd": "/path/to/project",
                "backgroundShells": 0, "activeShells": 0, "idleShells": 0, "suspended": false,
-               "children": [{"id": "...", "name": "review", "kind": "agent", "phase": null,
-                             "since": "2026-12-06T09:55:00Z", "elapsedSeconds": 300}]}],
+               "children": []}],
  "waiting": []}
 ```
 
@@ -211,40 +219,60 @@ Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold
 Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. A prebuilt copy downloaded in a browser would be quarantined and is only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
 
 **Which agents are supported?**
-Claude Code (sessions, subagents, workflow agents and background commands) and Codex sessions, read from their files, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Other agent tools are seen by their process only: the app knows they run and use CPU, not what they are doing. Codex's own subagents are not listed yet.
+Claude Code (sessions, subagents, workflow agents and background commands, in `~/.claude` and in other folders set with `CLAUDE_CONFIG_DIR`) and Codex sessions, read from their files, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp and the names you add in Settings are seen by their process only: the app knows they run and use CPU, not what they are doing. Codex's own subagents are not listed yet.
+
+**Does the sleep end action need a permission?**
+No. It puts the Mac to sleep the way the Apple menu does, with no privilege and no Automation dialog. Only the shutdown action asks for Automation, once, when you arm it.
+
+**Why did the lid-closed hold stop by itself?**
+It lets go for one of three reasons, shown on its row and, if you turned notifications on, announced: the battery went under the floor, the Mac got hot, or the time limit ran out (12 hours in a row by default; `lasttrack config set lidHoldCapHours 0` removes it). The switch stays on after a limit, and turning it off and on again starts a new count.
+
+**Are notifications sent for real?**
+Only after you turn them on in Settings. macOS may refuse them for a build that has no Developer ID; the Settings window then says so and nothing else changes. `lasttrack doctor` reports the state. In a dry run a notification is a log line.
+
+**Why is my session missing from the list?**
+Check `lasttrack doctor`: it lists the Claude Code folders the app looks in. A session started with another `CLAUDE_CONFIG_DIR` is found through its process; a folder that no running process names can be added in Settings (or `lasttrack config set extraClaudeRoots ~/.claude-work`). A session that said busy for 30 minutes while nothing moved is shown as uncertain and leaves the list.
 
 **Does it send anything anywhere?**
 No. Nothing leaves the Mac: no telemetry, no update check, no network connection. The only socket is a local Unix socket for the command-line client. You can check: `grep -rnE 'URLSession|import Network|AF_INET' Sources` finds nothing. The app starts local processes only (`sudo`, `pmset`, `osascript`, `/bin/sh`, `ioreg` and `open`, each by absolute path).
 
 ## How it compares
 
-Several projects keep a Mac awake for coding agents, and some show which agents run. This is a short, factual map as of 2026-12-06, from each project's README and, for the ones marked "source", a read of its code. The field moves quickly, so check before relying on it, and please open an issue if something here is out of date.
+A short, factual map as of 2026-12-06. It comes from each project's README and, for most of them, a read of its source (nothing was built or run). The field moves quickly, so check before relying on it, and please open an issue if something here is out of date. Every project below is good at something Last Track is not.
 
-| Project | What it does best |
-|---|---|
-| [Adrafinil](https://github.com/kageroumado/adrafinil) | The most widely adopted keep-awake tool we found. Hooks for many agents, a privileged helper, a thermal cut-out, a command-line client and an MCP server, Homebrew install. |
-| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) (source) | Closest in shape: menu-bar app, agents tab, lid-closed sessions with a watchdog, command-line client with JSON, its own skill, a signed build, and Linux and Windows betas. Covers more agents by process scan. |
-| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) (source) | Claude Code and Codex through hooks, sleep-when-done, notarized releases, Homebrew, and Linux and Windows builds. |
-| [Crema](https://github.com/karanb192/crema) | Reads Claude Code's files like Last Track does, with no sudo, no helper and no hooks, according to its README. It lists no lid-closed mode. |
-| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) (source) | Process scan for around fifteen agents, a helper-based lid-closed mode, and an iOS companion. Its source (direct-download build) also has a shut-down-after-agents option. |
-| Notch and status-bar monitors (for example [coucou](https://github.com/Louis-CFM/coucou) and [agent-hud-open](https://github.com/jazzenchen/agent-hud-open)) | Showing agents and their state at a glance, with a much larger audience than keep-awake tools. |
-| Claude Code itself | `claude agents` lists background sessions in the terminal (a research preview), and Claude Code keeps the Mac from idle sleep while it works. In one case the author observed, that did not cover a session that was only waiting on background agents. As far as we know, neither covers a lid-closed hold or a shutdown. |
-| Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | General keep-awake with no knowledge of agents. |
+| Project | What it does that Last Track does not | What Last Track does that it does not |
+|---|---|---|
+| [Adrafinil](https://github.com/kageroumado/adrafinil) | Hooks for about eleven agents, so it knows each turn exactly; a privileged helper with a thermal cut-out; an MCP server; a menu to hold for 15 minutes to a day; a recap when you open the lid; Homebrew and an updater | Hook-free reading with rows for subagents, workflow agents and background commands; a shutdown or sleep once everyone is done, behind a countdown; no network at all |
+| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) | Agents found by process scan, a URL scheme, a signed build, and Linux and Windows betas; a lid-closed session with its own limits | Reads Claude Code's and Codex's own state instead of guessing from CPU; an end action; a boot-time reset of the lid-closed setting |
+| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) | Claude Code, Codex and Hermes through hooks; click to focus a terminal; bedtime sleep; a Telegram bridge; notarized releases, Homebrew, Linux and Windows builds | No hook and no network; subagents and workflow agents as rows; a countdown with a cancel key; a shutdown as well as sleep |
+| [Crema](https://github.com/karanb192/crema) | Reads the same status file, plus the process environment for Claude folders; manual holds from 30 minutes to 8 hours, a switch for the display, an awake ledger; a notarized build and a Homebrew cask | A lid-closed mode, an end action, notifications, a command-line client with `doctor`, Codex rollout files and subagent rows (its README lists none of these) |
+| [thumbs-out](https://github.com/mj0lken/thumbs-out) | A catalog of about twenty agents by process, time-kept-awake statistics, a lid-closed mode, a Homebrew cask | Folders set with `CLAUDE_CONFIG_DIR`, subagent rows, notifications, an end action, a command-line client |
+| [cc-vigil](https://github.com/yasyf/cc-vigil) | Shortcuts actions, a transcript-based view of pending work, a notarized build and a Homebrew cask (under a non-commercial licence) | No hooks to install, Codex and other agents, an end action |
+| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) | A process scan for about fifteen agents, sleep after the last one, a shutdown in its direct-download build, fan control, an iOS companion | A visible countdown with a cancel key, subagent rows, a command-line client with `doctor` and `wait`, and a reading of agent state from files |
+| Notch and status-bar monitors, such as [coucou](https://github.com/Louis-CFM/coucou) and [agent-hud-open](https://github.com/jazzenchen/agent-hud-open) | Show agents and their state at a glance, answer permission prompts from the list, much larger audiences | Keep the Mac awake and end the day for you; they are monitors |
+| Claude Code itself | `claude agents` lists background sessions in the terminal (a research preview); Claude Code keeps the Mac from idle sleep while it works | A lid-closed hold, an end action, and a list across Claude Code, Codex and other tools |
+| Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | General keep-awake with triggers and long histories | Knowledge of agents |
 
-What Last Track brings together on macOS: one list of sessions, subagents, workflow agents and background commands, read from files with no hook to install; idle-sleep prevention and a guarded lid-closed switch; and an opt-in, cancellable shutdown when everything is done, with a `doctor`, a `wait` and a `--dry-run` mode in the client. Shutdown-when-done is not unique to it (the source of Sleep Switch has one, and night-owl-claude does it on Windows through hooks), and neither is a skill (Keepwatch ships one). What it lacks today: signed releases and Homebrew, and agents beyond Claude Code and Codex are only seen by their process.
+Where Last Track stands: it reads agent state from files and processes with no hook and no network, writes nothing to any agent's files, lists subagents, workflow agents and background commands as rows, treats anything it cannot read as a reason not to shut down, and ends the day with a cancellable countdown, as a shutdown or a sleep. Several of the tools above also put the Mac to sleep when work ends; to our reading, only [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) also offers a shutdown (after a confirmation dialog and a short idle check, in its direct-download build), and none of them shows a countdown. What it lacks: a signed and notarized build, Homebrew, an Intel build, an MCP server, a URL scheme, a hotkey, hooks for exact state in more agents, and Linux or Windows versions.
 
 ## Roadmap
 
-- Reading more agents from their own files rather than their process, starting with Codex's subagents.
-- Notarized releases.
+In the order we think users will care, from what the comparison above shows. These are directions, not promises; open a feature request to weigh in.
 
-These are directions, not promises. Open a feature request to weigh in.
+1. Signed and notarized builds, with a Homebrew cask, so a download opens without the Gatekeeper detour.
+2. An Intel (universal) build, and tests on macOS 14 and 15.
+3. A URL scheme and Shortcuts actions, then an MCP server, so other tools can drive the switches.
+4. A global hotkey for the manual hold and the end action.
+5. More precise state for more agents, starting with Codex's subagents, and a check against `claude agents`.
+6. More end actions (lock, display sleep, a command hook) and a command or webhook run on events.
+7. An awake ledger: what held the Mac awake, for how long, and a recap when you come back.
+8. More languages: the string table is built for it (see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-language)).
 
 ## Documentation
 
 - [SECURITY.md](SECURITY.md): threat model and how to report a vulnerability.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, the tick, the policy, the safety chain.
-- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): which Claude Code files and fields are read.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): which Claude Code and Codex files and fields are read, and the process names watched.
 - [docs/TESTING.md](docs/TESTING.md): the manual checks that need your password, your lid or a real shutdown.
 - [docs/brand](docs/brand/README.md): the icon, the wordmark, colours, faces and how to redraw them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

@@ -9,7 +9,7 @@
 **Une app de barre de menus pour macOS qui montre quels agents de code travaillent en ce moment (Claude Code, Codex et d'autres outils d'agent), garde le Mac éveillé pendant qu'ils travaillent, et peut l'éteindre ou le mettre en veille quand le dernier a fini.**
 
 <p align="center">
-  <img src="docs/images/popover-dark-fr.png" alt="Le menu en mode sombre : un afficheur à points qui liste deux sessions au travail comme des pistes, avec leurs sous-agents et des durées en sept segments, une session en attente en ambre, et deux interrupteurs à glissière en dessous" width="320">
+  <img src="docs/images/popover-dark-fr.png" alt="Le menu en mode sombre : un afficheur à points qui liste cinq agents au travail comme des pistes, étiquetées Claude, Codex et Autre, avec des durées en sept segments, une session en attente en ambre, et deux interrupteurs à glissière en dessous, le premier avec un sélecteur Extinction ou Veille" width="320">
   <img src="docs/images/popover-light-fr.png" alt="Le même menu en mode clair, sur une façade en aluminium" width="320">
 </p>
 
@@ -17,11 +17,16 @@
 
 **Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part viennent après, comme des pistes en pause, en ambre. Les sessions Codex sont lues dans les fichiers de Codex, et les autres outils d'agent (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp et les noms que vous ajoutez) sont suivis par leur processus. Un clic sur une ligne amène au premier plan le terminal ou l'éditeur qui la fait tourner.
 
-**Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous 15 %, quand le Mac chauffe, ou au bout de 12 heures d'affilée. Sans aucun agent, « Maintenir éveillé » dans le menu du panneau garde le Mac éveillé de 1 à 8 heures, jusqu'à une heure donnée, ou jusqu'à ce que vous l'arrêtiez.
+**Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous 15 %, quand le Mac chauffe, ou au bout de 12 heures d'affilée (de 1 à 72, ou sans limite). Sans aucun agent, « Maintenir éveillé » dans le menu du panneau garde le Mac éveillé 1, 2, 4 ou 8 heures, jusqu'à une heure donnée, ou jusqu'à ce que vous l'arrêtiez ; il s'allume sur l'afficheur avec le temps restant, compte comme du travail pour tous les maintiens et pour une action de fin armée, et s'oublie au redémarrage de l'app. Deux options à votre goût : garder l'écran allumé pendant que des agents travaillent (désactivé), et verrouiller l'écran quand le capot se ferme pendant le maintien capot fermé, sans écran externe (activé).
 
-**Fermer boutique après le dernier.** Un troisième interrupteur éteint le Mac quand tous les agents ont fini. Il n'est jamais armé au lancement. Quand le dernier agent est resté inactif pendant un délai de grâce (2 minutes par défaut), un panneau avec un son et un grand bouton d'annulation compte 60 secondes, puis macOS reçoit une demande d'extinction normale, qui laisse les apps proposer d'enregistrer. Un sélecteur à côté de l'interrupteur lui fait mettre le Mac en veille à la place.
+**Fermer boutique après le dernier.** Un troisième interrupteur éteint le Mac quand tous les agents ont fini. Il n'est jamais armé au lancement. Quand le dernier agent est resté inactif pendant un délai de grâce (2 minutes par défaut), un panneau avec un son et un grand bouton d'annulation compte 60 secondes, puis macOS reçoit une demande d'extinction normale, qui laisse les apps proposer d'enregistrer. Un sélecteur à côté de l'interrupteur lui fait mettre le Mac en veille à la place : même délai de grâce, même compte à rebours, aucune fenêtre d'automatisation. Dans les deux cas il agit une seule fois, et l'interrupteur est coupé ensuite.
 
 **Prévenir quand ça compte.** Une fois les notifications activées dans les Réglages, l'app peut vous dire quand tous les agents ont fini, quand une session vous attend depuis 30 secondes, quand le maintien capot fermé se relâche, et quand un garde-fou arrête le compte à rebours. Chacune a son propre interrupteur, et les noms de session peuvent être masqués. Tous les réglages sont dans une fenêtre Réglages dessinée dans le même style de façade, et dans `lasttrack config`.
+
+<p align="center">
+  <img src="docs/images/manual-hold-fr.png" alt="Le menu quand personne ne travaille, avec un témoin allumé, Maintenir éveillé 1 h 59, sous les trois autres témoins ; la ligne du bas dit que la veille est empêchée, maintenu éveillé à la main" width="280">
+  <img src="docs/images/settings-fr.png" alt="La fenêtre Réglages, dans le même style de façade : sélecteur de l'action de fin, délai de grâce, seuil de batterie, durée maximale capot fermé, interrupteurs, notifications et leurs choix, autres commandes d'agent, autres dossiers Claude Code, son du compte à rebours et langue" width="280">
+</p>
 
 Un client en ligne de commande, `lasttrack`, et une skill Claude Code permettent à un agent de lire le même état et d'actionner les mêmes interrupteurs.
 
@@ -31,7 +36,8 @@ Le menu est dessiné comme la façade d'une mini-chaîne hi-fi du milieu des ann
 
 <p align="center">
   <img src="docs/images/popover-motion.gif" alt="Deux secondes du menu pendant que des agents travaillent : les barres de niveau bougent, le signe pause de la session en attente respire, et la durée d'un sous-agent passe de 52 à 54 secondes" width="320">
-  <img src="docs/images/countdown-fr.png" alt="Le panneau de compte à rebours : EXTINCTION DU MAC, 43 secondes en grands chiffres ambre à sept segments, une réglette qui se vide, et une touche Annuler sur toute la largeur" width="420">
+  <img src="docs/images/countdown-fr.png" alt="Le panneau de compte à rebours : EXTINCTION DU MAC, 43 secondes en grands chiffres ambre à sept segments, une réglette qui se vide, et une touche Annuler sur toute la largeur" width="300">
+  <img src="docs/images/countdown-sleep-fr.png" alt="Le même panneau pour l'action de fin veille : MISE EN VEILLE, 43 secondes, Annuler" width="300">
 </p>
 
 L'icône, le logotype, les couleurs et la façon de les redessiner sont dans [docs/brand](docs/brand/README.md) (en anglais). Les images de cette page sont dessinées par l'app elle-même à partir de données d'exemple (`scripts/make-screenshots.sh`).
@@ -139,7 +145,7 @@ lasttrack shutdown arm [--grace <s>] [--action shutdown|sleep] | disarm | cancel
 lasttrack hold on|off | for <durée> | until <HH:MM>      garder le Mac éveillé sans agent (30m, 2h, 1h30m)
 lasttrack config list|get <clé>|set <clé> <valeur>        les réglages, comme dans la fenêtre Réglages
 lasttrack wait [--timeout <s>]                sort avec 0 dès qu'il n'y a plus de travail
-lasttrack doctor [--json]                     règle sudoers, autorisation Apple-event, démarrage à l'ouverture, versions
+lasttrack doctor [--json]                     règle sudoers, autorisation Apple-event, notifications, dossiers Claude, démarrage à l'ouverture, versions
 ```
 
 ```sh
@@ -149,10 +155,12 @@ lasttrack awake on                    # garder le Mac éveillé capot fermé, pe
 lasttrack awake on --always           # ... ou jusqu'à : lasttrack awake off
 lasttrack awake idle off              # autoriser de nouveau la veille pendant le travail
 lasttrack shutdown arm --grace 300    # éteindre 5 minutes après la fin du dernier agent
-lasttrack shutdown arm --action sleep # mettre en veille au lieu d'éteindre, une fois, après le dernier agent
+lasttrack shutdown arm --action sleep # armer, et mettre en veille plutôt qu'éteindre (le choix reste)
 lasttrack shutdown disarm             # changer d'avis
-lasttrack hold for 2h                 # garder le Mac éveillé deux heures, avec ou sans agent
-lasttrack config set grace 600        # changer un réglage ; `config list` les montre tous
+lasttrack hold for 2h                 # garder le Mac éveillé deux heures (24 h au plus), avec ou sans agent
+lasttrack hold until 23:30            # ... ou jusqu'à une heure (`hold off` l'arrête)
+lasttrack config set grace 600        # changer un réglage, effectif au prochain cycle ; `config list` les montre tous
+lasttrack config set lidHoldCapHours 0   # pas de durée maximale pour le maintien capot fermé
 lasttrack wait --timeout 3600         # bloquer jusqu'à ce que plus rien ne travaille (sortie 1 si délai dépassé)
 lasttrack doctor                      # ce qui est installé et ce qui manque
 ```
@@ -161,15 +169,15 @@ lasttrack doctor                      # ce qui est installé et ce qui manque
 
 Codes de sortie : `0` ok, `1` app injoignable (ou `wait` a dépassé son délai), `2` usage, `3` refusé (par exemple `awake on` sans la règle sudoers), `4` une commande d'interrupteur a dépassé son délai et a peut-être été appliquée. En cas d'échec, la sortie standard reste vide et la raison va sur l'erreur standard.
 
-Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats de `status`, `agents` et `doctor` sont documentés dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md) (en anglais). Par exemple, `agents --json` ressemble à ceci :
+Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats de `status`, `agents` et `doctor` sont documentés dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md) (en anglais). `status --json` porte aussi `manualHold`, `lidAwake` (avec sa durée maximale) et `shutdown.endAction` ; `tool` vaut `claudeCode`, `codex` ou `other`. Par exemple, `agents --json` ressemble à ceci (avec un sous-agent, `children` contient une entrée pour lui) :
 
 ```json
-{"agentCount": 3, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
- "sessions": [{"id": "...", "pid": 4242, "name": "my-project", "status": "busy",
+{"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
+ "sessions": [{"id": "...", "pid": 4242, "name": "my-project", "status": "busy", "tool": "claudeCode",
+               "source": "sessionFile", "profile": "claude",
                "since": "2026-12-06T09:40:00Z", "elapsedSeconds": 1200, "cwd": "/path/to/project",
                "backgroundShells": 0, "activeShells": 0, "idleShells": 0, "suspended": false,
-               "children": [{"id": "...", "name": "review", "kind": "agent", "phase": null,
-                             "since": "2026-12-06T09:55:00Z", "elapsedSeconds": 300}]}],
+               "children": []}],
  "waiting": []}
 ```
 
@@ -211,34 +219,54 @@ Oui. L'empêchement de la veille automatique fonctionne sur batterie au-dessus d
 Parce qu'elle n'est pas notarisée. Une copie que vous compilez vous-même avec `scripts/install.sh` n'est pas mise en quarantaine, donc macOS la laisse s'exécuter. Une copie précompilée téléchargée dans un navigateur serait en quarantaine et seulement signée ad hoc : le premier lancement est bloqué, et il faut ouvrir Réglages Système > Confidentialité et sécurité, descendre jusqu'à la section Sécurité, choisir « Ouvrir quand même » (proposé pendant environ une heure après la tentative bloquée) et saisir votre mot de passe. Le Ctrl-clic > Ouvrir ne marche plus pour cela depuis macOS 15. Des versions notarisées sont prévues dans la feuille de route.
 
 **Quels agents sont pris en charge ?**
-Claude Code (sessions, sous-agents, agents de workflow et commandes d'arrière-plan) et les sessions Codex, lus dans leurs fichiers, dans les versions listées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Les autres outils d'agent ne sont vus que par leur processus : l'app sait qu'ils tournent et utilisent le CPU, pas ce qu'ils font. Les sous-agents de Codex ne sont pas encore listés.
+Claude Code (sessions, sous-agents, agents de workflow et commandes d'arrière-plan, dans `~/.claude` et dans d'autres dossiers désignés par `CLAUDE_CONFIG_DIR`) et les sessions Codex, lus dans leurs fichiers, dans les versions listées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp et les noms ajoutés dans les Réglages ne sont vus que par leur processus : l'app sait qu'ils tournent et utilisent le CPU, pas ce qu'ils font. Les sous-agents de Codex ne sont pas encore listés.
+
+**La veille comme action de fin demande-t-elle une autorisation ?**
+Non. Elle met le Mac en veille comme le fait le menu Pomme, sans privilège et sans fenêtre d'automatisation. Seule l'extinction demande l'automatisation, une fois, quand vous l'armez.
+
+**Pourquoi le maintien capot fermé s'est-il arrêté tout seul ?**
+Il se relâche pour trois raisons, indiquées sur sa ligne et, si vous avez activé les notifications, annoncées : la batterie est passée sous le seuil, le Mac a chauffé, ou la durée maximale est écoulée (12 heures d'affilée par défaut ; `lasttrack config set lidHoldCapHours 0` la supprime). L'interrupteur reste activé après une limite, et le couper puis le rallumer relance un décompte.
+
+**Les notifications sont-elles envoyées pour de vrai ?**
+Seulement après que vous les avez activées dans les Réglages. macOS peut les refuser à une version sans Developer ID ; la fenêtre Réglages le dit alors et rien d'autre ne change. `lasttrack doctor` indique l'état. En simulation (dry run), une notification est une ligne de journal.
+
+**Pourquoi ma session manque-t-elle dans la liste ?**
+Regardez `lasttrack doctor` : il liste les dossiers Claude Code où l'app cherche. Une session lancée avec un autre `CLAUDE_CONFIG_DIR` est trouvée par son processus ; un dossier qu'aucun processus en cours ne désigne peut être ajouté dans les Réglages (ou avec `lasttrack config set extraClaudeRoots ~/.claude-work`). Une session qui annonce « occupée » depuis 30 minutes sans que rien ne bouge est affichée comme incertaine et quitte la liste.
 
 **Envoie-t-elle quoi que ce soit quelque part ?**
 Non. Rien ne quitte le Mac : pas de télémétrie, pas de vérification de mise à jour, aucune connexion réseau. Le seul socket est un socket Unix local pour le client en ligne de commande. Vous pouvez le vérifier : `grep -rnE 'URLSession|import Network|AF_INET' Sources` ne trouve rien. L'app ne lance que des processus locaux (`sudo`, `pmset`, `osascript`, `/bin/sh`, `ioreg` et `open`, chacun par son chemin absolu).
 
 ## Comparaison
 
-Plusieurs projets gardent un Mac éveillé pour des agents de code, et certains montrent quels agents tournent. Voici une carte courte et factuelle au 2026-12-06, tirée du README de chaque projet et, pour ceux marqués « source », d'une lecture de leur code. Le domaine évolue vite : vérifiez avant de vous y fier, et ouvrez une issue si quelque chose est périmé.
+Une carte courte et factuelle au 2026-12-06. Elle vient du README de chaque projet et, pour la plupart, d'une lecture de son code source (rien n'a été compilé ni lancé). Le domaine évolue vite : vérifiez avant de vous y fier, et ouvrez une issue si quelque chose est périmé. Chaque projet ci-dessous fait bien quelque chose que Last Track ne fait pas.
 
-| Projet | Ce qu'il fait de mieux |
-|---|---|
-| [Adrafinil](https://github.com/kageroumado/adrafinil) | L'outil de maintien éveillé le plus répandu que nous ayons trouvé. Des hooks pour de nombreux agents, un assistant privilégié, une coupure thermique, un client en ligne de commande et un serveur MCP, installation par Homebrew. |
-| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) (source) | Le plus proche par la forme : app de barre de menus, onglet des agents, sessions capot fermé avec chien de garde, client en ligne de commande avec JSON, sa propre skill, une version signée, et des bêtas Linux et Windows. Couvre plus d'agents par analyse des processus. |
-| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) (source) | Claude Code et Codex par hooks, mise en veille à la fin, versions notarisées, Homebrew, et versions Linux et Windows. |
-| [Crema](https://github.com/karanb192/crema) | Lit les fichiers de Claude Code comme Last Track, sans sudo, sans assistant et sans hooks, d'après son README. Il ne liste pas de mode capot fermé. |
-| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) (source) | Analyse des processus pour une quinzaine d'agents, un mode capot fermé par assistant, et une app compagnon iOS. Son code source (version à télécharger directement) a aussi une option d'extinction après les agents. |
-| Moniteurs de notch et de barre d'état (par exemple [coucou](https://github.com/Louis-CFM/coucou) et [agent-hud-open](https://github.com/jazzenchen/agent-hud-open)) | Montrer les agents et leur état d'un coup d'œil, avec un public bien plus large que les outils de maintien éveillé. |
-| Claude Code lui-même | `claude agents` liste les sessions en arrière-plan dans le terminal (aperçu de recherche), et Claude Code empêche la veille automatique du Mac pendant qu'il travaille. Dans un cas observé par l'auteur, cela ne couvrait pas une session qui attendait seulement des agents d'arrière-plan. À notre connaissance, ni l'un ni l'autre ne couvre un maintien capot fermé ou une extinction. |
-| Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | Maintien éveillé général, sans connaissance des agents. |
+| Projet | Ce qu'il fait et que Last Track ne fait pas | Ce que Last Track fait et que lui ne fait pas |
+|---|---|---|
+| [Adrafinil](https://github.com/kageroumado/adrafinil) | Des hooks pour une onzaine d'agents, donc une connaissance exacte de chaque tour ; un assistant privilégié avec coupure thermique ; un serveur MCP ; un menu de maintien de 15 minutes à un jour ; un récapitulatif à l'ouverture du capot ; Homebrew et mise à jour intégrée | Lecture sans hook, avec des lignes pour les sous-agents, les agents de workflow et les commandes d'arrière-plan ; une extinction ou une veille quand tout est fini, derrière un compte à rebours ; aucun réseau |
+| [Keepwatch](https://github.com/AgentSkillDeck/keepwatch) | Agents trouvés par analyse des processus, un schéma d'URL, une version signée, des bêtas Linux et Windows ; une session capot fermé avec ses propres limites | Lit l'état propre de Claude Code et de Codex au lieu de le deviner au CPU ; une action de fin ; une remise à zéro au démarrage du réglage capot fermé |
+| [Agent Session Pilot](https://github.com/CharlonTank/agents-sleep-preventer) | Claude Code, Codex et Hermes par hooks ; clic pour atteindre un terminal ; veille nocturne ; un pont Telegram ; versions notarisées, Homebrew, versions Linux et Windows | Ni hook ni réseau ; sous-agents et agents de workflow en lignes ; un compte à rebours avec touche d'annulation ; l'extinction en plus de la veille |
+| [Crema](https://github.com/karanb192/crema) | Lit le même fichier d'état, et l'environnement des processus pour les dossiers Claude ; maintiens manuels de 30 minutes à 8 heures, un réglage pour l'écran, un registre des heures ; une version notarisée et un cask Homebrew | Un mode capot fermé, une action de fin, des notifications, un client en ligne de commande avec `doctor`, les fichiers de Codex et les lignes de sous-agents (son README n'en liste aucun) |
+| [thumbs-out](https://github.com/mj0lken/thumbs-out) | Un catalogue d'une vingtaine d'agents par processus, des statistiques de temps d'éveil, un mode capot fermé, un cask Homebrew | Les dossiers `CLAUDE_CONFIG_DIR`, les lignes de sous-agents, les notifications, une action de fin, un client en ligne de commande |
+| [cc-vigil](https://github.com/yasyf/cc-vigil) | Des actions Raccourcis, une vue des tâches en attente tirée de la transcription, une version notarisée et un cask Homebrew (sous une licence non commerciale) | Aucun hook à installer, Codex et d'autres agents, une action de fin |
+| [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) | Analyse des processus pour une quinzaine d'agents, veille après le dernier, une extinction dans sa version à télécharger directement, contrôle des ventilateurs, une app compagnon iOS | Un compte à rebours visible avec touche d'annulation, des lignes de sous-agents, un client en ligne de commande avec `doctor` et `wait`, et la lecture de l'état des agents dans des fichiers |
+| Moniteurs de notch et de barre d'état, par exemple [coucou](https://github.com/Louis-CFM/coucou) et [agent-hud-open](https://github.com/jazzenchen/agent-hud-open) | Montrer les agents et leur état d'un coup d'œil, répondre aux demandes d'autorisation depuis la liste, un public bien plus large | Garder le Mac éveillé et fermer boutique pour vous ; eux sont des moniteurs |
+| Claude Code lui-même | `claude agents` liste les sessions en arrière-plan dans le terminal (aperçu de recherche) ; Claude Code empêche la veille automatique pendant qu'il travaille | Un maintien capot fermé, une action de fin, et une liste qui couvre Claude Code, Codex et d'autres outils |
+| Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | Maintien éveillé général avec des déclencheurs et un long historique | La connaissance des agents |
 
-Ce que Last Track réunit sur macOS : une liste unique des sessions, sous-agents, agents de workflow et commandes d'arrière-plan, lue dans des fichiers sans hook à installer ; l'empêchement de la veille automatique et un interrupteur capot fermé avec garde-fous ; et une extinction optionnelle et annulable quand tout est fini, avec dans le client un `doctor`, un `wait` et un mode `--dry-run`. L'extinction à la fin n'est pas propre à ce projet (le code source de Sleep Switch en a une, et night-owl-claude le fait sous Windows par des hooks), et la skill non plus (Keepwatch en fournit une). Ce qui lui manque aujourd'hui : des versions signées et Homebrew, et les agents autres que Claude Code et Codex ne sont vus que par leur processus.
+Où en est Last Track : il lit l'état des agents dans des fichiers et des processus, sans hook ni réseau, n'écrit rien dans les fichiers d'un agent, liste sous-agents, agents de workflow et commandes d'arrière-plan en lignes, voit dans tout ce qu'il ne sait pas lire une raison de ne pas éteindre, et ferme boutique avec un compte à rebours annulable, en extinction ou en veille. Plusieurs outils ci-dessus mettent aussi le Mac en veille à la fin du travail ; à notre lecture, seul [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) propose aussi une extinction (après une boîte de confirmation et un court contrôle d'inactivité, dans sa version à télécharger directement), et aucun ne montre de compte à rebours. Ce qui lui manque : une version signée et notarisée, Homebrew, une version Intel, un serveur MCP, un schéma d'URL, un raccourci clavier global, des hooks pour un état exact chez plus d'agents, et des versions Linux ou Windows.
 
 ## Feuille de route
 
-- Lire plus d'agents dans leurs propres fichiers plutôt que par leur processus, en commençant par les sous-agents de Codex.
-- Des versions notarisées.
+Dans l'ordre où, selon nous, les utilisateurs y tiendront, d'après la comparaison ci-dessus. Ce sont des directions, pas des promesses ; ouvrez une demande de fonctionnalité pour donner votre avis.
 
-Ce sont des directions, pas des promesses. Ouvrez une demande de fonctionnalité pour donner votre avis.
+1. Des versions signées et notarisées, avec un cask Homebrew, pour qu'un téléchargement s'ouvre sans le détour par Gatekeeper.
+2. Une version Intel (universelle), et des tests sur macOS 14 et 15.
+3. Un schéma d'URL et des actions Raccourcis, puis un serveur MCP, pour que d'autres outils pilotent les interrupteurs.
+4. Un raccourci clavier global pour le maintien manuel et l'action de fin.
+5. Un état plus précis pour plus d'agents, en commençant par les sous-agents de Codex, et un recoupement avec `claude agents`.
+6. Plus d'actions de fin (verrouiller, éteindre l'écran, un hook de commande) et une commande ou un webhook lancé sur événement.
+7. Un registre d'éveil : ce qui a gardé le Mac éveillé, combien de temps, et un récapitulatif à votre retour.
+8. Plus de langues : la table des textes est faite pour cela (voir [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-language), en anglais).
 
 ## Documentation
 
@@ -246,7 +274,7 @@ La documentation détaillée est en anglais.
 
 - [SECURITY.md](SECURITY.md) : modèle de menace et façon de signaler une vulnérabilité.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : modules, le tick, la politique, la chaîne de sécurité.
-- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) : quels fichiers et champs de Claude Code sont lus.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) : quels fichiers et champs de Claude Code et de Codex sont lus, et les noms de processus surveillés.
 - [docs/TESTING.md](docs/TESTING.md) : les vérifications manuelles qui demandent votre mot de passe, votre capot ou une vraie extinction.
 - [docs/brand](docs/brand/README.md) : l'icône, le logotype, les couleurs, les polices et la façon de les redessiner.
 - [CONTRIBUTING.md](CONTRIBUTING.md) et [CHANGELOG.md](CHANGELOG.md).
