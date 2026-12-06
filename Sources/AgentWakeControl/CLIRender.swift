@@ -215,6 +215,13 @@ enum CLIRender {
         return text
     }
 
+    /// "déjà armé (délai 2 min), --grace 10 ignoré" when the reply's grace is not the one asked
+    /// for (arming an armed Mac keeps its grace); nil otherwise.
+    static func graceIgnoredNote(requested: TimeInterval, report: StatusReport) -> String? {
+        guard let kept = report.shutdown?.graceSeconds, kept != Int(requested.rounded()) else { return nil }
+        return "déjà armé (délai \(ElapsedFormatter.duration(seconds: TimeInterval(kept)))), --grace \(Int(requested.rounded())) ignoré"
+    }
+
     private static func simulationSuffix(_ report: StatusReport) -> String {
         report.dryRun == true ? " (simulation)" : ""
     }

@@ -121,7 +121,7 @@ private struct Runner {
         case .awakeIdle(let on, let json):
             return change(.setKeepAwakeWhileWorking(on: on), json: json, confirmation: CLIRender.idleSleepConfirmation)
         case .shutdownArm(let grace, let json):
-            return change(.armShutdown(grace: grace), json: json, confirmation: CLIRender.shutdownConfirmation)
+            return change(.armShutdown(grace: grace), json: json, confirmation: CLIRender.shutdownConfirmation, requestedGrace: grace)
         case .shutdownDisarm(let json):
             return change(.disarmShutdown, json: json, confirmation: CLIRender.shutdownConfirmation)
         case .shutdownCancel(let json):
@@ -185,7 +185,12 @@ private struct Runner {
 
     // MARK: Commands that need the app
 
-    private func change(_ request: ControlRequest, json: Bool, confirmation: (StatusReport) -> String) -> CLIExitCode {
+    /// `requestedGrace`: the `--grace` of `shutdown arm`. Arming an armed Mac keeps its grace, so a
+    /// different one in the reply is said ("--grace N ignoré"; `graceIgnored` in the JSON) and the
+    /// exit code stays 0.
+    private func change(
+        _ request: ControlRequest, json: Bool, confirmation: (StatusReport) -> String, requestedGrace: TimeInterval? = nil
+    ) -> CLIExitCode {
         switch sendStartingApp(env.dryRun ? request.requiringDryRun() : request) {
         case .success(let response):
             if let status = response.status, response.ok {
@@ -195,9 +200,17 @@ private struct Runner {
                 // The consent warning is for the owner: on stdout in human mode, on stderr with
                 // --json so the JSON stays one parseable line.
                 var text = confirmation(status)
+                let graceNote = requestedGrace.flatMap { CLIRender.graceIgnoredNote(requested: $0, report: status) }
+                if let graceNote {
+                    if json { env.writeError("agentwake : \(graceNote)\n") }
+                    text += graceNote + "\n"
+                }
                 if let warning = response.warning {
                     if json { env.writeError("agentwake : \(warning)\n") }
                     text += "Attention : \(warning)\n"
+                }
+                if json, case .armShutdown = request {
+                    return emit(.json(ArmReply(status: status, graceIgnored: graceNote != nil)))
                 }
                 return emit(json ? .json(status) : .text(text))
             }
@@ -320,6 +333,21 @@ private struct Runner {
             }
         }
         return .ok
+    }
+}
+
+/// `agentwake shutdown arm --json`: the resulting status, plus `graceIgnored`, true when the Mac
+/// was already armed with another grace than the `--grace` given (the owner's grace is kept).
+struct ArmReply: Encodable {
+    var status: StatusReport
+    var graceIgnored: Bool
+
+    private enum CodingKeys: String, CodingKey { case graceIgnored }
+
+    func encode(to encoder: any Encoder) throws {
+        try status.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(graceIgnored, forKey: .graceIgnored)
     }
 }
 

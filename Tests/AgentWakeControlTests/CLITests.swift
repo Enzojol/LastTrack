@@ -316,6 +316,49 @@ import Testing
     }
 
     @Test(arguments: [false, true])
+    func anArmWithAnotherGraceOnAnArmedMacSaysTheGraceWasIgnored(json: Bool) async throws {
+        let socket = TempSocket()
+        let armed = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
+        let server = try startServer(on: socket) { _ in .success(sampleReport(policy: armed)) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let arguments = ["shutdown", "arm", "--grace", "10"] + (json ? ["--json"] : [])
+        let code = await offThePool { CLI.run(arguments: arguments, environment: env) }
+
+        #expect(code == 0)
+        if json {
+            #expect(capture.out.filter { $0 == "\n" }.count == 1)
+            let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+            #expect(object["graceIgnored"] as? Bool == true)
+            #expect((object["shutdown"] as? [String: Any])?["graceSeconds"] as? Int == 120)
+            #expect(object["schema"] as? Int == 1)
+            #expect(capture.err.contains("déjà armé (délai 2 min), --grace 10 ignoré"))
+        } else {
+            #expect(capture.out.contains("déjà armé (délai 2 min), --grace 10 ignoré\n"))
+        }
+    }
+
+    @Test func anArmWhoseGraceIsKeptSaysNothingMore() async throws {
+        let socket = TempSocket()
+        let armed = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
+        let server = try startServer(on: socket) { _ in .success(sampleReport(policy: armed)) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["shutdown", "arm", "--grace", "120", "--json"], environment: env) }
+        #expect(code == 0)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+        #expect(object["graceIgnored"] as? Bool == false)
+
+        let plain = Capture()
+        _ = await offThePool { CLI.run(arguments: ["shutdown", "arm"], environment: makeEnvironment(socket: socket.path, capture: plain)) }
+        #expect(!plain.out.contains("ignoré"))
+    }
+
+    @Test(arguments: [false, true])
     func anArmThatTimesOutPrintsTheStateReadAfterwards(json: Bool) async throws {
         let socket = TempSocket()
         let armed = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
