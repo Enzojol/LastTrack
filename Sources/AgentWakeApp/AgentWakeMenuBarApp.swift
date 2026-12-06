@@ -24,12 +24,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = AppStore(
         dependencies: .live(dryRun: DryRun.isRequested()), countdown: CountdownPanelController(dryRun: DryRun.isRequested()))
     private var signalSources: [any DispatchSourceSignal] = []
+    private var wakeObserver: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.onQuit = { NSApp.terminate(nil) }
         switch store.start() {
         case .started:
             installSignalHandlers()
+            // A wake ends a fired shutdown's pending follow-up (it put the Mac to sleep).
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.store.systemDidWake() }
+            }
         case .anotherInstanceRunning:
             // Leave immediately: the other copy owns the socket and anything it holds.
             exit(0)

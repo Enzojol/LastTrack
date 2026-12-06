@@ -68,7 +68,10 @@ enum CLIRender {
         lines.append("")
 
         var rows: [(String, String)] = [("Travail", workLine(report))]
-        if let shutdown = report.shutdown { rows.append(("Extinction", shutdown.detail)) }
+        if let shutdown = report.shutdown {
+            let cancel = shutdown.pendingFallback == nil ? "" : " · pour l'empêcher : agentwake shutdown cancel"
+            rows.append(("Extinction", shutdown.detail + cancel))
+        }
         if let lid = report.lidAwake {
             rows.append(("Capot fermé", lid.enabled ? "\(lid.detail) · \(scopeLabel(lid.scope))" : lid.detail))
         }

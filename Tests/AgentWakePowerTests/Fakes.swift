@@ -116,12 +116,18 @@ final class FakeAppleEvents: ShutdownAppleEventSending {
     let clock: ManualWallClock
     let failure: AppleEventSendError?
     let answer: AppleEventPermission
+    /// Runs inside `sendShutdown`, before it records or throws.
+    let onSend: @Sendable () -> Void
     private let sent = Mutex<[Date]>([])
 
-    init(clock: ManualWallClock, failure: AppleEventSendError? = nil, answer: AppleEventPermission = .granted) {
+    init(
+        clock: ManualWallClock, failure: AppleEventSendError? = nil, answer: AppleEventPermission = .granted,
+        onSend: @escaping @Sendable () -> Void = {}
+    ) {
         self.clock = clock
         self.failure = failure
         self.answer = answer
+        self.onSend = onSend
     }
 
     var sentAt: [Date] { sent.withLock { $0 } }
@@ -129,24 +135,10 @@ final class FakeAppleEvents: ShutdownAppleEventSending {
     func permission() -> AppleEventPermission { answer }
 
     func sendShutdown() throws {
+        onSend()
         let now = clock.now()
         sent.withLock { $0.append(now) }
         if let failure { throw failure }
-    }
-}
-
-/// Advances the fake clock instead of sleeping.
-final class FakePauser: ShutdownPausing {
-    let clock: ManualWallClock
-    private let pauses = Mutex<[TimeInterval]>([])
-
-    init(clock: ManualWallClock) { self.clock = clock }
-
-    var requested: [TimeInterval] { pauses.withLock { $0 } }
-
-    func pause(seconds: TimeInterval) async {
-        pauses.withLock { $0.append(seconds) }
-        clock.advance(by: seconds)
     }
 }
 

@@ -1,57 +1,56 @@
 import AgentWakeCore
 import Foundation
 
-/// The wait between the graceful request and the forced tier, injected so tests run it on a fake clock.
-public protocol ShutdownPausing: Sendable {
-    func pause(seconds: TimeInterval) async
-}
-
-public struct TaskPausing: ShutdownPausing {
-    public init() {}
-    public func pause(seconds: TimeInterval) async {
-        try? await Task.sleep(for: .seconds(seconds))
-    }
-}
-
 /// Real shutdown. Never exercised by tests or agents.
 ///
-/// `execute()` runs, in order:
-/// 1. `.resetSleepDisabled`: `power.setSleepDisabled(false)` (the setting survives a reboot);
-/// 2. `.appleEvent`: `kAEShutDown` to loginwindow, graceful;
-/// 3. after `fallbackDelay` seconds, if still running: `.sudoShutdown`
-///    (`/usr/bin/sudo -n /sbin/shutdown -h now`) when the sudoers rule exists, else `.sleepNow`
-///    (`/usr/bin/pmset sleepnow`). If the sudo tier fails, sleepnow is tried rather than leaving
-///    the Mac running; a tier not tried is reported `.skipped`.
-/// A failed Apple event goes straight to tier 3 instead of waiting. A cancelled task stops before
-/// tier 3, so cancelling never turns into a forced shutdown.
+/// `execute()` issues the tiers and returns at once; nothing that has to wait lives in the app,
+/// because a graceful shutdown asks AgentWake itself to quit:
+/// 1. `.resetSleepDisabled`: `power.setSleepDisabled(false)` (the setting survives a reboot, and
+///    `pmset sleepnow` obeys it). A failure is logged and reported; the next tiers still run.
+/// 2. `.appleEvent`: `kAEShutDown` to loginwindow, graceful, sent only when the Automation consent
+///    is `.granted`. With `.wouldPrompt` or `.unknown` the send could block on a consent dialog that
+///    nobody answers at night, so those count as "could not be sent", like `.denied` or a send error.
+/// 3. Delivered: just before the send, `.fallbackHelper` is spawned detached (setsid, stdio to
+///    /dev/null), so the quit loginwindow sends cannot come first. After `fallbackDelay` seconds, if
+///    the Mac is still up (an app with unsaved work refused) and nobody used the keyboard or mouse
+///    meanwhile, it runs `pmset sleepnow` and reopens AgentWake. It never forces a power-off. If
+///    the send throws, the helper is terminated and the event counts as not sent.
+/// 4. Not sent: `sudo -n /sbin/shutdown -h now` at once when the sudoers rule exists; if that fails,
+///    or without the rule, `pmset sleepnow`. A timed-out sudo shutdown is never retried. No helper.
 public final class SystemShutdownExecutor: ShutdownExecuting {
     public let power: any PowerControlling
     public let log: any EventLogging
     public let fallbackDelay: TimeInterval
     public let runner: any CommandRunning
     public let appleEvents: any ShutdownAppleEventSending
-    public let pauser: any ShutdownPausing
+    /// Bundle the helper reopens, and the log it appends to.
+    public let appPath: String
+    public let logPath: String
 
-    public convenience init(power: any PowerControlling, log: any EventLogging, fallbackDelay: TimeInterval = Tunables.shutdownFallbackDelay) {
+    public convenience init(power: any PowerControlling, log: any EventLogging, appPath: String, logPath: String) {
         self.init(
-            power: power, log: log, fallbackDelay: fallbackDelay, runner: SystemCommandRunner(),
-            appleEvents: LoginwindowShutdownEvent(), pauser: TaskPausing()
-        )
+            power: power, log: log, fallbackDelay: Tunables.shutdownFallbackDelay, runner: SystemCommandRunner(),
+            appleEvents: LoginwindowShutdownEvent(), appPath: appPath, logPath: logPath)
     }
 
     public init(
         power: any PowerControlling, log: any EventLogging, fallbackDelay: TimeInterval,
-        runner: any CommandRunning, appleEvents: any ShutdownAppleEventSending, pauser: any ShutdownPausing
+        runner: any CommandRunning, appleEvents: any ShutdownAppleEventSending, appPath: String, logPath: String
     ) {
         self.power = power
         self.log = log
         self.fallbackDelay = fallbackDelay
         self.runner = runner
         self.appleEvents = appleEvents
-        self.pauser = pauser
+        self.appPath = appPath
+        self.logPath = logPath
     }
 
     public func appleEventPermission() -> AppleEventPermission { appleEvents.permission() }
+
+    public var fallbackCommand: ExternalCommand {
+        PowerCommands.shutdownFallback(delay: fallbackDelay, appPath: appPath, logPath: logPath)
+    }
 
     public func execute() async -> [ShutdownTierResult] {
         var results: [ShutdownTierResult] = []
@@ -59,34 +58,52 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         log.log("shutdown tier resetSleepDisabled")
         do {
             let write = try power.setSleepDisabled(false)
+            if write.actual { log.log("shutdown: SleepDisabled still reads 1, pmset sleepnow would be blocked") }
             results.append(ShutdownTierResult(tier: .resetSleepDisabled, outcome: write.actual ? .failed("SleepDisabled still 1") : .performed))
         } catch {
+            log.log("shutdown: SleepDisabled reset failed: \(error)")
             results.append(ShutdownTierResult(tier: .resetSleepDisabled, outcome: .failed("\(error)")))
         }
 
+        let permission = appleEvents.permission()
+        guard permission == .granted else {
+            log.log("shutdown tier appleEvent not sent: Automation consent \(permission.rawValue)")
+            results.append(ShutdownTierResult(tier: .appleEvent, outcome: .skipped("consent \(permission.rawValue)")))
+            return results + forcedTiers()
+        }
+
+        log.log("shutdown tier fallbackHelper: spawn \(PowerCommands.shutdownFallbackProcessName) \(fallbackCommand.arguments.dropFirst(3).joined(separator: " "))")
+        var helper: Int32?
+        do {
+            helper = try runner.spawnDetached(fallbackCommand)
+        } catch {
+            log.log("shutdown: fallback helper not started: \(error)")
+        }
+
         log.log("shutdown tier appleEvent")
-        var eventSent = false
         do {
             try appleEvents.sendShutdown()
-            eventSent = true
-            results.append(ShutdownTierResult(tier: .appleEvent, outcome: .performed))
         } catch {
             log.log("shutdown Apple event failed: \(error)")
+            if let helper { runner.terminateDetached(pid: helper) }
             results.append(ShutdownTierResult(tier: .appleEvent, outcome: .failed("\(error)")))
+            return results + forcedTiers()
         }
+        results.append(ShutdownTierResult(tier: .appleEvent, outcome: .performed))
+        if let helper {
+            log.log("shutdown: follow-up delegated to pid \(helper)")
+            results.append(ShutdownTierResult(tier: .fallbackHelper, outcome: .delegated(pid: helper)))
+        } else {
+            results.append(ShutdownTierResult(tier: .fallbackHelper, outcome: .failed("spawn failed")))
+        }
+        return results
+    }
 
-        if eventSent {
-            await pauser.pause(seconds: fallbackDelay)
-        }
-        if Task.isCancelled {
-            log.log("shutdown cancelled before the forced tier")
-            results.append(ShutdownTierResult(tier: .sudoShutdown, outcome: .skipped("cancelled")))
-            results.append(ShutdownTierResult(tier: .sleepNow, outcome: .skipped("cancelled")))
-            return results
-        }
-
+    /// The event could not be sent: sudo shutdown with the rule, else (or if it fails) sleepnow.
+    private func forcedTiers() -> [ShutdownTierResult] {
+        var results: [ShutdownTierResult] = []
         if power.privilegeStatus() == .installed {
-            log.log("still running: shutdown tier sudoShutdown")
+            log.log("shutdown tier sudoShutdown")
             let result = runner.run(PowerCommands.sudoShutdown)
             if result.timedOut {
                 // The shutdown may be under way: never retried, and nothing else is tried after it.
@@ -105,7 +122,7 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
             results.append(ShutdownTierResult(tier: .sudoShutdown, outcome: .skipped("sudoers rule missing")))
         }
 
-        log.log("still running: shutdown tier sleepNow")
+        log.log("shutdown tier sleepNow")
         let result = runner.run(PowerCommands.sleepNow)
         results.append(ShutdownTierResult(tier: .sleepNow, outcome: result.succeeded ? .performed : .failed("exit \(result.status)")))
         return results
@@ -114,16 +131,20 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
 
 /// Logs every tier instead of acting. All tests and agent-run checks use this one.
 ///
-/// Tier 1 goes through the injected power controller (a dry-run one, see `PowerModule`); tiers 2
-/// and 3 are logged as "dry-run: shutdown tier <tier>: <what would run>" and returned `.loggedOnly`
-/// (`sudoShutdown` or `sleepNow` per the controller's privilege) without waiting `fallbackDelay`.
+/// Tier 1 goes through the injected power controller (a dry-run one, see `PowerModule`). The other
+/// tiers are logged as "dry-run: shutdown tier <tier>: <what would run>" and returned `.loggedOnly`,
+/// including the follow-up helper's command line. Nothing is spawned and nothing waits.
 public final class DryRunShutdownExecutor: ShutdownExecuting {
     public let power: any PowerControlling
     public let log: any EventLogging
+    public let appPath: String
+    public let logPath: String
 
-    public init(power: any PowerControlling, log: any EventLogging) {
+    public init(power: any PowerControlling, log: any EventLogging, appPath: String = "AgentWake.app", logPath: String = "agentwake.log") {
         self.power = power
         self.log = log
+        self.appPath = appPath
+        self.logPath = logPath
     }
 
     public func appleEventPermission() -> AppleEventPermission { .unknown }
@@ -138,15 +159,18 @@ public final class DryRunShutdownExecutor: ShutdownExecuting {
             results.append(ShutdownTierResult(tier: .resetSleepDisabled, outcome: .failed("\(error)")))
         }
 
+        let helper = PowerCommands.shutdownFallback(delay: Tunables.shutdownFallbackDelay, appPath: appPath, logPath: logPath)
+        log.log("dry-run: shutdown tier fallbackHelper (if the consent is granted, spawned detached): /bin/sh -c <fallback script> \(helper.arguments.dropFirst(2).joined(separator: " "))")
+        results.append(ShutdownTierResult(tier: .fallbackHelper, outcome: .loggedOnly))
         log.log("dry-run: shutdown tier appleEvent: kAEShutDown to loginwindow")
         results.append(ShutdownTierResult(tier: .appleEvent, outcome: .loggedOnly))
 
         if power.privilegeStatus() == .installed {
-            log.log("dry-run: shutdown tier sudoShutdown: \(PowerCommands.sudoShutdown.commandLine)")
+            log.log("dry-run: shutdown tier sudoShutdown (if the event cannot be sent): \(PowerCommands.sudoShutdown.commandLine)")
             results.append(ShutdownTierResult(tier: .sudoShutdown, outcome: .loggedOnly))
             results.append(ShutdownTierResult(tier: .sleepNow, outcome: .skipped("sudo shutdown would be used")))
         } else {
-            log.log("dry-run: shutdown tier sleepNow: \(PowerCommands.sleepNow.commandLine)")
+            log.log("dry-run: shutdown tier sleepNow (if the event cannot be sent): \(PowerCommands.sleepNow.commandLine)")
             results.append(ShutdownTierResult(tier: .sudoShutdown, outcome: .skipped("sudoers rule missing")))
             results.append(ShutdownTierResult(tier: .sleepNow, outcome: .loggedOnly))
         }
@@ -164,11 +188,14 @@ public enum PowerModule {
     }
 
     /// In dry-run mode a non-dry-run controller is wrapped, so tier 1 can never write for real.
-    public static func shutdownExecutor(dryRun: Bool, power: any PowerControlling, log: any EventLogging) -> any ShutdownExecuting {
-        guard dryRun else { return SystemShutdownExecutor(power: power, log: log) }
+    public static func shutdownExecutor(
+        dryRun: Bool, power: any PowerControlling, log: any EventLogging,
+        appPath: String = "AgentWake.app", logPath: String = "agentwake.log"
+    ) -> any ShutdownExecuting {
+        guard dryRun else { return SystemShutdownExecutor(power: power, log: log, appPath: appPath, logPath: logPath) }
         let safe: any PowerControlling = power is DryRunPowerController
             ? power
             : DryRunPowerController(log: log)
-        return DryRunShutdownExecutor(power: safe, log: log)
+        return DryRunShutdownExecutor(power: safe, log: log, appPath: appPath, logPath: logPath)
     }
 }

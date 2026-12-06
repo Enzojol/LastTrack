@@ -48,8 +48,12 @@ final class AppStore {
     @ObservationIgnored private var tickWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var privilegeCheckedAt: Date?
     /// Set once a real (not dry-run) shutdown has been executed: nothing may be held after it.
+    /// Cleared by `cancelPendingShutdown`, by a wake, or once the pending state expires.
     @ObservationIgnored private(set) var shutdownIssued = false
     @ObservationIgnored private var shutdownTask: Task<Void, Never>?
+    /// A fired shutdown whose follow-up helper may still put the Mac to sleep; mirrored in the
+    /// marker file. Set at fire time, or adopted at launch from a fresh marker.
+    private(set) var pendingShutdown: ShutdownPending?
     @ObservationIgnored private var lastWorkPresent: Bool?
     @ObservationIgnored private var lastFailure: String?
 
@@ -75,6 +79,7 @@ final class AppStore {
         popover = PopoverState(
             snapshot: .empty(at: now), policy: .initial, settings: settings, power: .unknown, now: now,
             launchAtLogin: launchAgent.isInstalled, dryRun: dependencies.dryRun)
+        adoptPendingShutdown(now: now)
     }
 
     private var log: any EventLogging { dependencies.log }
@@ -203,6 +208,10 @@ final class AppStore {
         snapshot = gathered.snapshot
         readings = gathered.readings
 
+        reviewPendingShutdown(
+            now: now,
+            workPresent: WorkRule.isWorkPresent(snapshot.summary, now: now, waitingPatience: settings.waitingPatience))
+
         let commands = pendingCommands
         pendingCommands = []
         let input = PolicyInput(
@@ -221,7 +230,7 @@ final class AppStore {
         hasTicked = true
     }
 
-    private func execute(_ effect: PolicyEffect) async {
+    func execute(_ effect: PolicyEffect) async {
         let deps = dependencies
         switch effect {
         case .setSleepDisabled(let on):
@@ -252,14 +261,7 @@ final class AppStore {
             }
 
         case .shutdown:
-            countdown.hide()
-            if !deps.dryRun { shutdownIssued = true }
-            log.log(deps.dryRun ? "shutdown: running the tiers in dry run" : "shutdown: running the tiers")
-            shutdownTask = Task.detached {
-                let results = await deps.shutdown.execute()
-                let summary = results.map { "\($0.tier.rawValue)=\($0.outcome)" }.joined(separator: ", ")
-                deps.log.log("shutdown: tiers done: \(summary)")
-            }
+            fireShutdown()
 
         case .saveSettings(let new):
             settings = new
@@ -271,6 +273,119 @@ final class AppStore {
 
         case .log(let line):
             log.log(line)
+        }
+    }
+
+    // MARK: Fired shutdown
+
+    /// Runs the tiers once. The follow-up they may hand to a detached helper is tracked in
+    /// `pendingShutdown` and the marker file, so it can be cancelled, survives this app quitting,
+    /// and is never started twice.
+    func fireShutdown() {
+        let deps = dependencies
+        if let pending = pendingShutdown {
+            let alive = pending.helper.map { deps.helpers.isRunning($0, named: PowerCommands.shutdownFallbackProcessName) } ?? false
+            if alive || shutdownTask != nil {
+                log.log("shutdown: already pending (helper \(pending.helper.map { String($0.pid) } ?? "none")), ignored")
+                return
+            }
+        }
+        countdown.hide()
+        let firedAt = deps.clock.now()
+        if !deps.dryRun { shutdownIssued = true }
+        // The marker comes first, so a copy reopened later knows a shutdown fired.
+        let pending = ShutdownPending(firedAt: firedAt)
+        pendingShutdown = pending
+        writeMarker(pending)
+        log.log(deps.dryRun ? "shutdown: running the tiers in dry run" : "shutdown: running the tiers")
+        shutdownTask = Task { [weak self] in
+            let results = await Task.detached { await deps.shutdown.execute() }.value
+            let summary = results.map { "\($0.tier.rawValue)=\($0.outcome)" }.joined(separator: ", ")
+            deps.log.log("shutdown: tiers done: \(summary)")
+            self?.tiersDone(results, firedAt: firedAt)
+        }
+    }
+
+    private func tiersDone(_ results: [ShutdownTierResult], firedAt: Date) {
+        guard !Task.isCancelled, pendingShutdown?.firedAt == firedAt else { return }
+        shutdownTask = nil
+        guard let pid = results.delegatedHelperPID else {
+            // No follow-up exists. A dry run has nothing more to show; a real run keeps the
+            // marker so that nothing is held before the Mac goes down.
+            if dependencies.dryRun { clearPendingShutdown() }
+            return
+        }
+        var pending = ShutdownPending(firedAt: firedAt, helper: HelperProcess(pid: pid, startTime: dependencies.helpers.startTime(pid: pid)))
+        if results.contains(where: { $0.tier == .resetSleepDisabled && $0.isFailure }) {
+            pending.warning = "SleepDisabled n’a pas pu être remis à 0"
+        }
+        pendingShutdown = pending
+        writeMarker(pending)
+        syncCountdown()
+        publish(now: dependencies.clock.now())
+    }
+
+    /// The owner is back (a command, work, a wake): stop the follow-up and forget the shutdown.
+    /// Never called from `stop()`: quitting must leave the helper alone.
+    func cancelPendingShutdown(reason: String) {
+        guard pendingShutdown != nil || shutdownTask != nil || shutdownIssued else { return }
+        if let helper = pendingShutdown?.helper {
+            let signalled = dependencies.helpers.terminate(helper, named: PowerCommands.shutdownFallbackProcessName)
+            log.log("shutdown: follow-up helper \(helper.pid) \(signalled ? "terminated" : "already gone")")
+        }
+        shutdownTask?.cancel()
+        shutdownTask = nil
+        shutdownIssued = false
+        clearPendingShutdown()
+        log.log("shutdown: pending follow-up cancelled (\(reason))")
+        syncCountdown()
+        publish(now: dependencies.clock.now())
+    }
+
+    /// From `NSWorkspace.didWakeNotification`: the Mac slept and came back, the follow-up is over.
+    func systemDidWake() {
+        guard pendingShutdown != nil || shutdownIssued else { return }
+        cancelPendingShutdown(reason: "the Mac woke up")
+    }
+
+    private func clearPendingShutdown() {
+        pendingShutdown = nil
+        try? FileManager.default.removeItem(at: dependencies.paths.shutdownPendingMarker)
+    }
+
+    private func writeMarker(_ pending: ShutdownPending) {
+        do {
+            try pending.write(to: dependencies.paths.shutdownPendingMarker)
+        } catch {
+            log.log("shutdown: marker not written: \(error)")
+        }
+    }
+
+    /// At launch: a fresh marker means a shutdown fired moments ago (the follow-up helper may have
+    /// reopened this app). Hold nothing, so `pmset sleepnow` is not blocked, and keep the cancel.
+    private func adoptPendingShutdown(now: Date) {
+        let url = dependencies.paths.shutdownPendingMarker
+        guard let marker = ShutdownPending.read(from: url) else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let age = now.timeIntervalSince(marker.firedAt)
+        guard !dependencies.dryRun, age >= 0, age < marker.delay + ShutdownPending.adoptionWindow else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        shutdownIssued = true
+        pendingShutdown = marker
+        log.log("launch: shutdown fired \(Int(age)) s ago, holding nothing; follow-up helper \(marker.helper.map { String($0.pid) } ?? "none")")
+    }
+
+    /// Ends the pending state once it has outlived its follow-up, and cancels it when work is back.
+    private func reviewPendingShutdown(now: Date, workPresent: Bool) {
+        guard let pending = pendingShutdown else { return }
+        if now.timeIntervalSince(pending.sleepAt) > ShutdownPending.displayLinger {
+            cancelPendingShutdown(reason: "expired")
+        } else if workPresent, pending.helper != nil {
+            cancelPendingShutdown(reason: "work present")
         }
     }
 
@@ -298,6 +413,8 @@ final class AppStore {
     private func syncCountdown() {
         if case .countdown(_, let endsAt) = policy.shutdown {
             countdown.show(endsAt: endsAt) { [weak self] in self?.perform(.cancelCountdown) }
+        } else if let pending = pendingShutdown, pending.helper != nil, !stopped {
+            countdown.showPending(sleepAt: pending.sleepAt) { [weak self] in self?.perform(.cancelCountdown) }
         } else if countdown.isVisible {
             countdown.hide()
         }
@@ -306,13 +423,16 @@ final class AppStore {
     private func publish(now: Date) {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
-            launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun)
+            launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown)
     }
 
     // MARK: Commands
 
     /// From the popover: queue the command and tick at once so the switch answers immediately.
     func perform(_ command: UserCommand) {
+        // The policy ignores disarm and cancel once disarmed, so the fired shutdown's follow-up
+        // is cancelled here; any command means the owner is at the Mac.
+        cancelPendingShutdown(reason: "user command")
         pendingCommands.append(command)
         kick()
     }
@@ -348,6 +468,7 @@ final class AppStore {
             guard let command = request.userCommand else {
                 return .failure(.badRequest, "Requête inconnue.")
             }
+            cancelPendingShutdown(reason: "control request")
             pendingCommands.append(command)
             await tickNow()
             return .success(statusReport())
@@ -357,7 +478,7 @@ final class AppStore {
     func statusReport() -> StatusReport {
         StatusReport(
             app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
-            policy: policy, power: readings, dryRun: dependencies.dryRun)
+            policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown)
     }
 
     private func refreshPrivilege() async {

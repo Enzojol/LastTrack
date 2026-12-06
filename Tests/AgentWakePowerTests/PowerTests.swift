@@ -62,3 +62,16 @@ func liveProbe() {
     #expect(probe.sleepDisabled() != nil)
     #expect(probe.lidClosed() != nil)
 }
+
+@Suite struct ProcessTableTests {
+    @Test func recognisesThisProcessByNameAndStartTime() throws {
+        let pid = getpid()
+        let arguments = try #require(ProcessTable.arguments(pid: pid))
+        let start = try #require(ProcessTable.startTime(pid: pid))
+        let name = try #require(arguments.first)
+        #expect(ProcessTable.isRunning(pid: pid, named: name, startTime: start))
+        #expect(!ProcessTable.isRunning(pid: pid, named: name, startTime: start - 10), "another start time is another process")
+        #expect(!ProcessTable.isRunning(pid: pid, named: "agentwake-shutdown-fallback"))
+        #expect(!SystemHelperProcesses().terminate(HelperProcess(pid: pid, startTime: start), named: "agentwake-shutdown-fallback"))
+    }
+}

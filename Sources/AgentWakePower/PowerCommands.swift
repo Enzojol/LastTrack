@@ -66,4 +66,33 @@ public enum PowerCommands {
     public static func watchdog(appPID: Int32, ownershipFlag: URL) -> ExternalCommand {
         ExternalCommand(shell, ["-c", watchdogScript, watchdogProcessName, String(appPID), ownershipFlag.path(percentEncoded: false)])
     }
+
+    // MARK: Shutdown follow-up
+
+    /// Fixed script of the detached follow-up started just before the graceful shutdown request.
+    /// `$1` is the wait in seconds, `$2` the app bundle to reopen, `$3` the log file. It waits; if
+    /// the Mac is still up and nobody touched the keyboard or mouse during the wait (HIDIdleTime,
+    /// read-only), it puts the Mac to sleep and reopens AgentWake. It never forces a power-off and
+    /// never uses sudo. It traps nothing, so the real end of the session kills it.
+    public static let shutdownFallbackScript = """
+        /bin/sleep "$1"
+        idle=$(/usr/sbin/ioreg -c IOHIDSystem -r -d 1 -k HIDIdleTime | /usr/bin/awk '/HIDIdleTime/ { print int($NF / 1000000000); exit }')
+        stamp() { /bin/date -u +%Y-%m-%dT%H:%M:%SZ; }
+        if [ -n "$idle" ] && [ "$idle" -lt "$1" ]; then
+          echo "$(stamp) fallback helper: input ${idle} s ago, the owner is at the Mac, no sleep" >> "$3"
+          exit 0
+        fi
+        echo "$(stamp) fallback helper: still up after $1 s, pmset sleepnow" >> "$3"
+        /usr/bin/pmset sleepnow
+        /usr/bin/open -g "$2"
+        """
+
+    /// `$0` of the follow-up, so `ps` shows it and the app can recognise it before signalling it.
+    public static let shutdownFallbackProcessName = "agentwake-shutdown-fallback"
+
+    public static func shutdownFallback(delay: TimeInterval, appPath: String, logPath: String) -> ExternalCommand {
+        ExternalCommand(shell, [
+            "-c", shutdownFallbackScript, shutdownFallbackProcessName, String(Int(delay.rounded())), appPath, logPath,
+        ])
+    }
 }

@@ -141,20 +141,36 @@ public struct CountdownPanelView: View {
     public let secondsLeft: Int
     /// A dry run says "simulation" on the panel: nothing will really be shut down.
     public let simulation: Bool
+    /// After the shutdown fired: the follow-up will put the Mac to sleep if it is still on.
+    public let pending: Bool
     public let onCancel: @MainActor @Sendable () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pressed = false
 
-    public init(secondsLeft: Int, simulation: Bool = false, onCancel: @escaping @MainActor @Sendable () -> Void) {
+    public init(
+        secondsLeft: Int, simulation: Bool = false, pending: Bool = false,
+        onCancel: @escaping @MainActor @Sendable () -> Void
+    ) {
         self.secondsLeft = secondsLeft
         self.simulation = simulation
+        self.pending = pending
         self.onCancel = onCancel
+    }
+
+    private var title: String {
+        let base = pending ? "MISE EN VEILLE DU MAC" : "EXTINCTION DU MAC"
+        return simulation ? "\(base) · \(Wording.dryRunBadge)" : base
+    }
+
+    private var subtitle: String {
+        if pending { return "Si le Mac est encore allumé (une app a refusé)." }
+        return simulation ? "Tous les agents ont fini. Simulation : rien ne sera éteint." : "Tous les agents ont fini."
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            Text(simulation ? "EXTINCTION DU MAC · \(Wording.dryRunBadge)" : "EXTINCTION DU MAC")
+            Text(title)
                 .font(.system(size: 11, weight: .bold))
                 .tracking(1.8)
                 .foregroundStyle(Palette.tertiary)
@@ -171,9 +187,9 @@ public struct CountdownPanelView: View {
                     .foregroundStyle(Palette.secondary)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Extinction dans \(secondsLeft) secondes")
+            .accessibilityLabel(pending ? "Veille dans \(secondsLeft) secondes" : "Extinction dans \(secondsLeft) secondes")
 
-            Text(simulation ? "Tous les agents ont fini. Simulation : rien ne sera éteint." : "Tous les agents ont fini.")
+            Text(subtitle)
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.secondary)
                 .padding(.top, 2)
@@ -188,7 +204,7 @@ public struct CountdownPanelView: View {
             }
             .buttonStyle(PressableStyle(reduceMotion: reduceMotion))
             .keyboardShortcut(.defaultAction)
-            .accessibilityLabel("Annuler l'extinction")
+            .accessibilityLabel(pending ? "Annuler la mise en veille" : "Annuler l'extinction")
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 26)

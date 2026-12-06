@@ -63,7 +63,7 @@ One line, keys always present, unknown values `null`:
   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1},
   "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "actif"},
   "shutdown": {"state": "armed", "detail": "armé, extinction 2 min après le dernier agent",
-               "graceSeconds": 120, "secondsLeft": null},
+               "graceSeconds": 120, "secondsLeft": null, "pendingFallback": null},
   "power": {"onBattery": false, "batteryPercent": 82, "thermal": "nominal",
             "lidClosed": false, "sleepDisabled": true},
   "sessions": [
@@ -82,6 +82,7 @@ One line, keys always present, unknown values `null`:
 - `work.present` is the answer to "is anything still working": true when a session is busy or has running subagents or background shells, or when a session started waiting for the user less than 10 minutes ago. `agentCount` = working sessions + their running subagents.
 - `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`.
 - `shutdown.state`: `disarmed`, `waitingForAgent` (armed, no work seen yet), `armed`, `countdown` (`secondsLeft` is set). `graceSeconds` is set while armed or counting.
+- `shutdown.pendingFallback`: `{"pid": …, "firedAt": "…"}` right after a shutdown fired, while a helper may still put the Mac to sleep if an app refused the shutdown (`detail` then reads "veille dans N s si le Mac est encore allumé"). `agentwake shutdown cancel` stops it. Otherwise `null`.
 - `power.thermal`: `nominal`, `fair`, `serious`, `critical`.
 - `sessions` are working sessions only, longest-running first; `children` likewise. A child `kind` is `agent` (Agent-tool subagent) or `workflow`. `phase` is `null` for plain subagents.
 - `waiting` sessions are waiting for the user, not working.

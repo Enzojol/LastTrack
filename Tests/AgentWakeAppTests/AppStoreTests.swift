@@ -18,11 +18,12 @@ private final class SnapshotBox: Sendable {
 @MainActor
 private final class CountdownRecorder: CountdownPresenting {
     var shownEndsAt: Date?
+    var pendingSleepAt: Date?
     var showCount = 0
     var hideCount = 0
     var cancel: (@MainActor @Sendable () -> Void)?
 
-    var isVisible: Bool { shownEndsAt != nil }
+    var isVisible: Bool { shownEndsAt != nil || pendingSleepAt != nil }
 
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
         if shownEndsAt != endsAt { showCount += 1 }
@@ -30,9 +31,16 @@ private final class CountdownRecorder: CountdownPresenting {
         cancel = onCancel
     }
 
+    func showPending(sleepAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        shownEndsAt = nil
+        pendingSleepAt = sleepAt
+        cancel = onCancel
+    }
+
     func hide() {
         hideCount += 1
         shownEndsAt = nil
+        pendingSleepAt = nil
     }
 }
 
@@ -47,9 +55,12 @@ private struct Harness {
     let countdown: CountdownRecorder
     let store: AppStore
 
+    let helpers: FakeHelpers
+
     init(
         privilege: PrivilegeStatus = .installed, snapshot: Snapshot? = nil, dryRun: Bool = true,
-        supportDirectory: URL? = nil
+        supportDirectory: URL? = nil, shutdown: (any ShutdownExecuting)? = nil,
+        prepare: (AgentWakePaths, UserDefaults) throws -> Void = { _, _ in }
     ) throws {
         home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -61,10 +72,13 @@ private struct Harness {
         power = DryRunPowerController(log: log, privilege: privilege)
         countdown = CountdownRecorder()
         let snapshots = snapshots
+        helpers = FakeHelpers()
+        let paths = AgentWakePaths(home: home, dryRun: dryRun, supportDirectory: supportDirectory)
+        try prepare(paths, try #require(UserDefaults(suiteName: suite)))
         let dependencies = AppDependencies(
-            paths: AgentWakePaths(home: home, dryRun: dryRun, supportDirectory: supportDirectory),
+            paths: paths,
             scan: { snapshots.get() }, power: power,
-            shutdown: DryRunShutdownExecutor(power: power, log: log), log: log, clock: clock,
+            shutdown: shutdown ?? DryRunShutdownExecutor(power: power, log: log), helpers: helpers, log: log, clock: clock,
             dryRun: dryRun, settingsSuite: suite, writesLaunchAgent: false)
         store = AppStore(dependencies: dependencies, countdown: countdown)
     }
@@ -409,4 +423,202 @@ private struct NoAssertions: IdleAssertionCreating {
     let stopping = ContinuousClock.now
     store.stop()
     #expect(ContinuousClock.now - stopping < .seconds(3))
+}
+
+// MARK: Fired shutdown and its follow-up
+
+/// Tiers that always hand the follow-up to helper pid 7777, and count their runs.
+private final class DelegatingExecutor: ShutdownExecuting {
+    private let runs = Mutex(0)
+    var runCount: Int { runs.withLock { $0 } }
+    func appleEventPermission() -> AppleEventPermission { .granted }
+    func execute() async -> [ShutdownTierResult] {
+        runs.withLock { $0 += 1 }
+        return [
+            ShutdownTierResult(tier: .resetSleepDisabled, outcome: .performed),
+            ShutdownTierResult(tier: .appleEvent, outcome: .performed),
+            ShutdownTierResult(tier: .fallbackHelper, outcome: .delegated(pid: 7777)),
+        ]
+    }
+}
+
+final class FakeHelpers: HelperProcessControlling {
+    private let state = Mutex<(running: Set<Int32>, terminated: [Int32])>(([], []))
+    var terminated: [Int32] { state.withLock { $0.terminated } }
+    func setRunning(_ pids: Set<Int32>) { state.withLock { $0.running = pids } }
+    func startTime(pid: Int32) -> Double? { 1_799_999_000 }
+    func isRunning(_ helper: HelperProcess, named name: String) -> Bool {
+        name == "agentwake-shutdown-fallback" && state.withLock { $0.running.contains(helper.pid) }
+    }
+    func terminate(_ helper: HelperProcess, named name: String) -> Bool {
+        guard isRunning(helper, named: name) else { return false }
+        state.withLock {
+            $0.running.remove(helper.pid)
+            $0.terminated.append(helper.pid)
+        }
+        return true
+    }
+}
+
+@MainActor
+private func fired(_ h: Harness) async throws {
+    h.helpers.setRunning([7777])
+    await h.store.execute(.shutdown)
+    for _ in 0..<100 where h.store.pendingShutdown?.helper == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(h.store.pendingShutdown?.helper?.pid == 7777)
+    #expect(h.store.shutdownIssued)
+}
+
+@MainActor
+@Test func aFiredShutdownIsPendingWithItsHelperAndShowsTheCancel() async throws {
+    let executor = DelegatingExecutor()
+    let h = try Harness(dryRun: false, shutdown: executor)
+    defer { h.cleanUp() }
+    try await fired(h)
+
+    let marker = try #require(ShutdownPending.read(from: h.store.dependencies.paths.shutdownPendingMarker))
+    #expect(marker.helper == HelperProcess(pid: 7777, startTime: 1_799_999_000))
+    #expect(marker.firedAt == h.clock.now())
+    #expect(h.countdown.pendingSleepAt == h.clock.now() + 90)
+    #expect(h.store.popover.pendingShutdownDetail == "veille dans 90 s si le Mac est encore allumé")
+    let status = h.store.statusReport()
+    #expect(status.shutdown?.pendingFallback == .init(pid: 7777, firedAt: h.clock.now()))
+    #expect(status.shutdown?.detail == "veille dans 90 s si le Mac est encore allumé")
+}
+
+@MainActor
+@Test func aSecondShutdownWhileTheHelperIsAliveIsIgnored() async throws {
+    let executor = DelegatingExecutor()
+    let h = try Harness(dryRun: false, shutdown: executor)
+    defer { h.cleanUp() }
+    try await fired(h)
+
+    await h.store.execute(.shutdown)
+    try await Task.sleep(for: .milliseconds(50))
+
+    #expect(executor.runCount == 1)
+    #expect(h.log.lines.contains { $0.hasPrefix("shutdown: already pending") })
+}
+
+@MainActor
+@Test(arguments: [UserCommand.disarmShutdown, .cancelCountdown, .armShutdown(grace: nil)])
+func aCommandAfterTheFireCancelsTheFollowUp(_ command: UserCommand) async throws {
+    let h = try Harness(dryRun: false, shutdown: DelegatingExecutor())
+    defer { h.cleanUp() }
+    try await fired(h)
+
+    h.store.perform(command)
+    await h.store.tickNow()
+
+    #expect(h.helpers.terminated == [7777])
+    #expect(!h.store.shutdownIssued)
+    #expect(h.store.pendingShutdown == nil)
+    #expect(!FileManager.default.fileExists(atPath: h.store.dependencies.paths.shutdownPendingMarker.path(percentEncoded: false)))
+    #expect(!h.countdown.isVisible)
+}
+
+@MainActor
+@Test func aControlRequestAfterTheFireCancelsTheFollowUp() async throws {
+    let h = try Harness(dryRun: false, shutdown: DelegatingExecutor())
+    defer { h.cleanUp() }
+    try await fired(h)
+
+    let response = await h.store.respond(to: .cancelCountdown)
+
+    #expect(response.ok)
+    #expect(response.status?.shutdown?.pendingFallback == nil)
+    #expect(h.helpers.terminated == [7777])
+    #expect(!h.store.shutdownIssued)
+}
+
+@MainActor
+@Test func workComingBackWhileTheFollowUpIsPendingCancelsIt() async throws {
+    let h = try Harness(dryRun: false, shutdown: DelegatingExecutor())
+    defer { h.cleanUp() }
+    try await fired(h)
+
+    h.snapshots.set(h.busy())
+    await h.store.tickNow()
+
+    #expect(h.helpers.terminated == [7777])
+    #expect(!h.store.shutdownIssued)
+}
+
+@MainActor
+@Test func quittingLeavesTheHelperAlone() async throws {
+    let h = try Harness(dryRun: false, shutdown: DelegatingExecutor())
+    defer { h.cleanUp() }
+    _ = h.store.start()
+    try await fired(h)
+
+    h.store.stop()
+
+    #expect(h.helpers.terminated.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: h.store.dependencies.paths.shutdownPendingMarker.path(percentEncoded: false)))
+}
+
+@MainActor
+@Test func aWakeEndsThePendingState() async throws {
+    let h = try Harness(dryRun: false, shutdown: DelegatingExecutor())
+    defer { h.cleanUp() }
+    try await fired(h)
+    h.store.systemDidWake()
+    #expect(h.store.pendingShutdown == nil)
+    #expect(!h.store.shutdownIssued)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func aFreshMarkerAtLaunchHoldsNothingOnTheFirstTick(_ withMarker: Bool) async throws {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let h = try Harness(dryRun: false) { paths, defaults in
+        var settings = Settings.defaults
+        settings.lidAwake = true
+        settings.lidAwakeScope = .always
+        settings.save(to: defaults)
+        if withMarker {
+            try ShutdownPending(firedAt: start - 30, helper: HelperProcess(pid: 7777, startTime: 1)).write(to: paths.shutdownPendingMarker)
+        }
+    }
+    defer { h.cleanUp() }
+
+    await h.store.tickNow()
+
+    let held = h.log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1")
+    #expect(held == !withMarker)
+    #expect(h.store.shutdownIssued == withMarker)
+    if withMarker {
+        #expect(h.store.pendingShutdown?.helper?.pid == 7777, "adopted so the cancel still works")
+        h.helpers.setRunning([7777])
+        h.store.perform(.cancelCountdown)
+        #expect(h.helpers.terminated == [7777])
+        #expect(!h.store.shutdownIssued)
+    }
+}
+
+@MainActor
+@Test func aStaleMarkerAtLaunchIsDropped() async throws {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let h = try Harness(dryRun: false) { paths, _ in
+        try ShutdownPending(firedAt: start - 600).write(to: paths.shutdownPendingMarker)
+    }
+    defer { h.cleanUp() }
+    #expect(!h.store.shutdownIssued)
+    #expect(h.store.pendingShutdown == nil)
+    #expect(!FileManager.default.fileExists(atPath: h.store.dependencies.paths.shutdownPendingMarker.path(percentEncoded: false)))
+}
+
+@MainActor
+@Test func aDryRunFireLeavesNothingPending() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    await h.store.execute(.shutdown)
+    for _ in 0..<100 where h.store.pendingShutdown != nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(h.store.pendingShutdown == nil)
+    #expect(!h.store.shutdownIssued)
+    #expect(h.helpers.terminated.isEmpty)
 }

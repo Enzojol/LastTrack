@@ -138,6 +138,8 @@ public protocol PowerControlling: PowerReading {
 public enum ShutdownTier: String, Codable, Equatable, Sendable {
     case resetSleepDisabled
     case appleEvent
+    /// The detached helper that puts the Mac to sleep if it is still up after the graceful request.
+    case fallbackHelper
     case sudoShutdown
     case sleepNow
 }
@@ -148,6 +150,8 @@ public struct ShutdownTierResult: Equatable, Sendable {
         case loggedOnly
         case skipped(String)
         case failed(String)
+        /// Handed to the detached helper with this pid.
+        case delegated(pid: Int32)
     }
 
     public var tier: ShutdownTier
@@ -157,12 +161,53 @@ public struct ShutdownTierResult: Equatable, Sendable {
         self.tier = tier
         self.outcome = outcome
     }
+
+    public var isFailure: Bool {
+        if case .failed = outcome { return true }
+        return false
+    }
 }
 
 /// Executes the shutdown tiers. Only the dry-run implementation is ever exercised by tests.
 public protocol ShutdownExecuting: Sendable {
     /// Probes the Apple-event permission without prompting (`askUserIfNeeded` false).
     func appleEventPermission() -> AppleEventPermission
-    /// Runs the tiers in order and returns what happened to each.
+    /// Runs the tiers in order and returns what happened to each. Returns as soon as the tiers
+    /// are issued: a follow-up that must wait is handed to a detached helper (`.delegated`).
     func execute() async -> [ShutdownTierResult]
+}
+
+extension Array where Element == ShutdownTierResult {
+    /// The pid of the detached helper the tiers handed the follow-up to, if any.
+    public var delegatedHelperPID: Int32? {
+        for result in self {
+            if case .delegated(let pid) = result.outcome { return pid }
+        }
+        return nil
+    }
+}
+
+// MARK: Helper processes
+
+/// A detached helper AgentWake started, identified by pid and kernel start time (pid-reuse guard).
+public struct HelperProcess: Codable, Equatable, Sendable {
+    public var pid: Int32
+    /// Seconds since 1970; nil when it could not be read.
+    public var startTime: Double?
+
+    public init(pid: Int32, startTime: Double?) {
+        self.pid = pid
+        self.startTime = startTime
+    }
+}
+
+/// Finds and stops AgentWake's own detached helpers. Every signal is preceded by a check that the
+/// pid still is that helper, so a reused pid is never signalled.
+public protocol HelperProcessControlling: Sendable {
+    func startTime(pid: Int32) -> Double?
+    /// Alive, its argv holds `name`, and it started at `helper.startTime` when that is known.
+    func isRunning(_ helper: HelperProcess, named name: String) -> Bool
+    /// SIGTERM after the same check; true when a signal was sent.
+    @discardableResult
+    func terminate(_ helper: HelperProcess, named name: String) -> Bool
 }

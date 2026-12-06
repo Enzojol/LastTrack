@@ -10,11 +10,12 @@ struct SwitchesSection: View {
         VStack(spacing: 0) {
             SwitchRow(
                 title: Wording.shutdownSwitchTitle,
-                detail: state.shutdown.detail,
+                detail: state.pendingShutdownDetail ?? state.shutdown.detail,
                 isOn: state.shutdown.switchIsOn,
                 dimmed: false,
-                emphasis: shutdownEmphasis,
+                emphasis: state.pendingShutdownDetail == nil ? shutdownEmphasis : .lit,
                 needsPermission: false,
+                pendingCancel: pendingCancel,
                 onChange: { actions.setShutdownArmed($0) },
                 onRequestPermission: {})
             Rectangle().fill(Palette.hairline).frame(height: 1)
@@ -25,9 +26,16 @@ struct SwitchesSection: View {
                 dimmed: state.lidAwake.switchIsOn && state.lidAwake != .holding,
                 emphasis: lidEmphasis,
                 needsPermission: state.lidAwake == .needsPermission,
+                pendingCancel: nil,
                 onChange: { actions.setLidAwake($0) },
                 onRequestPermission: { actions.requestPermission() })
         }
+    }
+
+    private var pendingCancel: (@MainActor () -> Void)? {
+        guard state.pendingShutdownDetail != nil else { return nil }
+        let cancel = actions.cancelCountdown
+        return { cancel() }
     }
 
     private var shutdownEmphasis: SwitchRow.Emphasis {
@@ -56,6 +64,8 @@ private struct SwitchRow: View {
     let dimmed: Bool
     let emphasis: Emphasis
     let needsPermission: Bool
+    /// Shown as "· Annuler" after the detail when set.
+    let pendingCancel: (@MainActor () -> Void)?
     let onChange: @MainActor (Bool) -> Void
     let onRequestPermission: @MainActor () -> Void
 
@@ -97,6 +107,19 @@ private struct SwitchRow: View {
             .help("Ouvre la demande d'autorisation administrateur")
             .accessibilityLabel("Autorisation requise")
             .accessibilityHint("Ouvre la demande d'autorisation administrateur")
+        } else if let pendingCancel {
+            HStack(spacing: 4) {
+                numericText(detail, size: 11.5, weight: .medium)
+                    .foregroundStyle(detailColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: { pendingCancel() }) {
+                    Text("· \(Wording.cancel)").underline()
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.amber)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Annuler la mise en veille")
+            }
         } else {
             numericText(detail, size: 11.5, weight: emphasis == .lit ? .medium : .regular)
                 .foregroundStyle(detailColor)

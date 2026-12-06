@@ -1,122 +1,169 @@
 import AgentWakeCore
 import AgentWakePower
 import Foundation
+import Synchronization
 import Testing
-
-/// Cancels the running task from inside the wait, as quitting the app mid-shutdown would.
-final class CancellingPauser: ShutdownPausing {
-    func pause(seconds: TimeInterval) async {
-        withUnsafeCurrentTask { $0?.cancel() }
-    }
-}
 
 @Suite struct ShutdownTests {
     let start = Date(timeIntervalSince1970: 1_000_000)
 
-    private func executor(
-        privilege: PrivilegeStatus, results: [ExternalCommand: CommandResult] = [:], eventFailure: AppleEventSendError? = nil,
-        pauser: (any ShutdownPausing)? = nil
-    ) -> (SystemShutdownExecutor, RecordingRunner, FakeAppleEvents, DryRunPowerController, ManualWallClock) {
+    private struct Rig {
+        let executor: SystemShutdownExecutor
+        let runner: RecordingRunner
+        let events: FakeAppleEvents
+        let power: DryRunPowerController
+        /// How many helpers had been spawned when the Apple event was sent.
+        let spawnedAtSend: Box
+    }
+
+    final class Box: Sendable {
+        private let value = Mutex<Int?>(nil)
+        func set(_ count: Int) { value.withLock { $0 = count } }
+        var count: Int? { value.withLock { $0 } }
+    }
+
+    private func rig(
+        privilege: PrivilegeStatus, permission: AppleEventPermission = .granted,
+        results: [ExternalCommand: CommandResult] = [:], eventFailure: AppleEventSendError? = nil
+    ) -> Rig {
         let clock = ManualWallClock(start)
         let log = MemoryEventLog()
         let power = DryRunPowerController(log: log, base: PowerReadings(onBattery: false, batteryPercent: nil, thermal: .nominal, lidClosed: false, sleepDisabled: true), privilege: privilege)
         let runner = RecordingRunner(clock: clock, results: results)
-        let events = FakeAppleEvents(clock: clock, failure: eventFailure)
+        let spawnedAtSend = Box()
+        let events = FakeAppleEvents(clock: clock, failure: eventFailure, answer: permission) {
+            spawnedAtSend.set(runner.spawned.count)
+        }
         let executor = SystemShutdownExecutor(
             power: power, log: log, fallbackDelay: 90, runner: runner, appleEvents: events,
-            pauser: pauser ?? FakePauser(clock: clock)
-        )
-        return (executor, runner, events, power, clock)
+            appPath: "/Users/me/Applications/AgentWake.app", logPath: "/Users/me/Library/Logs/AgentWake/agentwake.log")
+        return Rig(executor: executor, runner: runner, events: events, power: power, spawnedAtSend: spawnedAtSend)
     }
 
-    @Test func tiersRunInOrderWithTheForcedTierNinetySecondsLater() async {
-        let (executor, runner, events, power, _) = executor(privilege: .installed)
+    // MARK: Delivered
 
-        let results = await executor.execute()
+    @Test(arguments: [PrivilegeStatus.installed, .missing])
+    func aDeliveredEventHandsTheFollowUpToAHelperSpawnedFirst(_ privilege: PrivilegeStatus) async {
+        let r = rig(privilege: privilege)
 
-        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sudoShutdown, .sleepNow])
+        let results = await r.executor.execute()
+
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .fallbackHelper])
         #expect(results[0].outcome == .performed)
         #expect(results[1].outcome == .performed)
-        #expect(results[2].outcome == .performed)
-        #expect(results[3].outcome == .skipped("sudo shutdown accepted"))
-        #expect(!power.readings().sleepDisabled, "SleepDisabled reset before anything else")
-        #expect(events.sentAt == [start])
-        #expect(runner.calls == [RecordingRunner.Call(at: start + 90, command: PowerCommands.sudoShutdown)])
+        #expect(results[2].outcome == .delegated(pid: 4242))
+        #expect(results.delegatedHelperPID == 4242)
+        #expect(!r.power.readings().sleepDisabled, "SleepDisabled reset before anything else")
+        #expect(r.spawnedAtSend.count == 1, "the helper exists before loginwindow can quit the app")
+        #expect(r.runner.spawned == [r.executor.fallbackCommand])
+        #expect(r.runner.commands.isEmpty, "no sudo shutdown and no sleepnow from the app")
+        #expect(r.runner.terminated.isEmpty)
     }
 
-    @Test func withoutTheRuleTheFallbackIsSleepNow() async {
-        let (executor, runner, _, _, _) = executor(privilege: .missing)
+    @Test func aFailedSendTerminatesTheHelperThenForcesWithTheRule() async {
+        let r = rig(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
 
-        let results = await executor.execute()
+        let results = await r.executor.execute()
 
+        #expect(r.runner.terminated == [4242])
+        #expect(results[1].outcome == .failed("AppleEventSendError(code: -1743)"))
+        #expect(results.delegatedHelperPID == nil)
+        #expect(r.runner.commands == [PowerCommands.sudoShutdown])
+        #expect(results.last?.outcome == .skipped("sudo shutdown accepted"))
+    }
+
+    @Test func aFailedSendWithoutTheRuleSleeps() async {
+        let r = rig(privilege: .missing, eventFailure: AppleEventSendError(code: -1743))
+
+        let results = await r.executor.execute()
+
+        #expect(r.runner.terminated == [4242])
+        #expect(r.runner.commands == [PowerCommands.sleepNow])
+        #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .performed))
+    }
+
+    // MARK: Not sent
+
+    @Test(arguments: [AppleEventPermission.wouldPrompt, .denied, .unknown])
+    func withoutAGrantedConsentTheEventIsNeverSent(_ permission: AppleEventPermission) async {
+        let r = rig(privilege: .installed, permission: permission)
+
+        let results = await r.executor.execute()
+
+        #expect(r.events.sentAt.isEmpty)
+        #expect(r.runner.spawned.isEmpty, "no helper when nothing was sent")
+        #expect(results[1].outcome == .skipped("consent \(permission.rawValue)"))
+        #expect(r.runner.commands == [PowerCommands.sudoShutdown])
+    }
+
+    @Test func notSentAndNoRuleGoesStraightToSleep() async {
+        let r = rig(privilege: .missing, permission: .denied)
+        let results = await r.executor.execute()
+        #expect(r.runner.commands == [PowerCommands.sleepNow])
         #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sudoShutdown, .sleepNow])
         #expect(results[2].outcome == .skipped("sudoers rule missing"))
-        #expect(results[3].outcome == .performed)
-        #expect(runner.calls == [RecordingRunner.Call(at: start + 90, command: PowerCommands.sleepNow)])
     }
 
     @Test func aRefusedSudoShutdownFallsBackToSleepNow() async {
-        let (executor, runner, _, _, _) = executor(privilege: .installed, results: [PowerCommands.sudoShutdown: sudoRefusal])
-
-        let results = await executor.execute()
-
+        let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sudoShutdown: sudoRefusal])
+        let results = await r.executor.execute()
         #expect(results[2].outcome == .failed("exit 1"))
         #expect(results[3].outcome == .performed)
-        #expect(runner.commands == [PowerCommands.sudoShutdown, PowerCommands.sleepNow])
+        #expect(r.runner.commands == [PowerCommands.sudoShutdown, PowerCommands.sleepNow])
     }
 
     @Test func aTimedOutSudoShutdownIsNeverRetried() async {
-        let (executor, runner, _, _, _) = executor(privilege: .installed, results: [PowerCommands.sudoShutdown: .timeout])
-        let results = await executor.execute()
-        #expect(runner.commands == [PowerCommands.sudoShutdown])
+        let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sudoShutdown: .timeout])
+        let results = await r.executor.execute()
+        #expect(r.runner.commands == [PowerCommands.sudoShutdown])
         #expect(results.last?.outcome == .skipped("sudo shutdown timed out"))
     }
 
-    @Test func aFailedAppleEventGoesStraightToTheForcedTier() async {
-        let (executor, runner, events, _, _) = executor(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
-
-        let results = await executor.execute()
-
-        #expect(results[1].outcome == .failed("AppleEventSendError(code: -1743)"))
-        #expect(events.sentAt == [start])
-        #expect(runner.calls == [RecordingRunner.Call(at: start, command: PowerCommands.sudoShutdown)])
-    }
-
-    @Test func cancellingDuringTheWaitNeverForces() async {
-        let (executor, runner, _, _, _) = executor(privilege: .installed, pauser: CancellingPauser())
-
-        let results = await Task { await executor.execute() }.value
-
-        #expect(runner.commands.isEmpty)
-        #expect(results.suffix(2).map(\.outcome) == [.skipped("cancelled"), .skipped("cancelled")])
-    }
-
     @Test func permissionProbeIsDelegated() {
-        let (executor, _, _, _, _) = executor(privilege: .installed)
-        #expect(executor.appleEventPermission() == .granted)
+        #expect(rig(privilege: .installed).executor.appleEventPermission() == .granted)
+    }
+
+    // MARK: The follow-up script (never run)
+
+    @Test func theFollowUpOnlySleepsAndNeverForces() {
+        let script = PowerCommands.shutdownFallbackScript
+        #expect(!script.contains("sudo"))
+        #expect(!script.contains("shutdown"))
+        #expect(script.contains("HIDIdleTime"))
+        #expect(script.contains("/usr/bin/pmset sleepnow"))
+        #expect(script.contains("/usr/bin/open -g \"$2\""))
+        #expect(!script.contains("trap"), "a real shutdown must be able to kill it")
+
+        let command = PowerCommands.shutdownFallback(delay: 90, appPath: "/A.app", logPath: "/l.log")
+        #expect(command.executable == "/bin/sh")
+        #expect(Array(command.arguments.dropFirst(2)) == ["agentwake-shutdown-fallback", "90", "/A.app", "/l.log"])
+        #expect(command.arguments[1] == script, "parameters are positional, never spliced into the script")
     }
 
     // MARK: Dry run
 
     @Test(arguments: [PrivilegeStatus.installed, .missing])
-    func dryRunOnlyLogsEveryTier(_ privilege: PrivilegeStatus) async {
+    func dryRunOnlyLogsEveryTierAndSpawnsNothing(_ privilege: PrivilegeStatus) async {
         let log = MemoryEventLog()
         let power = DryRunPowerController(log: log, privilege: privilege)
-        let executor = DryRunShutdownExecutor(power: power, log: log)
+        let executor = DryRunShutdownExecutor(power: power, log: log, appPath: "/A.app", logPath: "/l.log")
 
         let results = await executor.execute()
 
-        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sudoShutdown, .sleepNow])
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .fallbackHelper, .appleEvent, .sudoShutdown, .sleepNow])
+        #expect(results.delegatedHelperPID == nil)
         #expect(results[0].outcome == .loggedOnly)
         #expect(results[1].outcome == .loggedOnly)
-        let forced = privilege == .installed ? results[2] : results[3]
+        #expect(results[2].outcome == .loggedOnly)
+        let forced = privilege == .installed ? results[3] : results[4]
         #expect(forced.outcome == .loggedOnly)
         #expect(log.lines.allSatisfy { $0.hasPrefix("dry-run: ") })
         #expect(log.lines.first == "dry-run: shutdown tier resetSleepDisabled")
         #expect(log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0"))
+        #expect(log.lines.contains { $0.contains("agentwake-shutdown-fallback 90 /A.app /l.log") })
         let expectedLast = privilege == .installed
-            ? "dry-run: shutdown tier sudoShutdown: /usr/bin/sudo -n /sbin/shutdown -h now"
-            : "dry-run: shutdown tier sleepNow: /usr/bin/pmset sleepnow"
+            ? "dry-run: shutdown tier sudoShutdown (if the event cannot be sent): /usr/bin/sudo -n /sbin/shutdown -h now"
+            : "dry-run: shutdown tier sleepNow (if the event cannot be sent): /usr/bin/pmset sleepnow"
         #expect(log.lines.last == expectedLast)
     }
 
@@ -130,6 +177,7 @@ final class CancellingPauser: ShutdownPausing {
 
         #expect(executor is DryRunShutdownExecutor)
         #expect(rig.runner.commands.isEmpty)
+        #expect(rig.runner.spawned.isEmpty)
         #expect(rig.flagExists)
         #expect(log.lines.allSatisfy { $0.hasPrefix("dry-run: ") })
     }

@@ -21,7 +21,8 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///                "detail": "actif"} | null,
 ///   "shutdown": {"state": "disarmed" | "waitingForAgent" | "armed" | "countdown",
 ///                "detail": "armé, extinction 2 min après le dernier agent",
-///                "graceSeconds": 120 | null, "secondsLeft": 43 | null} | null,
+///                "graceSeconds": 120 | null, "secondsLeft": 43 | null,
+///                "pendingFallback": {"pid": 4242 | null, "firedAt": "..."} | null} | null,
 ///   "power": {"onBattery": false, "batteryPercent": 82 | null,
 ///             "thermal": "nominal" | "fair" | "serious" | "critical",
 ///             "lidClosed": false, "sleepDisabled": true} | null,
@@ -82,15 +83,36 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var detail: String
         public var graceSeconds: Int?
         public var secondsLeft: Int?
+        /// Set after a shutdown fired while its follow-up may still put the Mac to sleep.
+        public var pendingFallback: PendingFallback?
 
-        public init(state: String, detail: String, graceSeconds: Int?, secondsLeft: Int?) {
+        public struct PendingFallback: Codable, Equatable, Sendable {
+            public var pid: Int32?
+            public var firedAt: Date
+
+            public init(pid: Int32?, firedAt: Date) {
+                self.pid = pid
+                self.firedAt = firedAt
+            }
+
+            private enum CodingKeys: String, CodingKey { case pid, firedAt }
+
+            public func encode(to encoder: any Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(pid, forKey: .pid)
+                try c.encode(firedAt, forKey: .firedAt)
+            }
+        }
+
+        public init(state: String, detail: String, graceSeconds: Int?, secondsLeft: Int?, pendingFallback: PendingFallback? = nil) {
             self.state = state
             self.detail = detail
             self.graceSeconds = graceSeconds
             self.secondsLeft = secondsLeft
+            self.pendingFallback = pendingFallback
         }
 
-        private enum CodingKeys: String, CodingKey { case state, detail, graceSeconds, secondsLeft }
+        private enum CodingKeys: String, CodingKey { case state, detail, graceSeconds, secondsLeft, pendingFallback }
 
         public func encode(to encoder: any Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
@@ -98,6 +120,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
             try c.encode(detail, forKey: .detail)
             try c.encode(graceSeconds, forKey: .graceSeconds)
             try c.encode(secondsLeft, forKey: .secondsLeft)
+            try c.encode(pendingFallback, forKey: .pendingFallback)
         }
     }
 
@@ -194,7 +217,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
     /// for them and `.notRunning`.
     public init(
         app: AppPresence, snapshot: Snapshot, now: Date, settings: Settings = .defaults,
-        policy: PolicyState? = nil, power: PowerReadings? = nil, dryRun: Bool? = nil
+        policy: PolicyState? = nil, power: PowerReadings? = nil, dryRun: Bool? = nil,
+        pendingShutdown: ShutdownPending? = nil
     ) {
         func elapsed(_ since: Date) -> Int { max(0, Int(now.timeIntervalSince(since).rounded(.down))) }
 
@@ -220,6 +244,10 @@ public struct StatusReport: Codable, Equatable, Sendable {
             var secondsLeft: Int?
             if case .countdown(let left) = display { secondsLeft = left }
             shutdown = Shutdown(state: display.code, detail: display.detail, graceSeconds: grace, secondsLeft: secondsLeft)
+            if let pending = pendingShutdown, policy.shutdown == .disarmed {
+                shutdown?.detail = pending.detail(now: now)
+                shutdown?.pendingFallback = Shutdown.PendingFallback(pid: pending.helper?.pid, firedAt: pending.firedAt)
+            }
         } else {
             lidAwake = nil
             shutdown = nil

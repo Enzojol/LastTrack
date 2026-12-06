@@ -106,12 +106,16 @@ public struct PopoverState: Equatable, Sendable {
     public var launchAtLogin: Bool
     public var dryRun: Bool
     public var bar: BarItemState
+    /// "veille dans N s si le Mac est encore allumé" while a fired shutdown's follow-up is
+    /// pending; the row then offers `Wording.cancel`.
+    public var pendingShutdownDetail: String?
 
     public init(
         agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
-        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState
+        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil
     ) {
+        self.pendingShutdownDetail = pendingShutdownDetail
         self.agentCount = agentCount
         self.sessions = sessions
         self.waiting = waiting
@@ -127,7 +131,7 @@ public struct PopoverState: Equatable, Sendable {
     /// Built by the app every tick from the latest snapshot and policy state.
     public init(
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
-        launchAtLogin: Bool, dryRun: Bool
+        launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil
     ) {
         let agentCount = snapshot.agentCount
         self.init(
@@ -142,7 +146,9 @@ public struct PopoverState: Equatable, Sendable {
             power: power,
             launchAtLogin: launchAtLogin,
             dryRun: dryRun,
-            bar: BarItemState(agentCount: agentCount, lidAwake: policy.lidAwake, shutdown: policy.shutdown))
+            bar: BarItemState(agentCount: agentCount, lidAwake: policy.lidAwake, shutdown: policy.shutdown),
+            pendingShutdownDetail: policy.shutdown == .disarmed && pendingShutdown?.helper != nil
+                ? pendingShutdown?.detail(now: now) : nil)
     }
 
     /// More than `Tunables.maxChildrenBeforeTruncation` children: keep the

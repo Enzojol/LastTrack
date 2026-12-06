@@ -10,6 +10,8 @@ struct AppDependencies: Sendable {
     var scan: @Sendable () -> Snapshot
     var power: any PowerControlling
     var shutdown: any ShutdownExecuting
+    /// Finds and stops the shutdown follow-up helper. Production: `SystemHelperProcesses`.
+    var helpers: any HelperProcessControlling = SystemHelperProcesses()
     var log: any EventLogging
     var clock: any WallClock
     var dryRun: Bool
@@ -34,12 +36,21 @@ struct AppDependencies: Sendable {
             paths: paths,
             scan: { scanner.scan() },
             power: power,
-            shutdown: PowerModule.shutdownExecutor(dryRun: dryRun, power: power, log: log),
+            shutdown: PowerModule.shutdownExecutor(
+                dryRun: dryRun, power: power, log: log, appPath: reopenPath(paths: paths),
+                logPath: paths.logFile.path(percentEncoded: false)),
             log: log,
             clock: SystemWallClock(),
             dryRun: dryRun,
             settingsSuite: settingsSuite(dryRun: dryRun, paths: paths),
             writesLaunchAgent: !dryRun)
+    }
+
+    /// The bundle the shutdown follow-up reopens: this one when it is an app bundle, else the
+    /// installed copy.
+    static func reopenPath(paths: AgentWakePaths, bundle: URL = Bundle.main.bundleURL) -> String {
+        let url = bundle.pathExtension == "app" ? bundle : InstalledApp.bundle(home: paths.home)
+        return url.path(percentEncoded: false)
     }
 
     /// The real settings live in the `com.agentwake.app` domain, which is also where the CLI reads

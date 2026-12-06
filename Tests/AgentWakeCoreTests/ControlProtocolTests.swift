@@ -125,7 +125,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
             {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
             "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","name":"Build","pid":11773,\#
             "since":"2026-12-06T01:28:20Z","status":"busy"}],\#
-            "shutdown":{"detail":"armé, extinction 2 min après le dernier agent","graceSeconds":120,"secondsLeft":null,"state":"armed"},\#
+            "shutdown":{"detail":"armé, extinction 2 min après le dernier agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
             "waiting":[{"elapsedSeconds":120,"id":"s2","name":"Gym tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
             "work":{"agentCount":3,"present":true,"sessionCount":1,"waitingCount":1}}
             """#

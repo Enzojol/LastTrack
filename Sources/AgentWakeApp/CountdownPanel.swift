@@ -8,6 +8,8 @@ import SwiftUI
 @MainActor
 protocol CountdownPresenting: AnyObject {
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void)
+    /// After the shutdown fired: the follow-up puts the Mac to sleep at `sleepAt` if it is still on.
+    func showPending(sleepAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void)
     func hide()
     var isVisible: Bool { get }
 }
@@ -20,6 +22,7 @@ final class CountdownPanelController: CountdownPresenting {
     let dryRun: Bool
     private var panel: NSPanel?
     private var endsAt: Date?
+    private var pending = false
     private var bellTask: Task<Void, Never>?
 
     var isVisible: Bool { panel?.isVisible ?? false }
@@ -29,16 +32,26 @@ final class CountdownPanelController: CountdownPresenting {
     }
 
     func show(endsAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
-        if isVisible, self.endsAt == endsAt { return }
+        present(endsAt: endsAt, pending: false, onCancel: onCancel)
+    }
+
+    func showPending(sleepAt: Date, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        present(endsAt: sleepAt, pending: true, onCancel: onCancel)
+    }
+
+    private func present(endsAt: Date, pending: Bool, onCancel: @escaping @MainActor @Sendable () -> Void) {
+        if isVisible, self.endsAt == endsAt, self.pending == pending { return }
         self.endsAt = endsAt
+        self.pending = pending
         let panel = panel ?? makePanel()
         self.panel = panel
-        panel.contentView = NSHostingView(rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, onCancel: onCancel))
+        panel.contentView = NSHostingView(
+            rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, pending: pending, onCancel: onCancel))
         panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: 320, height: 300))
         panel.center()
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        if !dryRun { ring(endsAt: endsAt) }
+        if !dryRun, !pending { ring(endsAt: endsAt) }
     }
 
     func hide() {
@@ -89,13 +102,14 @@ private final class KeyablePanel: NSPanel {
 private struct TickingCountdown: View {
     let endsAt: Date
     let simulation: Bool
+    let pending: Bool
     let onCancel: @MainActor @Sendable () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             CountdownPanelView(
                 secondsLeft: max(0, Int(endsAt.timeIntervalSince(context.date).rounded(.up))),
-                simulation: simulation, onCancel: onCancel)
+                simulation: simulation, pending: pending, onCancel: onCancel)
         }
     }
 }
