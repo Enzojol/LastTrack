@@ -109,7 +109,7 @@ One line, keys always present, unknown values `null`:
 ```json
 {"privilegeRule": "installed", "appleEventPermission": "granted", "loginItem": "enabled",
  "appVersion": "0.1.0", "cliVersion": "0.1.0", "macOSVersion": "26.6.1",
- "claudeVersion": "2.1.337", "dryRun": false, "ownsSleepDisabled": false, "notes": []}
+ "claudeVersion": "2.1.337", "dryRun": false, "ownsSleepDisabled": false, "bootResetInstalled": true, "notes": []}
 ```
 
 `privilegeRule`: `installed`, `missing`, `unknown`. `appleEventPermission`: `granted`, `denied`, `wouldPrompt`, `unknown`. `loginItem`: `enabled`, `disabled`, `unknown`. `dryRun: true` means the app only logs its system actions.

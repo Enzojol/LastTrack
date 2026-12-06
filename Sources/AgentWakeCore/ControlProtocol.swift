@@ -219,14 +219,19 @@ public struct DoctorReport: Codable, Equatable, Sendable {
     public var dryRun: Bool
     /// The ownership flag exists: SleepDisabled = 1 was set by us.
     public var ownsSleepDisabled: Bool
+    /// `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` exists (read-only check): a 1 of
+    /// ours left by a crash or a power cut is reset at the next boot.
+    public var bootResetInstalled: Bool
     /// Free-form French remarks.
     public var notes: [String]
 
     public init(
         privilegeRule: PrivilegeStatus, appleEventPermission: AppleEventPermission,
         loginItem: LoginItemStatus, appVersion: String, cliVersion: String, macOSVersion: String,
-        claudeVersion: String?, dryRun: Bool, ownsSleepDisabled: Bool, notes: [String] = []
+        claudeVersion: String?, dryRun: Bool, ownsSleepDisabled: Bool, bootResetInstalled: Bool = false,
+        notes: [String] = []
     ) {
+        self.bootResetInstalled = bootResetInstalled
         self.privilegeRule = privilegeRule
         self.appleEventPermission = appleEventPermission
         self.loginItem = loginItem
@@ -241,7 +246,23 @@ public struct DoctorReport: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case privilegeRule, appleEventPermission, loginItem, appVersion, cliVersion, macOSVersion
-        case claudeVersion, dryRun, ownsSleepDisabled, notes
+        case claudeVersion, dryRun, ownsSleepDisabled, bootResetInstalled, notes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        privilegeRule = try c.decode(PrivilegeStatus.self, forKey: .privilegeRule)
+        appleEventPermission = try c.decode(AppleEventPermission.self, forKey: .appleEventPermission)
+        loginItem = try c.decode(LoginItemStatus.self, forKey: .loginItem)
+        appVersion = try c.decode(String.self, forKey: .appVersion)
+        cliVersion = try c.decode(String.self, forKey: .cliVersion)
+        macOSVersion = try c.decode(String.self, forKey: .macOSVersion)
+        claudeVersion = try c.decodeIfPresent(String.self, forKey: .claudeVersion)
+        dryRun = try c.decode(Bool.self, forKey: .dryRun)
+        ownsSleepDisabled = try c.decode(Bool.self, forKey: .ownsSleepDisabled)
+        // An older app does not send it.
+        bootResetInstalled = try c.decodeIfPresent(Bool.self, forKey: .bootResetInstalled) ?? false
+        notes = try c.decode([String].self, forKey: .notes)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -255,6 +276,7 @@ public struct DoctorReport: Codable, Equatable, Sendable {
         try c.encode(claudeVersion, forKey: .claudeVersion)
         try c.encode(dryRun, forKey: .dryRun)
         try c.encode(ownsSleepDisabled, forKey: .ownsSleepDisabled)
+        try c.encode(bootResetInstalled, forKey: .bootResetInstalled)
         try c.encode(notes, forKey: .notes)
     }
 }

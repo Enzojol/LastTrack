@@ -668,7 +668,8 @@ final class AppStore {
                 appleEvent: deps.shutdown.appleEventPermission(),
                 claude: ClaudeVersion.newest(in: deps.paths.claudeSessions),
                 owns: !deps.paths.existingOwnershipFlags().isEmpty,
-                sleepDisabled: deps.power.readings().sleepDisabled
+                sleepDisabled: deps.power.readings().sleepDisabled,
+                bootReset: BootResetDaemon.isInstalled
             )
         }.value
         updatePrivilege(probed.privilege, at: deps.clock.now())
@@ -691,6 +692,8 @@ final class AppStore {
         }
         if StuckAwake.isStuck(privilege: probed.privilege, ownsSleepDisabled: probed.owns, sleepDisabled: probed.sleepDisabled) {
             notes.append(StuckAwake.doctorNote)
+        } else if probed.privilege == .installed, !probed.bootReset, !deps.dryRun {
+            notes.append("Remise à zéro au démarrage absente (\(BootResetDaemon.path)) : si le Mac s’éteint pendant que le capot fermé le tient éveillé, SleepDisabled reste à 1 jusqu’au prochain lancement d’AgentWake. Réinstallez l’autorisation pour l’ajouter.")
         } else if probed.privilege == .missing {
             notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
         }
@@ -713,7 +716,8 @@ final class AppStore {
             loginItem: launchAtLogin ? .enabled : .disabled,
             appVersion: AgentWakeVersion.current, cliVersion: AgentWakeVersion.current,
             macOSVersion: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
-            claudeVersion: probed.claude, dryRun: deps.dryRun, ownsSleepDisabled: probed.owns, notes: notes)
+            claudeVersion: probed.claude, dryRun: deps.dryRun, ownsSleepDisabled: probed.owns,
+            bootResetInstalled: probed.bootReset, notes: notes)
     }
 
     // MARK: Popover actions

@@ -79,7 +79,11 @@ func line<T: Encodable>(_ value: T) throws -> String {
             cliVersion: "0.1.0", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: true, ownsSleepDisabled: false)
         let data = try ControlWire.encodeLine(ControlResponse.success(doctor))
         #expect(String(decoding: data, as: UTF8.self).contains(#""claudeVersion":null"#))
+        #expect(String(decoding: data, as: UTF8.self).contains(#""bootResetInstalled":false"#))
         #expect(try ControlWire.decodeLine(ControlResponse.self, from: data) == .success(doctor))
+        // An older app's doctor has no bootResetInstalled.
+        let old = String(decoding: data, as: UTF8.self).replacingOccurrences(of: #""bootResetInstalled":false,"#, with: "")
+        #expect(try ControlWire.decodeLine(ControlResponse.self, from: Data(old.utf8)).doctor?.bootResetInstalled == false)
     }
 
     @Test func statusResponseRoundTrip() throws {

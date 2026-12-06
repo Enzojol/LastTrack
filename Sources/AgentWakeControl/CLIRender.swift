@@ -225,6 +225,7 @@ enum CLIRender {
             ("Événement Apple", appleEvent(report.appleEventPermission)),
             ("Lancer au démarrage", loginItem(report.loginItem)),
             ("Veille bloquée par nous", report.ownsSleepDisabled ? "oui" : "non"),
+            ("Remise à zéro au boot", report.bootResetInstalled ? "installée" : "absente"),
             ("Simulation", report.dryRun ? "oui" : "non"),
             ("Version de l'app", report.appVersion),
             ("Version du CLI", report.cliVersion),

@@ -410,6 +410,7 @@ import Testing
               Événement Apple          pas encore accordé : demandé quand vous armez l'extinction
               Lancer au démarrage      désactivé
               Veille bloquée par nous  non
+              Remise à zéro au boot    absente
               Simulation               non
               Version de l'app         0.1.0
               Version du CLI           0.1.0
