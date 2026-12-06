@@ -72,12 +72,13 @@ private struct Row {
     }
 }
 
-/// The effects a lid or shutdown timeline checks: no `.log`, and no `.holdIdleAssertion`, which
-/// follows its own setting (see the idle-awake tests and `idleEffects`).
+/// The effects a lid or shutdown timeline checks: no `.log`, no `.holdIdleAssertion`, which
+/// follows its own setting (see the idle-awake tests and `idleEffects`), and no `.notify`, which
+/// follows its own rules (see `NotificationPolicyTests`).
 private func nonLog(_ effects: [PolicyEffect]) -> [PolicyEffect] {
     effects.filter {
         switch $0 {
-        case .log, .holdIdleAssertion: false
+        case .log, .holdIdleAssertion, .notify: false
         default: true
         }
     }

@@ -3,43 +3,62 @@ import Foundation
 
 /// The decision state machine. Pure: no clock, no I/O, no globals.
 ///
-/// One step runs five stages in a fixed order: commands, then work, then lid, then idle, then
-/// shutdown.
+/// One step runs its stages in a fixed order: commands, then work, then lid, then idle, then
+/// display, then the lock on lid close, then the end action, then notifications. The effects come
+/// out in the same order (see `PolicyEffect`).
 ///
-/// - Commands (`input.commands`, in order). `setLidAwake` and `setKeepAwakeWhileWorking` update a
-///   copy of the settings, emit `.saveSettings`, and that copy is used for the rest of the step;
-///   lid "on" with a nil scope keeps the scope, "off" resets it to `agents` whatever it carries.
-///   `armShutdown(grace)` -> `.armed(grace: grace ?? settings.grace, workSeen: <work present now>,
-///   idleSince: nil)`; `disarmShutdown` and `cancelCountdown` -> `.disarmed` (+ `.countdownStopped`
-///   if a countdown was running). Arming while armed or counting keeps the current state.
-/// - Work present = `WorkRule.isWorkPresent(input.work, now:, waitingPatience: settings.waitingPatience)`:
-///   what the shutdown waits for. Hold-work = `WorkRule.isHoldWorkPresent`, its narrower part that
-///   may keep the Mac awake (no suspended session, no idle background command); `lastWorkAt = now`
-///   is recorded when hold-work is present, for the 60 s tail of both holds.
-/// - Guards, shared by both holds (`guardRelease`, each hold with its own previous state): battery
+/// - Commands (`input.commands`, in order). `setLidAwake`, `setKeepAwakeWhileWorking` and
+///   `setConfig` update a copy of the settings, emit `.saveSettings`, and that copy is used for the
+///   rest of the step; lid "on" with a nil scope keeps the scope, "off" resets it to `agents`
+///   whatever it carries. `armShutdown(grace, action)` -> `.armed(grace: grace ?? settings.grace,
+///   workSeen: <work present now>, idleSince: nil)`; a given action becomes `settings.endAction`
+///   (saved) unless a countdown runs, where the selector is locked. `setConfig(endAction)` is refused
+///   during a countdown for the same reason. `disarmShutdown` and `cancelCountdown` -> `.disarmed`
+///   (+ `.countdownStopped` if a countdown was running). Arming while armed or counting keeps the
+///   current state. `startManualHold(span)` resolves the span at `now` (out of range: nothing
+///   changes); `stopManualHold` ends it.
+/// - Manual hold (F2, memory only): cleared by the step that sees it end. While active it counts as
+///   work everywhere: work present, hold-work and what blocks the end action.
+/// - Work present = `WorkRule.isWorkPresent(input.work, now:, waitingPatience: settings.waitingPatience)`
+///   or the manual hold: what the end action waits for. Hold-work = `WorkRule.isHoldWorkPresent` or
+///   the manual hold, its narrower part that may keep the Mac awake (no suspended session, no idle
+///   background command, no stalled or uncertain session); `lastWorkAt = now` is recorded when
+///   hold-work is present, for the 60 s tail of the holds.
+/// - Guards, shared by the holds (`guardRelease`, each hold with its own previous state): battery
 ///   (on battery and percent < batteryFloor; or a battery that exists but cannot be read for
 ///   `Tunables.batteryUnreadableTicks` steps in a row, counted in `batteryUnreadableTicks`) and
 ///   thermal (`isHot`) move to `.releasedBattery(percent)` / `.releasedThermal` and leave only when
 ///   the guard clears with hysteresis (on AC or percent >= floor + `Tunables.batteryHysteresis`;
 ///   thermal `hasCooledDown`).
-/// - Lid-awake (SleepDisabled only): `.off` when the switch is off; `.needsPermission` when on and
+/// - Lid-awake (SleepDisabled only): `.off` when the switch is off; `.releasedTimeLimit` stays until
+///   a `setLidAwake(on: true)` restarts the count; `.needsPermission` when on and
 ///   `input.privilege != .installed`; then the guards; otherwise `.holding` when scope is `always`,
-///   or hold-work is present, or `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`.
-///   `.setSleepDisabled(hold)` is emitted only when hold differs from `sleepDisabledRequested`.
+///   or hold-work is present, or `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`. A hold
+///   continuous for `settings.lidHoldCapHours` (0: no limit) since `lidHoldSince` moves to
+///   `.releasedTimeLimit` (F3a). `.setSleepDisabled(hold)` is emitted only when hold differs from
+///   `sleepDisabledRequested`.
 /// - Idle-awake (correction D, the `PreventUserIdleSystemSleep` assertion, no privilege needed):
 ///   `.off` when `keepAwakeWhileWorking` is off; then the guards; otherwise `.holding` when
 ///   hold-work is present or within the same tail, else `.ready`. `.holdIdleAssertion(hold)` is
 ///   emitted only when hold differs from `idleAssertionHeld`. Independent of the lid switch.
-/// - Shutdown: armed and work present -> `workSeen = true`, `idleSince = nil`; armed, workSeen,
+/// - Display (F9): `keepDisplayOn`, the lid open, hold-work present or within the tail, and no
+///   guard active -> `.holdDisplayAssertion(true)`, emitted only on change.
+/// - Lock on lid close (F10): the lid reads closed after a step that read it open (never on the
+///   first step), `lockOnLidClose` is on, the lid hold is `.holding` after this step and no external
+///   display is connected -> `.lockScreen`.
+/// - End action: armed and work present -> `workSeen = true`, `idleSince = nil`; armed, workSeen,
 ///   no work -> `idleSince = idleSince ?? now`; when `now - idleSince >= grace` ->
 ///   `.countdown(endsAt: now + Tunables.countdownDuration)` + `.countdownStarted`; countdown and
 ///   work present -> back to `.armed(workSeen: true, idleSince: nil)` + `.countdownStopped`;
-///   countdown reaching `endsAt` -> `.setSleepDisabled(false)` and `.holdIdleAssertion(false)` if
-///   held, then `.shutdown`, state `.disarmed`. No `.countdownStopped` is emitted at zero: the
-///   panel stays up until the Mac goes down.
-/// - Blocked = `WorkRule.blocksShutdown` (work, or an uncertain session, or a blind scan). While
-///   armed with work seen, blocked holds the grace period off (`idleSince = nil`) and cancels a
-///   countdown back to armed. It never sets `workSeen` and never holds anything awake.
+///   countdown reaching `endsAt` -> the release of every hold that is held, then `.shutdown` or, for
+///   `settings.endAction == .sleep`, `.sleep`; state `.disarmed` (one-shot). No `.countdownStopped`
+///   is emitted at zero: the panel stays up until the Mac goes down. After `.sleep`,
+///   `endActionSleepAt` keeps every hold released until the Mac is seen asleep, a command arrives,
+///   or `sleepQuietPeriod` passes, so a hold taken on the next tick cannot stop the sleep.
+/// - Blocked = `WorkRule.blocksShutdown` (work, or an uncertain session, or a blind scan) or the
+///   manual hold. While armed with work seen, blocked holds the grace period off (`idleSince = nil`)
+///   and cancels a countdown back to armed. Uncertainty never sets `workSeen` and never holds
+///   anything awake.
 /// - Sleep gaps (correction C). `input.sleptFor` is the time the Mac really slept since the previous
 ///   step, measured by the app (`WallClock.asleepTotal()`), never the wall-clock gap between two
 ///   ticks: a tick whose effects took long (a SleepDisabled write has a 15 s deadline) is not a
@@ -49,10 +68,19 @@ import Foundation
 ///   `lastTickAt` is `now` of the previous step, updated at the end of every step, disarmed ones
 ///   included: `now` before it, or a deadline further away than it can be, means the clock went
 ///   back, re-anchored the same way. The owner therefore never opens the lid onto a countdown with
-///   a few seconds left.
+///   a few seconds left. A clock going back moves the manual hold and `lidHoldSince` back by the
+///   same amount, so neither lasts longer than asked; a clock going forward only ends them sooner.
+/// - Notifications (F4), emitted whatever the settings say (the app filters them with
+///   `NotificationEvent.isEnabled(in:)`), each once: `allAgentsFinished` when no session works or
+///   waits any more after a run of work, and nothing is uncertain or blind; `sessionWaiting` once a
+///   waiting stretch reaches `Tunables.waitingNotificationDelay` (stretches already past it at the
+///   first step are remembered, not posted); `lidHoldReleased` when a lid hold that was holding is
+///   released by a guard or the time limit; `endActionCancelled` when a countdown is stopped by an
+///   uncertain session or a blind scan.
 /// - Lost hold: holding, requested, `power.sleepDisabled` false and `ownsSleepDisabled` -> emit
 ///   `.setSleepDisabled(true)` again, at most once per `reassertInterval`.
-/// - One `.log` line per state change (English, no transcript contents).
+/// - One `.log` line per state change (English, no transcript contents, no session names, no
+///   setting values).
 ///
 /// After a `.shutdown` effect the state is disarmed and nothing in `PolicyState` remembers the
 /// shutdown, so a later step with work present (or scope `always`) would hold again while the
@@ -73,35 +101,64 @@ public enum Policy {
         var state = previous
         var settings = input.settings.clamped()
         var effects: [PolicyEffect] = []
-        let work = WorkRule.isWorkPresent(input.work, now: now, waitingPatience: settings.waitingPatience)
-        let holdWork = WorkRule.isHoldWorkPresent(input.work, now: now, waitingPatience: settings.waitingPatience)
+        let patience = settings.waitingPatience
+        let agentWork = WorkRule.isWorkPresent(input.work, now: now, waitingPatience: patience)
 
+        reanchorIfTheClockWentBack(&state, previous: previous, now: now)
+
+        var lidRestarted = false
         for command in input.commands {
-            apply(command, work: work, state: &state, settings: &settings, effects: &effects)
+            apply(command, agentWork: agentWork, now: now, state: &state, settings: &settings, effects: &effects)
+            if case .setLidAwake(true, _) = command { lidRestarted = true }
         }
+
+        if let hold = state.manualHold, !hold.isActive(at: now) {
+            state.manualHold = nil
+            effects.append(.log("manual hold: ended"))
+        }
+        let manuallyHeld = state.manualHold != nil
+        let work = agentWork || manuallyHeld
+        let holdWork = manuallyHeld || WorkRule.isHoldWorkPresent(input.work, now: now, waitingPatience: patience)
+        let blocked = manuallyHeld || WorkRule.blocksShutdown(input.work, now: now, waitingPatience: patience)
 
         state.batteryUnreadableTicks = input.power.batteryUnreadable ? previous.batteryUnreadableTicks + 1 : 0
         if let last = state.lastWorkAt, last > now { state.lastWorkAt = now }
         if holdWork { state.lastWorkAt = now }
 
-        // The shutdown outcome is computed first so the holds can release before a shutdown,
+        endSleepQuietPeriod(&state, input: input)
+
+        // The end action's outcome is computed first so the holds can release before it fires,
         // but its effects are appended after theirs.
-        let blocked = WorkRule.blocksShutdown(input.work, now: now, waitingPatience: settings.waitingPatience)
-        var shutdown = advanceShutdown(
-            state.shutdown, work: work, blocked: blocked, now: now, lastTickAt: previous.lastTickAt,
-            sleptFor: input.sleptFor)
-        if shutdown.fires, settings.endAction == .sleep {
-            // F1 is not applied yet: the end action `sleep` must never shut the Mac down. The
-            // holds still release (never stuck awake); nothing is sent. See PendingPolicyTests.
-            shutdown.effects = shutdown.effects.map {
-                $0 == .shutdown ? .log("end action: sleep not handled yet, nothing sent") : $0
+        var endAction = advanceShutdown(
+            state.shutdown, work: work, blocked: blocked, summary: input.work, now: now,
+            lastTickAt: previous.lastTickAt, sleptFor: input.sleptFor)
+        if endAction.fires {
+            if settings.endAction == .sleep {
+                endAction.effects = [.sleep, .log("end action: countdown elapsed, going to sleep")]
+                state.endActionSleepAt = now
+            } else {
+                endAction.effects = [.shutdown, .log("shutdown: countdown elapsed, shutting down")]
             }
         }
-        let forbidHold = shutdown.fires || shutdownIssued
-        advanceLid(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
+        let forbidHold = endAction.fires || shutdownIssued || state.endActionSleepAt != nil
+
+        var notifications: [NotificationEvent] = []
+        advanceLid(
+            &state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold,
+            restarted: lidRestarted, effects: &effects, notifications: &notifications)
         advanceIdle(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
-        state.shutdown = shutdown.state
-        effects += shutdown.effects
+        advanceDisplay(
+            &state, previous: previous, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold,
+            effects: &effects)
+        lockOnLidClose(&state, previous: previous, settings: settings, input: input, effects: &effects)
+
+        state.shutdown = endAction.state
+        effects += endAction.effects
+        if let reason = endAction.cancelledBy {
+            notifications.append(.endActionCancelled(action: settings.endAction, reason: reason))
+        }
+        notifications = decideAgentNotifications(&state, previous: previous, input: input) + notifications
+        effects += notifications.map(PolicyEffect.notify)
         state.lastTickAt = now
 
         return PolicyStep(state: state, effects: effects)
@@ -110,9 +167,13 @@ public enum Policy {
     // MARK: Commands
 
     private static func apply(
-        _ command: UserCommand, work: Bool, state: inout PolicyState, settings: inout Settings,
+        _ command: UserCommand, agentWork: Bool, now: Date, state: inout PolicyState, settings: inout Settings,
         effects: inout [PolicyEffect]
     ) {
+        // Commands are new information: the quiet period after the end action `sleep` ends.
+        state.endActionSleepAt = nil
+        let counting: Bool = if case .countdown = state.shutdown { true } else { false }
+
         switch command {
         case .setLidAwake(let on, let scope):
             settings.lidAwake = on
@@ -131,8 +192,18 @@ public enum Policy {
             effects.append(.saveSettings(settings))
             effects.append(.log("command: keep awake while working \(on ? "on" : "off")"))
 
-        case .armShutdown(let requested, _):
-            // The action (F1) is not applied yet: see PendingPolicyTests.
+        case .armShutdown(let requested, let action):
+            // A given action becomes the setting, so the selector shows what will happen. The
+            // selector is locked while a countdown runs: the countdown keeps the action it shows.
+            if let action, action != settings.endAction {
+                if counting {
+                    effects.append(.log("command: end action \(action.rawValue) refused, countdown running"))
+                } else {
+                    settings.endAction = action
+                    effects.append(.saveSettings(settings))
+                    effects.append(.log("command: end action \(action.rawValue)"))
+                }
+            }
             guard !state.shutdown.isArmedOrCounting else {
                 effects.append(.log("command: arm ignored, already armed"))
                 return
@@ -141,13 +212,34 @@ public enum Policy {
             grace = grace.isFinite
                 ? min(max(grace, Settings.graceRange.lowerBound), Settings.graceRange.upperBound)
                 : settings.grace
+            let work = agentWork || (state.manualHold?.isActive(at: now) ?? false)
             state.shutdown = .armed(grace: grace, workSeen: work, idleSince: nil)
             effects.append(
-                .log("shutdown: armed, grace \(Int(grace)) s, work \(work ? "present" : "absent")"))
+                .log("shutdown: armed, grace \(Int(grace)) s, work \(work ? "present" : "absent"), end action \(settings.endAction.rawValue)"))
 
-        case .startManualHold, .stopManualHold, .setConfig:
-            // F2 and F11 are not applied yet: see PendingPolicyTests.
-            effects.append(.log("command: \(command.logName) not handled yet"))
+        case .startManualHold(let span):
+            guard let hold = span.hold(startingAt: now) else {
+                effects.append(.log("command: manual hold refused, out of range"))
+                return
+            }
+            state.manualHold = hold
+            let length = hold.endsAt.map { "for \(Int($0.timeIntervalSince(now).rounded())) s" } ?? "until turned off"
+            effects.append(.log("manual hold: started, \(length)"))
+
+        case .stopManualHold:
+            guard state.manualHold != nil else { return }
+            state.manualHold = nil
+            effects.append(.log("manual hold: stopped by user"))
+
+        case .setConfig(let assignment):
+            if assignment.key == .endAction, counting {
+                effects.append(.log("command: set endAction refused, countdown running"))
+                return
+            }
+            settings = settings.applying(assignment)
+            effects.append(.saveSettings(settings))
+            // The key only: a value may be a folder path.
+            effects.append(.log("command: set \(assignment.key.rawValue)"))
 
         case .disarmShutdown, .cancelCountdown:
             switch state.shutdown {
@@ -164,17 +256,48 @@ public enum Policy {
         }
     }
 
+    // MARK: Clock
+
+    /// The clock went back: the manual hold and the lid-hold count move back by the same amount,
+    /// so the time each has left (or has run) is what it was at the previous step.
+    private static func reanchorIfTheClockWentBack(_ state: inout PolicyState, previous: PolicyState, now: Date) {
+        guard let last = previous.lastTickAt, now < last else { return }
+        let shift = now.timeIntervalSince(last)
+        if var hold = state.manualHold {
+            hold.startedAt = hold.startedAt.addingTimeInterval(shift)
+            hold.endsAt = hold.endsAt?.addingTimeInterval(shift)
+            state.manualHold = hold
+        }
+        state.lidHoldSince = state.lidHoldSince?.addingTimeInterval(shift)
+    }
+
+    /// Longest time after the end action `sleep` during which nothing is held again, unless the
+    /// Mac is seen asleep or a command arrives first. `pmset sleepnow` takes a second or two; this
+    /// only matters when it failed, and then the holds come back under their usual rules.
+    public static let sleepQuietPeriod: TimeInterval = 60
+
+    private static func endSleepQuietPeriod(_ state: inout PolicyState, input: PolicyInput) {
+        guard let firedAt = state.endActionSleepAt else { return }
+        let elapsed = input.now.timeIntervalSince(firedAt)
+        if input.sleptFor > Tunables.clockGapThreshold || elapsed < 0 || elapsed >= sleepQuietPeriod {
+            state.endActionSleepAt = nil
+        }
+    }
+
     // MARK: Lid
 
     private static func advanceLid(
         _ state: inout PolicyState, settings: Settings, input: PolicyInput, holdWork: Bool,
-        forbidHold: Bool, effects: inout [PolicyEffect]
+        forbidHold: Bool, restarted: Bool, effects: inout [PolicyEffect], notifications: inout [NotificationEvent]
     ) {
         let previous = state.lidAwake
         var next: LidAwakeState
 
         if !settings.lidAwake {
             next = .off
+        } else if previous == .releasedTimeLimit && !restarted {
+            // The time limit holds until the owner turns the switch on again.
+            next = .releasedTimeLimit
         } else if input.privilege != .installed {
             next = .needsPermission
         } else if let released = guardRelease(
@@ -188,8 +311,19 @@ public enum Policy {
             next = .ready
         }
 
-        // Nothing may be held into a shutdown (SleepDisabled would survive the reboot).
+        // Nothing may be held into a shutdown (SleepDisabled would survive the reboot) or into the
+        // end action `sleep` (`pmset sleepnow` obeys SleepDisabled).
         if forbidHold && next == .holding { next = .ready }
+
+        if next == .holding {
+            let since = (previous == .holding && !restarted ? state.lidHoldSince : nil) ?? input.now
+            state.lidHoldSince = since
+            let cap = TimeInterval(settings.lidHoldCapHours) * 3600
+            if settings.lidHoldCapHours > 0, input.now.timeIntervalSince(since) >= cap {
+                next = .releasedTimeLimit
+            }
+        }
+        if next != .holding { state.lidHoldSince = nil }
 
         let hold = next == .holding
         if hold != state.sleepDisabledRequested {
@@ -201,7 +335,19 @@ public enum Policy {
         if next.code != previous.code {
             effects.append(.log("lid-awake: \(previous.code) -> \(next.code)\(detail(of: next.guardRelease))"))
         }
+        if previous == .holding, let reason = releaseReason(next, settings: settings) {
+            notifications.append(.lidHoldReleased(reason))
+        }
         state.lidAwake = next
+    }
+
+    private static func releaseReason(_ state: LidAwakeState, settings: Settings) -> LidReleaseReason? {
+        switch state {
+        case .releasedBattery(let percent): .battery(percent: percent)
+        case .releasedThermal: .thermal
+        case .releasedTimeLimit: .timeLimit(hours: settings.lidHoldCapHours)
+        case .off, .needsPermission, .ready, .holding: nil
+        }
     }
 
     /// Holding, requested, yet SleepDisabled reads 0 while our flag is still there: someone undid
@@ -260,6 +406,78 @@ public enum Policy {
         state.idleAwake = next
     }
 
+    // MARK: Display
+
+    /// F9: the display stays on while work is present and the lid is open. The guards apply as to
+    /// the other holds, with the hysteresis of whichever hold was already released.
+    private static func advanceDisplay(
+        _ state: inout PolicyState, previous: PolicyState, settings: Settings, input: PolicyInput, holdWork: Bool,
+        forbidHold: Bool, effects: inout [PolicyEffect]
+    ) {
+        let guarded = guardRelease(
+            previous: previous.idleAwake.guardRelease ?? previous.lidAwake.guardRelease, settings: settings,
+            power: input.power, unreadableTicks: state.batteryUnreadableTicks) != nil
+        let hold = settings.keepDisplayOn && !input.power.lidClosed && !guarded && !forbidHold
+            && (holdWork || withinTail(state.lastWorkAt, now: input.now))
+        if hold != state.displayAssertionHeld {
+            effects.append(.holdDisplayAssertion(hold))
+            effects.append(.log("display: \(hold ? "held" : "released")"))
+            state.displayAssertionHeld = hold
+        }
+    }
+
+    // MARK: Lock on lid close
+
+    /// F10: a lid closing on this app's lid-closed hold, with nobody on an external display, locks
+    /// the screen, so a Mac kept awake in a bag is not left open.
+    private static func lockOnLidClose(
+        _ state: inout PolicyState, previous: PolicyState, settings: Settings, input: PolicyInput,
+        effects: inout [PolicyEffect]
+    ) {
+        let closed = input.power.lidClosed
+        let justClosed = closed && previous.lastTickAt != nil && previous.lidWasClosed != true
+        if justClosed, settings.lockOnLidClose, state.lidAwake == .holding, !input.power.externalDisplayConnected {
+            effects.append(.lockScreen)
+            effects.append(.log("lock: lid closed during the lid-closed hold, locking the screen"))
+        }
+        state.lidWasClosed = closed ? true : nil
+    }
+
+    // MARK: Notifications
+
+    /// "Every agent finished" and "waiting for you". The manual hold is not an agent: it never
+    /// starts or ends a run of work.
+    private static func decideAgentNotifications(
+        _ state: inout PolicyState, previous: PolicyState, input: PolicyInput
+    ) -> [NotificationEvent] {
+        var events: [NotificationEvent] = []
+        var memory = state.notifications
+        let summary = input.work
+
+        if summary.workingCount > 0 || !summary.waiting.isEmpty {
+            memory.workRunActive = true
+        } else if memory.workRunActive, summary.uncertainCount == 0, !summary.scanFailed {
+            // An uncertain session or a blind scan may still hide work: not "finished" yet.
+            memory.workRunActive = false
+            events.append(.allAgentsFinished)
+        }
+
+        let waitingIDs = Set(summary.waiting.map(\.sessionID))
+        memory.waitingNotified = memory.waitingNotified.filter { waitingIDs.contains($0.key) }
+        for waiting in summary.waiting where memory.waitingNotified[waiting.sessionID] != waiting.since {
+            guard input.now.timeIntervalSince(waiting.since) >= Tunables.waitingNotificationDelay else { continue }
+            memory.waitingNotified[waiting.sessionID] = waiting.since
+            // At the first step (a launch) a stretch already past the delay is remembered, not
+            // posted: a relaunch does not repeat what the owner was already told.
+            if previous.lastTickAt != nil {
+                events.append(.sessionWaiting(sessionID: waiting.sessionID, name: nil))
+            }
+        }
+
+        state.notifications = memory
+        return events
+    }
+
     // MARK: Guards
 
     private static func withinTail(_ lastWorkAt: Date?, now: Date) -> Bool {
@@ -312,44 +530,48 @@ public enum Policy {
         }
     }
 
-    // MARK: Shutdown
+    // MARK: End action
 
-    private struct ShutdownOutcome {
+    private struct EndActionOutcome {
         var state: ShutdownState
         var effects: [PolicyEffect] = []
+        /// The countdown reached zero; the caller adds the action itself.
         var fires = false
+        /// A countdown stopped by a guard (not by work, not by the owner).
+        var cancelledBy: EndActionCancelReason?
     }
 
     private static func advanceShutdown(
-        _ current: ShutdownState, work: Bool, blocked: Bool, now: Date, lastTickAt: Date?, sleptFor: TimeInterval
-    ) -> ShutdownOutcome {
+        _ current: ShutdownState, work: Bool, blocked: Bool, summary: SnapshotSummary, now: Date, lastTickAt: Date?,
+        sleptFor: TimeInterval
+    ) -> EndActionOutcome {
         let clockWentBack = lastTickAt.map { now < $0 } ?? false
         let slept = sleptFor > Tunables.clockGapThreshold
 
         switch current {
         case .disarmed:
-            return ShutdownOutcome(state: current)
+            return EndActionOutcome(state: current)
 
         case .armed(let grace, let workSeen, let idleSince):
             if work {
-                var outcome = ShutdownOutcome(state: .armed(grace: grace, workSeen: true, idleSince: nil))
+                var outcome = EndActionOutcome(state: .armed(grace: grace, workSeen: true, idleSince: nil))
                 if !workSeen || idleSince != nil {
                     outcome.effects.append(.log("shutdown: work present, waiting for it to finish"))
                 }
                 return outcome
             }
             // Armed with no work yet seen: wait for work to start first.
-            guard workSeen else { return ShutdownOutcome(state: current) }
+            guard workSeen else { return EndActionOutcome(state: current) }
             // A session that cannot be told idle, or a blind scan: no grace runs meanwhile.
             if blocked {
-                var outcome = ShutdownOutcome(state: .armed(grace: grace, workSeen: true, idleSince: nil))
+                var outcome = EndActionOutcome(state: .armed(grace: grace, workSeen: true, idleSince: nil))
                 if idleSince != nil {
                     outcome.effects.append(.log("shutdown: session state unknown or scan failed, grace period held off"))
                 }
                 return outcome
             }
 
-            var outcome = ShutdownOutcome(state: current)
+            var outcome = EndActionOutcome(state: current)
             var idle = idleSince ?? now
             if let idleSince, idleSince > now || clockWentBack {
                 idle = now
@@ -374,9 +596,13 @@ public enum Policy {
         case .countdown(let grace, let endsAt):
             if work || blocked {
                 let why = work ? "work resumed" : "session state unknown or scan failed"
-                return ShutdownOutcome(
+                var outcome = EndActionOutcome(
                     state: .armed(grace: grace, workSeen: true, idleSince: nil),
                     effects: [.countdownStopped, .log("shutdown: countdown cancelled, \(why)")])
+                if !work {
+                    outcome.cancelledBy = summary.uncertainCount > 0 ? .uncertainSession : .scanFailed
+                }
+                return outcome
             }
             let remaining = endsAt.timeIntervalSince(now)
             if clockWentBack || remaining > Tunables.countdownDuration {
@@ -386,24 +612,21 @@ public enum Policy {
                 return restartCountdown(grace: grace, now: now, why: "the Mac slept \(Int(sleptFor)) s")
             }
             if remaining <= 0 {
-                return ShutdownOutcome(
-                    state: .disarmed,
-                    effects: [.shutdown, .log("shutdown: countdown elapsed, shutting down")],
-                    fires: true)
+                return EndActionOutcome(state: .disarmed, fires: true)
             }
-            return ShutdownOutcome(state: current)
+            return EndActionOutcome(state: current)
         }
     }
 
-    private static func restartCountdown(grace: TimeInterval, now: Date, why: String) -> ShutdownOutcome {
+    private static func restartCountdown(grace: TimeInterval, now: Date, why: String) -> EndActionOutcome {
         let endsAt = now.addingTimeInterval(Tunables.countdownDuration)
-        return ShutdownOutcome(
+        return EndActionOutcome(
             state: .countdown(grace: grace, endsAt: endsAt),
             effects: [.countdownStarted(endsAt: endsAt), .log("shutdown: \(why), countdown restarted")])
     }
 }
 
-/// Why a hold is released by a guard; the same for both holds.
+/// Why a hold is released by a guard; the same for every hold.
 private enum GuardRelease: Equatable {
     case battery(percent: Int?)
     case thermal
@@ -439,22 +662,6 @@ extension IdleAwakeState {
         case .releasedBattery(let percent): .battery(percent: percent)
         case .releasedThermal: .thermal
         case .off, .ready, .holding: nil
-        }
-    }
-}
-
-extension UserCommand {
-    /// The command's name for a log line; never a value that could carry a path or a name.
-    fileprivate var logName: String {
-        switch self {
-        case .setLidAwake: "lid-awake"
-        case .armShutdown: "arm"
-        case .disarmShutdown: "disarm"
-        case .cancelCountdown: "cancel countdown"
-        case .setKeepAwakeWhileWorking: "keep awake while working"
-        case .startManualHold: "start manual hold"
-        case .stopManualHold: "stop manual hold"
-        case .setConfig(let assignment): "set \(assignment.key.rawValue)"
         }
     }
 }
