@@ -18,9 +18,16 @@
 #   COPYRIGHT_YEAR     year in NSHumanReadableCopyright (default 2026, fixed for repeatable builds)
 #   DEVELOPMENT_REGION CFBundleDevelopmentRegion (default en, the base language of the interface)
 #
-# The app icon is Assets/AppIcon.icns, committed; scripts/make-brand.sh redraws it. It goes to
-# Contents/Resources/AppIcon.icns and Info.plist names it with CFBundleIconFile. It is copied
-# before signing, so the signature seals it.
+# The app icon comes in two forms, both committed and both redrawn by scripts/make-brand.sh:
+#   Assets/AppIcon.icon  the layered Liquid Glass document. actool (Xcode) compiles it, for the
+#                        package's minimum macOS, into Contents/Resources/Assets.car, which
+#                        Info.plist names with CFBundleIconName. macOS 26 draws the glass from it;
+#                        the car also carries flat renders of it for earlier systems.
+#   Assets/AppIcon.icns  the classic icon on Apple's grid, copied to Contents/Resources/AppIcon.icns
+#                        and named with CFBundleIconFile, for any system that does not read the car.
+# Assets.car is compiled at each build and never committed: actool names its renditions
+# differently every run, so its bytes are not repeatable even though its pictures are.
+# Both are copied before signing, so the signature seals them.
 #
 # CFBundleLocalizations lists the languages of `Language` in Sources/LastTrackCore/Localization, so
 # that System Settings offers a per-app language. The strings themselves are Swift code, not
@@ -34,7 +41,11 @@ source "$(dirname "$0")/common.sh"
 cd "$ROOT"
 
 ICON_SOURCE="$ROOT/Assets/AppIcon.icns"
+ICON_DOCUMENT="$ROOT/Assets/AppIcon.icon"
+ICON_BUILD="$BUILD_DIR/app-icon"
 [[ -f "$ICON_SOURCE" ]] || { echo "missing $ICON_SOURCE (scripts/make-brand.sh draws it)" >&2; exit 1; }
+[[ -f "$ICON_DOCUMENT/icon.json" ]] || { echo "missing $ICON_DOCUMENT (scripts/make-brand.sh writes it)" >&2; exit 1; }
+xcrun --find actool >/dev/null 2>&1 || { echo "actool not found: the app icon needs Xcode (xcode-select -s /Applications/Xcode.app)" >&2; exit 1; }
 
 VERSION="$(app_version)"
 BUNDLE_ID="$(bundle_identifier)"
@@ -60,8 +71,22 @@ swift build -c release --product "$APP_EXECUTABLE"
 swift build -c release --product "$CLI_NAME"
 BIN="$(swift build -c release --show-bin-path)"
 
+# actool also writes its own AppIcon.icns; the committed one, drawn on the grid at every size up
+# to 1024, takes its place. Paths are absolute: actool resolves relative ones elsewhere.
+rm -rf "$ICON_BUILD"
+mkdir -p "$ICON_BUILD"
+xcrun actool "$ICON_DOCUMENT" --compile "$ICON_BUILD" --platform macosx --target-device mac \
+    --minimum-deployment-target "$MIN_OS" --app-icon AppIcon \
+    --output-partial-info-plist "$ICON_BUILD/partial.plist" \
+    --errors --warnings --output-format human-readable-text >"$ICON_BUILD/actool.log" 2>&1 \
+    || { cat "$ICON_BUILD/actool.log" >&2; echo "actool could not compile $ICON_DOCUMENT" >&2; exit 1; }
+[[ -s "$ICON_BUILD/Assets.car" ]] || { cat "$ICON_BUILD/actool.log" >&2; echo "actool wrote no Assets.car" >&2; exit 1; }
+[[ "$(plutil -extract CFBundleIconName raw -o - "$ICON_BUILD/partial.plist")" == "AppIcon" ]] \
+    || { echo "actool did not name the icon AppIcon" >&2; exit 1; }
+
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+cp "$ICON_BUILD/Assets.car" "$APP_BUNDLE/Contents/Resources/Assets.car"
 cp "$ICON_SOURCE" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$BIN/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE"
 cp "$BIN/$CLI_NAME" "$APP_BUNDLE/Contents/MacOS/$CLI_NAME"
@@ -82,6 +107,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key>
     <string>${APP_EXECUTABLE}</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
