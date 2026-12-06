@@ -1,6 +1,7 @@
 import Foundation
 
-/// French short durations shown with monospaced digits.
+/// Short durations shown with monospaced digits. The same in every language: "45 s", "12 min",
+/// "1 h 04" read the same in English and French, and the owner asked to keep them.
 public enum ElapsedFormatter {
     /// Ticking elapsed time, truncated: "45 s", "12 min", "1 h 04". Negative input shows "0 s".
     public static func string(seconds: TimeInterval) -> String {

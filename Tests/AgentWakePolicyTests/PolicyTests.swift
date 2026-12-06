@@ -498,7 +498,9 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
             Row(2, working: 1, power: battery(nil), lid: .holding),
             Row(4, working: 1, power: battery(nil), lid: .releasedBattery(percent: nil)),
         ], settings: lidSettings())
-    #expect(LidAwakeState.releasedBattery(percent: nil).detail == "coupé : batterie illisible")
+    #expect(LidAwakeState.releasedBattery(percent: nil).detail == "paused: battery unreadable")
+    #expect(Language.withLanguage(.french) { LidAwakeState.releasedBattery(percent: nil).detail }
+        == "coupé\u{00A0}: batterie illisible")
 }
 
 @Test func aDesktopWithUnknownReadingsHolds() {

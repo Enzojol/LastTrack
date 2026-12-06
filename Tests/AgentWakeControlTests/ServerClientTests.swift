@@ -46,7 +46,7 @@ import Testing
             cliVersion: "0.1.0", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: true, ownsSleepDisabled: false,
             notes: ["une remarque"])
         let server = try startServer(on: socket) { request in
-            request == .doctor ? .success(doctor) : .failure(.permissionMissing, "Autorisation requise.")
+            request == .doctor ? .success(doctor) : .failure(.permissionMissing, "Permission needed.")
         }
         defer { server.stop() }
         let client = ControlClient(socketPath: socket.path)
@@ -54,7 +54,7 @@ import Testing
         #expect(try await client.sendAsync(.doctor) == .success(doctor))
         let refused = try await client.sendAsync(.setLidAwake(on: true, scope: nil))
         #expect(refused.ok == false)
-        #expect(refused.error == ControlFailure(code: .permissionMissing, message: "Autorisation requise."))
+        #expect(refused.error == ControlFailure(code: .permissionMissing, message: "Permission needed."))
     }
 
     // MARK: Files and permissions
@@ -95,7 +95,7 @@ import Testing
     @Test func aRegularFileAtThePathIsNeverDeleted() async throws {
         let socket = TempSocket(createFolder: true)
         try Data("precious".utf8).write(to: socket.path)
-        let server = ControlServer(socketPath: socket.path) { _ in .failure(.refused, "x") }
+        let server = ControlServer(socketPath: socket.path) { _, _ in .failure(.refused, "x") }
 
         #expect(throws: ControlServerError.pathOccupied(socket.path.path)) { try server.start() }
         #expect(try String(contentsOf: socket.path, encoding: .utf8) == "precious")
@@ -105,7 +105,7 @@ import Testing
         let socket = TempSocket()
         let first = try startServer(on: socket)
         defer { first.stop() }
-        let second = ControlServer(socketPath: socket.path) { _ in .failure(.refused, "second") }
+        let second = ControlServer(socketPath: socket.path) { _, _ in .failure(.refused, "second") }
 
         #expect(throws: ControlServerError.alreadyRunning) { try second.start() }
         #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status) == .success(sampleReport()))
@@ -122,7 +122,7 @@ import Testing
         let lock = open(socket.folder.appending(path: "c.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         #expect(lock >= 0)
         #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
-        let second = ControlServer(socketPath: socket.path) { _ in .failure(.refused, "second") }
+        let second = ControlServer(socketPath: socket.path) { _, _ in .failure(.refused, "second") }
 
         #expect(throws: ControlServerError.alreadyRunning) { try second.start() }
         #expect(FileManager.default.fileExists(atPath: socket.path.path))
@@ -136,7 +136,7 @@ import Testing
     @Test func theLockIsFreeAgainOnceTheFirstInstanceStops() async throws {
         let socket = TempSocket()
         let first = try startServer(on: socket)
-        let second = ControlServer(socketPath: socket.path) { _ in .failure(.refused, "second") }
+        let second = ControlServer(socketPath: socket.path) { _, _ in .failure(.refused, "second") }
         #expect(throws: ControlServerError.alreadyRunning) { try second.start() }
 
         first.stop()
@@ -153,7 +153,7 @@ import Testing
 
     @Test func socketPathThatDoesNotFitIsRejected() async {
         let long = FileManager.default.temporaryDirectory.appending(path: String(repeating: "x", count: 120) + ".sock")
-        let server = ControlServer(socketPath: long) { _ in .failure(.refused, "x") }
+        let server = ControlServer(socketPath: long) { _, _ in .failure(.refused, "x") }
         #expect(throws: ControlServerError.socketPathTooLong(long.path)) { try server.start() }
     }
 
@@ -179,7 +179,7 @@ import Testing
         // A crash-and-restart: the new instance replaces the file while the old object lingers.
         // A crashed process gives its lock back, which another lock file stands in for here.
         unlink(socket.path.path)
-        let new = ControlServer(socketPath: socket.path, lockPath: socket.folder.appending(path: "other.lock")) { _ in
+        let new = ControlServer(socketPath: socket.path, lockPath: socket.folder.appending(path: "other.lock")) { _, _ in
             .success(sampleReport())
         }
         try new.start()
@@ -244,7 +244,7 @@ import Testing
 
     @Test func aClientThatConnectsAndGoesSilentDoesNotBlockOthers() async throws {
         let socket = TempSocket()
-        let server = ControlServer(socketPath: socket.path, connectionTimeout: 0.5) { _ in .success(sampleReport()) }
+        let server = ControlServer(socketPath: socket.path, connectionTimeout: 0.5) { _, _ in .success(sampleReport()) }
         try server.start()
         defer { server.stop() }
 

@@ -17,15 +17,16 @@ public enum CLICommand: Equatable, Sendable {
     case doctor(json: Bool)
 }
 
-/// A usage mistake, reported in French with exit code 2.
+/// A usage mistake, reported with exit code 2. The message is worded in the current language.
 public struct CLIUsageError: Error, Equatable, Sendable {
-    public var message: String
-    public init(_ message: String) { self.message = message }
+    public var problem: UsageProblem
+    public init(_ problem: UsageProblem) { self.problem = problem }
+    public var message: String { L10n.current.usageProblem(problem) }
 }
 
 public enum CLIParser {
     public static func parse(_ arguments: [String]) throws -> CLICommand {
-        guard let name = arguments.first else { throw CLIUsageError("Aucune commande.") }
+        guard let name = arguments.first else { throw CLIUsageError(.noCommand) }
         var reader = ArgumentReader(Array(arguments.dropFirst()))
 
         switch name {
@@ -55,23 +56,23 @@ public enum CLIParser {
             let always = reader.flag("--always")
             let positionals = try reader.finish(positionals: 1...2, for: name)
             if positionals[0] == "idle" {
-                if always { throw CLIUsageError("--always ne s’utilise pas avec « awake idle ».") }
-                guard positionals.count == 2 else { throw CLIUsageError("« awake idle » attend on ou off.") }
+                if always { throw CLIUsageError(.alwaysWithIdle) }
+                guard positionals.count == 2 else { throw CLIUsageError(.idleExpectsOnOff(got: nil)) }
                 switch positionals[1] {
                 case "on": return .awakeIdle(on: true, json: json)
                 case "off": return .awakeIdle(on: false, json: json)
-                default: throw CLIUsageError("« awake idle » attend on ou off, pas « \(positionals[1]) ».")
+                default: throw CLIUsageError(.idleExpectsOnOff(got: positionals[1]))
                 }
             }
             guard positionals.count == 1 else {
-                throw CLIUsageError("Arguments en trop pour « \(name) » : \(positionals.dropFirst().joined(separator: " ")).")
+                throw CLIUsageError(.extraArguments(command: name, extra: positionals.dropFirst().joined(separator: " ")))
             }
             switch positionals[0] {
             case "on": return .awake(on: true, always: always, json: json)
             case "off":
-                if always { throw CLIUsageError("--always ne s’utilise qu’avec « awake on ».") }
+                if always { throw CLIUsageError(.alwaysOnlyWithOn) }
                 return .awake(on: false, always: false, json: json)
-            default: throw CLIUsageError("« awake » attend on ou off, pas « \(positionals[0]) ».")
+            default: throw CLIUsageError(.awakeExpectsOnOff(got: positionals[0]))
             }
 
         case "shutdown":
@@ -82,10 +83,10 @@ public enum CLIParser {
             case "arm":
                 return .shutdownArm(grace: try grace.map(parseGrace), json: json)
             case "disarm", "cancel":
-                if grace != nil { throw CLIUsageError("--grace ne s’utilise qu’avec « shutdown arm ».") }
+                if grace != nil { throw CLIUsageError(.graceOnlyWithArm) }
                 return positionals[0] == "disarm" ? .shutdownDisarm(json: json) : .shutdownCancel(json: json)
             default:
-                throw CLIUsageError("« shutdown » attend arm, disarm ou cancel, pas « \(positionals[0]) ».")
+                throw CLIUsageError(.shutdownExpectsAction(got: positionals[0]))
             }
 
         case "wait":
@@ -99,21 +100,21 @@ public enum CLIParser {
             return .doctor(json: json)
 
         default:
-            throw CLIUsageError("Commande inconnue : \(name).")
+            throw CLIUsageError(.unknownCommand(name))
         }
     }
 
     private static func parseGrace(_ raw: String) throws -> TimeInterval {
         let range = Settings.graceRange
         guard let seconds = TimeInterval(raw), seconds.isFinite, range.contains(seconds) else {
-            throw CLIUsageError("--grace attend un nombre de secondes entre \(Int(range.lowerBound)) et \(Int(range.upperBound)).")
+            throw CLIUsageError(.graceRange(min: Int(range.lowerBound), max: Int(range.upperBound)))
         }
         return seconds
     }
 
     private static func parseTimeout(_ raw: String) throws -> TimeInterval {
         guard let seconds = TimeInterval(raw), seconds.isFinite, seconds >= 0 else {
-            throw CLIUsageError("--timeout attend un nombre de secondes positif.")
+            throw CLIUsageError(.timeoutNotPositive)
         }
         return seconds
     }
@@ -140,7 +141,7 @@ private struct ArgumentReader {
             let token = tokens[index]
             if token == name {
                 guard index + 1 < tokens.count, !tokens[index + 1].hasPrefix("--") else {
-                    throw CLIUsageError("\(name) attend une valeur.")
+                    throw CLIUsageError(.missingValue(option: name))
                 }
                 found = tokens[index + 1]
                 tokens.removeSubrange(index...(index + 1))
@@ -164,13 +165,13 @@ private struct ArgumentReader {
     @discardableResult
     mutating func finish(positionals range: ClosedRange<Int>, for command: String) throws -> [String] {
         if let option = tokens.first(where: { $0.hasPrefix("-") && $0 != "-" }) {
-            throw CLIUsageError("Option inconnue pour « \(command) » : \(option).")
+            throw CLIUsageError(.unknownOption(command: command, option: option))
         }
         guard range.contains(tokens.count) else {
             throw CLIUsageError(
                 tokens.count < range.lowerBound
-                    ? "« \(command) » attend un argument de plus."
-                    : "Arguments en trop pour « \(command) » : \(tokens.dropFirst(range.upperBound).joined(separator: " ")).")
+                    ? .missingArgument(command: command)
+                    : .extraArguments(command: command, extra: tokens.dropFirst(range.upperBound).joined(separator: " ")))
         }
         return tokens
     }

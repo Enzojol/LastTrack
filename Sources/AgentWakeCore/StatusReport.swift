@@ -19,11 +19,11 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///            "uncertainCount": 0, "scanFailed": false, "waitingHoldSeconds": 420 | null},
 ///   "lidAwake": {"enabled": true, "scope": "agents" | "always",
 ///                "state": "off" | "needsPermission" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
-///                "detail": "actif", "problem": null | "..."} | null,
+///                "detail": "on", "problem": null | "..."} | null,
 ///   "idleSleep": {"setting": true, "state": "off" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
-///                 "prevented": true, "detail": "veille automatique empêchée : agents au travail"} | null,
+///                 "prevented": true, "detail": "idle sleep prevented: agents at work"} | null,
 ///   "shutdown": {"state": "disarmed" | "waitingForAgent" | "armed" | "countdown",
-///                "detail": "armé, extinction 2 min après le dernier agent",
+///                "detail": "armed, shuts down 2 min after the last agent",
 ///                "graceSeconds": 120 | null, "secondsLeft": 43 | null,
 ///                "pendingFallback": {"pid": 4242 | null, "firedAt": "..."} | null} | null,
 ///   "power": {"onBattery": false, "batteryPercent": 82 | null,
@@ -40,6 +40,9 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 /// ```
 /// `sessions` lists working sessions only, longest-running first; children longest-running first.
 /// `work.present` follows `WorkRule.isWorkPresent` (waiting sessions count for `waitingPatience`).
+/// `detail` and `problem` are sentences for a person, in the language the report was built in
+/// (`Language.current`): the app answers the socket in English unless the request names another
+/// language, and `--json` always asks for English, so the JSON never changes with the language.
 public struct StatusReport: Codable, Equatable, Sendable {
     public static let schemaVersion = 1
 
@@ -104,7 +107,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var scope: LidAwakeScope
         public var state: String
         public var detail: String
-        /// French: SleepDisabled is not what the switch asks (a write failing, a release that does
+        /// SleepDisabled is not what the switch asks (a write failing, a release that does
         /// not take, a 1 that cannot be reset), whatever the switch says. Null when all is well.
         public var problem: String?
 
@@ -135,7 +138,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var state: String
         /// The assertion is held right now.
         public var prevented: Bool
-        /// `IdleAwakeState.detail`, French.
+        /// `IdleAwakeState.detail`.
         public var detail: String
 
         public init(setting: Bool, state: String, prevented: Bool, detail: String) {
@@ -296,7 +299,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
     public init(
         app: AppPresence, snapshot: Snapshot, now: Date, settings: Settings = .defaults,
         policy: PolicyState? = nil, power: PowerReadings? = nil, dryRun: Bool? = nil,
-        pendingShutdown: ShutdownPending? = nil, sleepDisabledProblem: String? = nil
+        pendingShutdown: ShutdownPending? = nil, sleepDisabledProblem: SleepDisabledProblem? = nil
     ) {
         func elapsed(_ since: Date) -> Int { max(0, Int(now.timeIntervalSince(since).rounded(.down))) }
 
@@ -315,7 +318,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
         if let policy {
             lidAwake = LidAwake(
                 enabled: policy.lidAwake.switchIsOn, scope: settings.lidAwakeScope,
-                state: policy.lidAwake.code, detail: policy.lidAwake.detail, problem: sleepDisabledProblem)
+                state: policy.lidAwake.code, detail: policy.lidAwake.detail, problem: sleepDisabledProblem?.text)
             idleSleep = IdleSleep(
                 setting: settings.keepAwakeWhileWorking, state: policy.idleAwake.code,
                 prevented: policy.idleAwake == .holding, detail: policy.idleAwake.detail)

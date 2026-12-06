@@ -24,6 +24,9 @@ public struct CLIEnvironment: Sendable {
     /// `agentwake --dry-run` (or `AGENTWAKE_DRY_RUN=1`): `client` points at the dry-run socket,
     /// switching requests carry `requireDryRun`, and the installed app is never launched.
     public var dryRun: Bool
+    /// The language of everything the CLI writes for a person (`Language.resolveForProcess()` in
+    /// the executable). JSON output does not depend on it: `--json` asks the app for English.
+    public var language: Language
 
     public init(
         client: ControlClient,
@@ -38,8 +41,10 @@ public struct CLIEnvironment: Sendable {
         launchAttempts: Int = 60,
         launchRetryInterval: TimeInterval = 0.25,
         requestTimeout: TimeInterval = 5,
-        dryRun: Bool = false
+        dryRun: Bool = false,
+        language: Language = .english
     ) {
+        self.language = language
         self.client = client
         self.localSnapshot = localSnapshot
         self.settings = settings
@@ -59,8 +64,8 @@ public struct CLIEnvironment: Sendable {
     /// without stealing focus. No shell: absolute path and an argument array.
     public static func launchInstalledApp(paths: AgentWakePaths) -> Bool {
         let candidates = [
-            paths.home.appending(path: "Applications/AgentWake.app", directoryHint: .isDirectory).path,
-            "/Applications/AgentWake.app",
+            paths.home.appending(path: "Applications/\(AgentWakeVersion.appName).app", directoryHint: .isDirectory).path,
+            "/Applications/\(AgentWakeVersion.appName).app",
         ]
         guard let bundle = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return false }
         let process = Process()
@@ -80,18 +85,27 @@ public struct CLIEnvironment: Sendable {
 public enum CLI {
     /// Runs one command and returns the exit code (`CLIExitCode`).
     public static func run(arguments: [String], environment: CLIEnvironment) -> Int32 {
+        Language.withLanguage(environment.language) { runInLanguage(arguments: arguments, environment: environment) }
+    }
+
+    /// "agentwake: <message>\n" on standard error.
+    static func errorLine(_ message: String) -> String {
+        L10n.current.colon(AgentWakeVersion.cliName) + message + "\n"
+    }
+
+    private static func runInLanguage(arguments: [String], environment: CLIEnvironment) -> Int32 {
         // `--dry-run` is global and may sit anywhere. The executable already picked the dry-run
         // socket from it; an environment that did not would send a dry-run command to the real app.
         let wantsDryRun = arguments.contains(DryRun.flag)
         if wantsDryRun, !environment.dryRun {
-            environment.writeError("agentwake : --dry-run demandé mais le CLI vise l’app réelle, rien n’est envoyé.\n")
+            environment.writeError(errorLine(L10n.current.dryRunFlagMismatch))
             return CLIExitCode.usage.rawValue
         }
         let command: CLICommand
         do {
             command = try CLIParser.parse(arguments.filter { $0 != DryRun.flag })
         } catch let error as CLIUsageError {
-            environment.writeError("agentwake : \(error.message)\n" + CLIRender.shortUsage)
+            environment.writeError(errorLine(error.message) + CLIRender.shortUsage)
             return CLIExitCode.usage.rawValue
         } catch {
             return CLIExitCode.usage.rawValue
@@ -105,13 +119,21 @@ private struct Runner {
 
     init(_ environment: CLIEnvironment) { env = environment }
 
+    private var t: any Localization { L10n.current }
+
+    /// What the app writes its sentences in: English for JSON, which must not change with the
+    /// language, the owner's language for text.
+    private func replyLanguage(json: Bool) -> Language { json ? .english : env.language }
+
+    private func error(_ message: String) { env.writeError(CLI.errorLine(message)) }
+
     func run(_ command: CLICommand) -> CLIExitCode {
         switch command {
         case .help:
             env.write(CLIRender.help)
             return .ok
         case .version:
-            env.write("agentwake \(AgentWakeVersion.current)\n")
+            env.write("\(AgentWakeVersion.cliName) \(AgentWakeVersion.current)\n")
             return .ok
         case .status(let json): return status(json: json)
         case .agents(let json): return agents(json: json)
@@ -134,27 +156,27 @@ private struct Runner {
     // MARK: Read commands (work without the app)
 
     /// The app's report when it answers, else a local scan marked `notRunning`.
-    private func report() -> StatusReport {
+    private func report(json: Bool) -> StatusReport {
         do {
-            let response = try env.client.send(.status, timeout: env.requestTimeout)
+            let response = try env.client.send(.status, language: replyLanguage(json: json), timeout: env.requestTimeout)
             if response.ok, let status = response.status { return status }
-            env.writeError("agentwake : réponse inattendue de l’app, analyse locale à la place.\n")
+            error(t.unexpectedReplyScanningLocally)
         } catch ControlClientError.appUnreachable {
             // The normal case when the app is not running: stay quiet.
         } catch {
-            env.writeError("agentwake : l’app ne répond pas correctement, analyse locale à la place.\n")
+            self.error(t.badReplyScanningLocally)
         }
         let now = env.now()
         return StatusReport(app: .notRunning, snapshot: env.localSnapshot(), now: now, settings: env.settings())
     }
 
     private func status(json: Bool) -> CLIExitCode {
-        let report = report()
+        let report = report(json: json)
         return emit(json ? .json(report) : .text(CLIRender.status(report)))
     }
 
     private func agents(json: Bool) -> CLIExitCode {
-        let report = report()
+        let report = report(json: json)
         return emit(json ? .json(AgentsReport(report)) : .text(CLIRender.agents(report)))
     }
 
@@ -162,12 +184,12 @@ private struct Runner {
         let start = env.now()
         while true {
             if !workPresent() {
-                env.write("Plus personne au travail.\n")
+                env.write(t.waitDone + "\n")
                 return .ok
             }
             let waited = env.now().timeIntervalSince(start)
             if let timeout, waited >= timeout {
-                env.writeError("agentwake : délai dépassé, du travail est encore en cours.\n")
+                error(t.waitTimedOut)
                 return .appUnreachable
             }
             let remaining = timeout.map { $0 - waited } ?? Tunables.tickInterval
@@ -186,28 +208,29 @@ private struct Runner {
     // MARK: Commands that need the app
 
     /// `requestedGrace`: the `--grace` of `shutdown arm`. Arming an armed Mac keeps its grace, so a
-    /// different one in the reply is said ("--grace N ignoré"; `graceIgnored` in the JSON) and the
+    /// different one in the reply is said ("--grace N ignored"; `graceIgnored` in the JSON) and the
     /// exit code stays 0.
     private func change(
         _ request: ControlRequest, json: Bool, confirmation: (StatusReport) -> String, requestedGrace: TimeInterval? = nil
     ) -> CLIExitCode {
-        switch sendStartingApp(env.dryRun ? request.requiringDryRun() : request) {
+        switch sendStartingApp(env.dryRun ? request.requiringDryRun() : request, json: json) {
         case .success(let response):
             if let status = response.status, response.ok {
                 if !env.dryRun, status.dryRun == true {
-                    env.writeError("agentwake : attention, l’instance qui a répondu est une simulation (dry-run) : rien n’a changé pour de vrai.\n")
+                    error(t.answeredByDryRun)
                 }
                 // The consent warning is for the owner: on stdout in human mode, on stderr with
                 // --json so the JSON stays one parseable line.
                 var text = confirmation(status)
                 let graceNote = requestedGrace.flatMap { CLIRender.graceIgnoredNote(requested: $0, report: status) }
                 if let graceNote {
-                    if json { env.writeError("agentwake : \(graceNote)\n") }
+                    if json { error(graceNote) }
                     text += graceNote + "\n"
                 }
-                if let warning = response.warning {
-                    if json { env.writeError("agentwake : \(warning)\n") }
-                    text += "Attention : \(warning)\n"
+                // Reworded from the code in the owner's language (a JSON reply carries English).
+                if let warning = response.automationConsent?.warning ?? response.warning {
+                    if json { error(warning) }
+                    text += t.warning(warning) + "\n"
                 }
                 if json, case .armShutdown = request {
                     return emit(.json(ArmReply(status: status, graceIgnored: graceNote != nil)))
@@ -223,24 +246,22 @@ private struct Runner {
         }
     }
 
-    static let maybeApplied = "la requête a peut-être été appliquée"
-
     /// A switching request that timed out may still have been applied by the app's next tick, so
     /// the CLI never reports a plain failure: it reads the state once and prints it, or says it is
     /// unknown, and exits with `maybeApplied`.
     private func reportAfterTimeout(json: Bool, confirmation: (StatusReport) -> String) -> CLIExitCode {
-        if let response = try? env.client.send(.status, timeout: env.requestTimeout), response.ok,
-           let status = response.status {
-            env.writeError("agentwake : délai dépassé, \(Self.maybeApplied). État actuel :\n")
+        if let response = try? env.client.send(.status, language: replyLanguage(json: json), timeout: env.requestTimeout),
+           response.ok, let status = response.status {
+            error(t.timedOutCurrentState)
             _ = emit(json ? .json(status) : .text(confirmation(status)))
         } else {
-            env.writeError("agentwake : délai dépassé, état inconnu, \(Self.maybeApplied).\n")
+            error(t.timedOutUnknownState)
         }
         return .maybeApplied
     }
 
     private func doctor(json: Bool) -> CLIExitCode {
-        switch sendStartingApp(.doctor) {
+        switch sendStartingApp(.doctor, json: json) {
         case .success(let response):
             if let doctor = response.doctor, response.ok {
                 return emit(json ? .json(doctor) : .text(CLIRender.doctor(doctor)))
@@ -264,29 +285,28 @@ private struct Runner {
         var timedOut = false
     }
 
-    static let noDryRunInstance = "agentwake : aucune instance dry-run lancée (AgentWakeApp --dry-run).\n"
-
     /// One try; if nobody listens, start the installed app and retry while it comes up. A dry run
     /// never starts the installed app: that would be the real one.
-    private func sendStartingApp(_ request: ControlRequest) -> Result<ControlResponse, Unreachable> {
+    private func sendStartingApp(_ request: ControlRequest, json: Bool) -> Result<ControlResponse, Unreachable> {
+        let language = replyLanguage(json: json)
         do {
-            return .success(try env.client.send(request, timeout: env.requestTimeout))
+            return .success(try env.client.send(request, language: language, timeout: env.requestTimeout))
         } catch ControlClientError.appUnreachable {
-            if env.dryRun { return .failure(Unreachable(message: Self.noDryRunInstance)) }
+            if env.dryRun { return .failure(Unreachable(message: CLI.errorLine(t.noDryRunInstance))) }
             guard env.launchApp() else {
-                return .failure(Unreachable(message: "agentwake : l’app n’est pas lancée et n’est pas installée dans ~/Applications.\n"))
+                return .failure(Unreachable(message: CLI.errorLine(t.appNotInstalled)))
             }
             for _ in 0..<max(1, env.launchAttempts) {
                 env.sleep(env.launchRetryInterval)
                 do {
-                    return .success(try env.client.send(request, timeout: env.requestTimeout))
+                    return .success(try env.client.send(request, language: language, timeout: env.requestTimeout))
                 } catch ControlClientError.appUnreachable {
                     continue
                 } catch {
                     return .failure(unreachable(error))
                 }
             }
-            return .failure(Unreachable(message: "agentwake : l’app a été lancée mais ne répond pas.\n"))
+            return .failure(Unreachable(message: CLI.errorLine(t.appLaunchedNoAnswer)))
         } catch {
             return .failure(unreachable(error))
         }
@@ -297,20 +317,21 @@ private struct Runner {
     }
 
     private func describe(_ error: any Error) -> String {
-        switch error as? ControlClientError {
-        case .timeout: "agentwake : l’app ne répond pas (délai dépassé).\n"
-        case .malformedResponse: "agentwake : réponse illisible de l’app.\n"
-        default: "agentwake : l’app est injoignable.\n"
+        let message = switch error as? ControlClientError {
+        case .timeout: t.appTimedOut
+        case .malformedResponse: t.appUnreadableReply
+        default: t.appUnreachable
         }
+        return CLI.errorLine(message)
     }
 
     private func refuse(_ response: ControlResponse) -> CLIExitCode {
-        guard let error = response.error else {
-            env.writeError("agentwake : réponse inattendue de l’app.\n")
+        guard let failure = response.error else {
+            error(t.appUnexpectedReply)
             return .appUnreachable
         }
-        env.writeError("agentwake : \(error.message)\n")
-        return error.code.exitCode
+        error(failure.message)
+        return failure.code.exitCode
     }
 
     // MARK: Output
@@ -328,7 +349,7 @@ private struct Runner {
             do {
                 env.write(String(decoding: try ControlWire.encodeLine(value), as: UTF8.self))
             } catch {
-                env.writeError("agentwake : impossible d’écrire le JSON.\n")
+                self.error(t.jsonWriteFailed)
                 return .appUnreachable
             }
         }

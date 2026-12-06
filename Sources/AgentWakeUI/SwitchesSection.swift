@@ -9,7 +9,7 @@ struct SwitchesSection: View {
     var body: some View {
         VStack(spacing: 0) {
             SwitchRow(
-                title: Wording.shutdownSwitchTitle,
+                title: L10n.current.shutdownSwitchTitle,
                 detail: state.pendingShutdownDetail ?? state.shutdownDetail,
                 isOn: state.shutdown.switchIsOn,
                 dimmed: false,
@@ -30,7 +30,7 @@ struct SwitchesSection: View {
             }
             Rectangle().fill(Palette.hairline).frame(height: 1)
             SwitchRow(
-                title: Wording.lidAwakeSwitchTitle,
+                title: L10n.current.lidAwakeSwitchTitle,
                 detail: state.lidAwakeDetail,
                 isOn: state.lidAwake.switchIsOn,
                 dimmed: state.lidAwake.switchIsOn && state.lidAwake != .holding,
@@ -78,7 +78,7 @@ private struct SwitchRow: View {
     let needsPermission: Bool
     /// SleepDisabled stuck at 1: the detail is the warning, with the reset and reinstall buttons.
     let stuck: Bool
-    /// Shown as "· Annuler" after the detail when set.
+    /// Shown as "· Cancel" after the detail when set.
     let pendingCancel: (@MainActor () -> Void)?
     let onChange: @MainActor (Bool) -> Void
     let onRequestPermission: @MainActor () -> Void
@@ -125,15 +125,15 @@ private struct SwitchRow: View {
                         .foregroundStyle(Palette.amber)
                     }
                     .buttonStyle(.plain)
-                    .help("Ouvre la demande administrateur qui remet SleepDisabled à 0")
-                    .accessibilityHint("Ouvre la demande administrateur qui remet SleepDisabled à 0")
+                    .help(L10n.current.resetSleepHelp)
+                    .accessibilityHint(L10n.current.resetSleepHelp)
                     Button(action: { onRequestPermission() }) {
                         Text(StuckAwake.reinstallAction).underline()
                             .font(.system(size: 11, weight: .regular))
                             .foregroundStyle(Palette.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Ouvre la demande d’autorisation administrateur")
+                    .accessibilityHint(L10n.current.permissionPromptHelp)
                 }
             }
         } else if needsPermission {
@@ -146,21 +146,21 @@ private struct SwitchRow: View {
                 .foregroundStyle(Palette.amber)
             }
             .buttonStyle(.plain)
-            .help("Ouvre la demande d’autorisation administrateur")
-            .accessibilityLabel("Autorisation requise")
-            .accessibilityHint("Ouvre la demande d’autorisation administrateur")
+            .help(L10n.current.permissionPromptHelp)
+            .accessibilityLabel(L10n.current.permissionNeededAccessibility)
+            .accessibilityHint(L10n.current.permissionPromptHelp)
         } else if let pendingCancel {
             HStack(spacing: 4) {
                 numericText(detail, size: 11.5, weight: .medium)
                     .foregroundStyle(detailColor)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: { pendingCancel() }) {
-                    Text("· \(Wording.cancel)").underline()
+                    Text(verbatim: "· \(L10n.current.cancel)").underline()
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Palette.amber)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Annuler la mise en veille")
+                .accessibilityLabel(L10n.current.cancelSleepAccessibility)
             }
         } else {
             numericText(detail, size: 11.5, weight: emphasis == .lit ? .medium : .regular)

@@ -16,10 +16,37 @@ import Testing
 
         #expect(code == 0)
         #expect(capture.err.isEmpty)
+        #expect(capture.out.contains("app not running"))
+        #expect(capture.out.contains("12 agents at work · 2 sessions"))
+        #expect(capture.out.contains("Menu-bar app for the Mac"))
+        #expect(!capture.out.contains("Shutdown"))
+    }
+
+    @Test func statusWithoutAppSpeaksFrenchWhenAskedTo() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) }, language: .french)
+
+        let code = await offThePool { CLI.run(arguments: ["status"], environment: env) }
+
+        #expect(code == 0)
         #expect(capture.out.contains("app non lancée"))
         #expect(capture.out.contains("12 agents au travail · 2 sessions"))
-        #expect(capture.out.contains("Application AgentWake pour Mac"))
         #expect(!capture.out.contains("Extinction"))
+    }
+
+    @Test func statusJsonIsTheSameInEveryLanguage() async throws {
+        var lines: [String] = []
+        for language in Language.allCases {
+            let capture = Capture()
+            let env = makeEnvironment(
+                socket: TempSocket().path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) },
+                language: language)
+            _ = await offThePool { CLI.run(arguments: ["status", "--json"], environment: env) }
+            lines.append(capture.out)
+        }
+        #expect(Set(lines).count == 1)
     }
 
     @Test func statusJsonWithoutAppIsOneStableLine() async throws {
@@ -54,10 +81,35 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["status"], environment: env) }
 
         #expect(code == 0)
-        #expect(capture.out.contains("app en marche · simulation"))
-        #expect(capture.out.contains("Extinction   désarmé"))
-        #expect(capture.out.contains("Capot fermé  inactif"))
-        #expect(capture.out.contains("Énergie      Secteur · température normale"))
+        #expect(capture.out.contains("app running · dry run"))
+        #expect(capture.out.contains("Shutdown    off"))
+        #expect(capture.out.contains("Lid closed  off"))
+        #expect(capture.out.contains("Power       Power adapter · temperature normal"))
+
+        let inFrench = Capture()
+        let frenchEnv = makeEnvironment(socket: socket.path, capture: inFrench, language: .french)
+        _ = await offThePool { CLI.run(arguments: ["status"], environment: frenchEnv) }
+        #expect(inFrench.out.contains("app en marche · simulation"))
+        #expect(inFrench.out.contains("Extinction   désarmé"))
+        #expect(inFrench.out.contains("Capot fermé  inactif"))
+        #expect(inFrench.out.contains("Énergie      Secteur · température normale"))
+    }
+
+    @Test func theCLIAsksForItsLanguageAndForEnglishWithJSON() async throws {
+        let socket = TempSocket()
+        let seen = Mutex<[Language]>([])
+        let server = ControlServer(socketPath: socket.path) { _, language in
+            seen.withLock { $0.append(language) }
+            return .success(sampleReport())
+        }
+        try server.start()
+        defer { server.stop() }
+
+        for (language, arguments) in [(Language.french, ["status"]), (.french, ["status", "--json"]), (.english, ["status"])] {
+            let env = makeEnvironment(socket: socket.path, capture: Capture(), language: language)
+            _ = await offThePool { CLI.run(arguments: arguments, environment: env) }
+        }
+        #expect(seen.withLock { $0 } == [.french, .english, .english])
     }
 
     @Test func agentsJsonKeepsOnlySessionsAndWaiting() async throws {
@@ -83,19 +135,46 @@ import Testing
         _ = await offThePool { CLI.run(arguments: ["agents"], environment: env) }
 
         let expected = """
+            AT WORK
+              Menu-bar app for the Mac                   1 h 04
+                ↳ build:scan · Build                     1 h 01
+                ↳ build:policy · Build                   58 min
+                ↳ build:power · Build                    57 min
+                ↳ build:control · Build                  55 min
+                ↳ build:ui · Build                       52 min
+                ↳ + 4 more
+              Portfolio redesign · 1 background command  12 min
+                ↳ link audit                              4 min
+
+            WAITING
+              Gym tracker                                 3 min  waiting for you
+
+            """
+        #expect(capture.out == expected)
+    }
+
+    @Test func agentsHumanOutputInFrench() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) }, language: .french)
+
+        _ = await offThePool { CLI.run(arguments: ["agents"], environment: env) }
+
+        let expected = """
             AU TRAVAIL
-              Application AgentWake pour Mac                     1 h 04
-                ↳ build:scan · Build                             1 h 01
-                ↳ build:policy · Build                           58 min
-                ↳ build:power · Build                            57 min
-                ↳ build:control · Build                          55 min
-                ↳ build:ui · Build                               52 min
+              Menu-bar app for the Mac                         1 h 04
+                ↳ build:scan · Build                           1 h 01
+                ↳ build:policy · Build                         58 min
+                ↳ build:power · Build                          57 min
+                ↳ build:control · Build                        55 min
+                ↳ build:ui · Build                             52 min
                 ↳ + 4 autres
-              Refonte du portfolio · 1 commande en arrière-plan  12 min
-                ↳ audit des liens                                 4 min
+              Portfolio redesign · 1 commande en arrière-plan  12 min
+                ↳ link audit                                    4 min
 
             EN ATTENTE
-              Gym tracker                                               3 min  attend une réponse
+              Gym tracker                                       3 min  attend une réponse
 
             """
         #expect(capture.out == expected)
@@ -109,7 +188,11 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["agents"], environment: env) }
 
         #expect(code == 0)
-        #expect(capture.out == "Personne au travail.\n")
+        #expect(capture.out == "Nobody at work.\n")
+
+        let inFrench = Capture()
+        _ = await offThePool { CLI.run(arguments: ["agents"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french)) }
+        #expect(inFrench.out == "Personne au travail.\n")
     }
 
     // MARK: Switches
@@ -128,7 +211,7 @@ import Testing
 
         #expect(code == 0)
         #expect(log.requests == [.setLidAwake(on: true, scope: .always)])
-        #expect(capture.out == "Rester éveillé capot fermé : actif (pendant le travail des agents)\n")
+        #expect(capture.out == "Stay awake with the lid closed: on (while agents work)\n")
     }
 
     @Test func awakeIdleOffSendsTheSettingAndPrintsTheResult() async throws {
@@ -147,7 +230,7 @@ import Testing
 
         #expect(code == 0)
         #expect(log.requests == [.setKeepAwakeWhileWorking(on: false)])
-        #expect(capture.out.hasPrefix("Empêcher la veille pendant le travail : désactivé · réglage coupé"))
+        #expect(capture.out.hasPrefix("Prevent sleep while agents work: off · setting off"))
     }
 
     @Test func aDryRunAwakeIdleIsWrappedForTheDryRunInstance() {
@@ -167,7 +250,7 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["status"], environment: env) }
 
         #expect(code == 0)
-        #expect(capture.out.contains("Veille auto  veille automatique empêchée : agents au travail"))
+        #expect(capture.out.contains("Idle sleep  idle sleep prevented: agents at work"))
     }
 
     @Test func awakeOffSendsNoScope() async throws {
@@ -186,7 +269,7 @@ import Testing
     @Test func missingPermissionExitsThreeWithTheAppsMessage() async throws {
         let socket = TempSocket()
         let server = try startServer(on: socket) { _ in
-            .failure(.permissionMissing, "Autorisation requise : installe la règle depuis l’app.")
+            .failure(.permissionMissing, "Permission needed: install the rule from the app.")
         }
         defer { server.stop() }
         let capture = Capture()
@@ -196,7 +279,12 @@ import Testing
 
         #expect(code == CLIExitCode.refused.rawValue)
         #expect(capture.out.isEmpty)
-        #expect(capture.err == "agentwake : Autorisation requise : installe la règle depuis l’app.\n")
+        #expect(capture.err == "agentwake: Permission needed: install the rule from the app.\n")
+
+        // French puts a no-break space before the colon after the command name.
+        let inFrench = Capture()
+        _ = await offThePool { CLI.run(arguments: ["awake", "on"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french)) }
+        #expect(inFrench.err == "agentwake\u{00A0}: Permission needed: install the rule from the app.\n")
     }
 
     @Test func shutdownArmSendsGraceAndWarns() async throws {
@@ -212,8 +300,8 @@ import Testing
 
         #expect(code == 0)
         #expect(log.requests == [.armShutdown(grace: 300)])
-        #expect(capture.out.contains("armé, extinction 5 min après le dernier agent"))
-        #expect(capture.out.contains("Le Mac s’éteindra après le dernier agent"))
+        #expect(capture.out.contains("armed, shuts down 5 min after the last agent"))
+        #expect(capture.out.contains("The Mac will shut down after the last agent"))
     }
 
     @Test func shutdownDisarmAndCancelMapToTheirRequests() async throws {
@@ -229,7 +317,7 @@ import Testing
 
         #expect(first == 0 && second == 0)
         #expect(log.requests == [.disarmShutdown, .cancelCountdown])
-        #expect(!capture.out.contains("s’éteindra"))
+        #expect(!capture.out.contains("will shut down"))
     }
 
     @Test func switchJsonIsTheResultingStatus() async throws {
@@ -253,7 +341,7 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["awake", "on"], environment: env) }
 
         #expect(code == CLIExitCode.appUnreachable.rawValue)
-        #expect(capture.err.contains("n’est pas installée"))
+        #expect(capture.err.contains("is not installed"))
     }
 
     @Test func switchStartsTheInstalledAppThenRetries() async throws {
@@ -268,7 +356,7 @@ import Testing
             sleep: { _ in
                 // The app "comes up" on the second wait.
                 if sleeps.withLock({ $0 += 1; return $0 }) == 2 {
-                    let server = ControlServer(socketPath: socket.path) { request in log.add(request); return .success(sampleReport()) }
+                    let server = ControlServer(socketPath: socket.path) { request, _ in log.add(request); return .success(sampleReport()) }
                     try? server.start()
                     serverBox.withLock { $0 = server }
                 }
@@ -293,7 +381,7 @@ import Testing
 
         #expect(code == 1)
         #expect(sleeps.withLock { $0 } == 3)
-        #expect(capture.err.contains("ne répond pas"))
+        #expect(capture.err.contains("does not answer"))
     }
 
     @Test func aHungAppIsReportedAsTimeoutNotLaunchedAgain() async throws {
@@ -311,7 +399,7 @@ import Testing
 
         // The request may have been applied, and the status asked afterwards hangs too.
         #expect(code == CLIExitCode.maybeApplied.rawValue)
-        #expect(capture.err.contains("délai dépassé, état inconnu, la requête a peut-être été appliquée"))
+        #expect(capture.err.contains("timed out, state unknown, the request may have been applied"))
         #expect(capture.out.isEmpty)
     }
 
@@ -334,9 +422,9 @@ import Testing
             #expect(object["graceIgnored"] as? Bool == true)
             #expect((object["shutdown"] as? [String: Any])?["graceSeconds"] as? Int == 120)
             #expect(object["schema"] as? Int == 1)
-            #expect(capture.err.contains("déjà armé (délai 2 min), --grace 10 ignoré"))
+            #expect(capture.err.contains("already armed (grace 2 min), --grace 10 ignored"))
         } else {
-            #expect(capture.out.contains("déjà armé (délai 2 min), --grace 10 ignoré\n"))
+            #expect(capture.out.contains("already armed (grace 2 min), --grace 10 ignored\n"))
         }
     }
 
@@ -355,7 +443,7 @@ import Testing
 
         let plain = Capture()
         _ = await offThePool { CLI.run(arguments: ["shutdown", "arm"], environment: makeEnvironment(socket: socket.path, capture: plain)) }
-        #expect(!plain.out.contains("ignoré"))
+        #expect(!plain.out.contains("ignored"))
     }
 
     @Test(arguments: [false, true])
@@ -376,12 +464,12 @@ import Testing
 
         #expect(code == CLIExitCode.maybeApplied.rawValue)
         #expect(code != CLIExitCode.appUnreachable.rawValue)
-        #expect(capture.err.contains("délai dépassé, la requête a peut-être été appliquée"))
+        #expect(capture.err.contains("timed out, the request may have been applied"))
         if json {
             let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
             #expect((object["shutdown"] as? [String: Any])?["state"] as? String == "armed")
         } else {
-            #expect(capture.out.hasPrefix(Wording.shutdownSwitchTitle + " : armé"))
+            #expect(capture.out.hasPrefix(English().shutdownSwitchTitle + ": armed"))
         }
     }
 
@@ -404,7 +492,7 @@ import Testing
 
         #expect(code == 0)
         #expect(polls.withLock { $0 } == 3)
-        #expect(capture.out == "Plus personne au travail.\n")
+        #expect(capture.out == "Nobody at work any more.\n")
     }
 
     @Test func waitTimesOutWithExitOne() async {
@@ -419,7 +507,7 @@ import Testing
 
         #expect(code == 1)
         #expect(capture.out.isEmpty)
-        #expect(capture.err.contains("délai dépassé"))
+        #expect(capture.err.contains("timed out"))
         #expect(clock.now().timeIntervalSince(referenceDate) >= 10)
     }
 
@@ -466,7 +554,7 @@ import Testing
         let doctor = DoctorReport(
             privilegeRule: .missing, appleEventPermission: .wouldPrompt, loginItem: .disabled, appVersion: "0.1.0",
             cliVersion: "0.1.0", macOSVersion: "26.6.1", claudeVersion: "2.1.337", dryRun: false, ownsSleepDisabled: false,
-            notes: ["Aucune règle sudoers."])
+            notes: ["No sudoers rule."])
         let server = try startServer(on: socket) { _ in .success(doctor) }
         defer { server.stop() }
         let capture = Capture()
@@ -476,23 +564,44 @@ import Testing
 
         #expect(code == 0)
         let expected = """
-            AgentWake · diagnostic
+            AgentWake · diagnostics
 
-              Règle sudoers            absente
-              Événement Apple          pas encore accordé : demandé quand vous armez l’extinction
-              Lancer au démarrage      désactivé
-              Veille bloquée par nous  non
-              Remise à zéro au boot    absente
-              Simulation               non
-              Version de l’app         0.1.0
-              Version du CLI           0.1.0
-              macOS                    26.6.1
-              Claude Code              2.1.337
+              Sudoers rule         missing
+              Apple event          not granted yet: asked for when you arm the shutdown
+              Open at login        off
+              Sleep blocked by us  no
+              Reset at boot        missing
+              Dry run              no
+              App version          0.1.0
+              CLI version          0.1.0
+              macOS                26.6.1
+              Claude Code          2.1.337
 
-              - Aucune règle sudoers.
+              - No sudoers rule.
 
             """
         #expect(capture.out == expected)
+
+        let inFrench = Capture()
+        _ = await offThePool { CLI.run(arguments: ["doctor"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french)) }
+        let expectedInFrench = fr("""
+            AgentWake · diagnostic
+
+              Règle sudoers               absente
+              Événement Apple             pas encore accordé : demandé quand vous armez l’extinction
+              Lancer au démarrage         désactivé
+              Veille bloquée par nous     non
+              Remise à zéro au démarrage  absente
+              Simulation                  non
+              Version de l’app            0.1.0
+              Version du CLI              0.1.0
+              macOS                       26.6.1
+              Claude Code                 2.1.337
+
+              - No sudoers rule.
+
+            """)
+        #expect(inFrench.out == expectedInFrench)
     }
 
     @Test func doctorJsonIsTheDoctorReport() async throws {
@@ -519,9 +628,9 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["doctor"], environment: env) }
 
         #expect(code == 1)
-        #expect(capture.out.contains("Version du CLI  0.1.0"))
-        #expect(capture.out.contains("macOS           26.6.1"))
-        #expect(capture.err.contains("l’app n’est pas lancée"))
+        #expect(capture.out.contains("CLI version  0.1.0"))
+        #expect(capture.out.contains("macOS        26.6.1"))
+        #expect(capture.err.contains("the app is not running"))
     }
 
     // MARK: Plumbing
@@ -535,8 +644,16 @@ import Testing
 
         #expect(code == CLIExitCode.usage.rawValue)
         #expect(capture.out.isEmpty)
-        #expect(capture.err.hasPrefix("agentwake : « shutdown » attend arm, disarm ou cancel"))
-        #expect(capture.err.contains("usage :"))
+        #expect(capture.err.hasPrefix("agentwake: “shutdown” expects arm, disarm or cancel, not “now”."))
+        #expect(capture.err.contains("usage:"))
+
+        let inFrench = Capture()
+        let frenchCode = await offThePool {
+            CLI.run(arguments: ["shutdown", "now"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french))
+        }
+        #expect(frenchCode == CLIExitCode.usage.rawValue)
+        #expect(inFrench.err.hasPrefix(fr("agentwake : « shutdown » attend arm, disarm ou cancel")))
+        #expect(inFrench.err.contains(fr("usage :")))
     }
 
     @Test func helpDocumentsEveryCommandFlagAndExitCode() async {
@@ -550,11 +667,36 @@ import Testing
         for needle in [
             "status [--json]", "agents [--json]", "awake on|off [--always]", "shutdown arm [--grace", "shutdown disarm",
             "shutdown cancel", "wait [--timeout", "doctor", "--version", "--json", "--grace", "--timeout",
-            "0  ok", "1  app injoignable", "2  usage", "3  refusé", "éteint vraiment le Mac",
+            "0  ok", "1  app unreachable", "2  bad usage", "3  refused", "really shuts the Mac down",
+            "AGENTWAKE_LANGUAGE=en|fr",
         ] {
             #expect(capture.out.contains(needle), "help is missing \(needle)")
         }
         #expect(capture.err.isEmpty)
+    }
+
+    @Test func helpIsTranslatedButKeepsEveryCommandAndFlag() async {
+        let inFrench = Capture()
+        let code = await offThePool {
+            CLI.run(arguments: ["--help"], environment: makeEnvironment(socket: TempSocket().path, capture: inFrench, language: .french))
+        }
+        #expect(code == 0)
+        for needle in [
+            "status [--json]", "agents [--json]", "awake on|off [--always]", "shutdown arm [--grace", "shutdown disarm",
+            "shutdown cancel", "wait [--timeout", "doctor", "--version", "--json", "--grace", "--timeout",
+            "0  ok", "1  app injoignable", "2  usage", "3  refusé", "éteint vraiment le Mac", "AGENTWAKE_LANGUAGE=en|fr",
+        ] {
+            #expect(inFrench.out.contains(needle), "French help is missing \(needle)")
+        }
+        // Each help line fits an 100-column terminal in both languages.
+        for language in Language.allCases {
+            let capture = Capture()
+            _ = await offThePool {
+                CLI.run(arguments: ["--help"], environment: makeEnvironment(socket: TempSocket().path, capture: capture, language: language))
+            }
+            let widest = capture.out.split(separator: "\n").map(\.count).max() ?? 0
+            #expect(widest <= 100, "\(language) help is \(widest) columns wide")
+        }
     }
 
     @Test func versionPrints() async {
@@ -581,7 +723,7 @@ import Testing
             #expect(code == CLIExitCode.appUnreachable.rawValue)
         }
         #expect(launches.withLock { $0 } == 0)
-        #expect(capture.err.contains("aucune instance dry-run lancée"))
+        #expect(capture.err.contains("no dry-run instance is running"))
     }
 
     @Test func aDryRunSendsSwitchesWithTheDryRunRequirement() async throws {
@@ -599,7 +741,7 @@ import Testing
         #expect(arm == 0 && status == 0)
         #expect(log.requests == [ControlRequest.armShutdown(grace: 30).requiringDryRun(), .status])
         #expect(log.requests.first?.requireDryRun == true)
-        #expect(!capture.err.contains("attention"))
+        #expect(!capture.err.contains("warning"))
     }
 
     @Test func aDryRunFlagWithARealEnvironmentSendsNothing() async throws {
@@ -626,19 +768,23 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["shutdown", "disarm"], environment: env) }
 
         #expect(code == 0)
-        #expect(capture.err.contains("simulation (dry-run)"))
+        #expect(capture.err.contains("the instance that answered is a dry run"))
     }
 }
 
 @Test func statusSaysWhyTheShutdownWaitsWhenTheScanIsUncertainOrBlind() {
     let clean = CLIRender.status(sampleReport())
-    #expect(!clean.contains("Attention"))
+    #expect(!clean.contains("Warning"))
 
-    let uncertain = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], unrecognizedSessionCount: 1)))
-    #expect(uncertain.contains("1 session à l’état inconnu (format de session non reconnu ?) : l’extinction attend"))
+    let uncertainReport = sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], unrecognizedSessionCount: 1))
+    #expect(CLIRender.status(uncertainReport)
+        .contains("1 session in an unknown state (unrecognized session format?): the shutdown waits"))
+    #expect(french { CLIRender.status(uncertainReport) }
+        .contains(fr("1 session à l’état inconnu (format de session non reconnu ?) : l’extinction attend")))
 
-    let blind = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], scanFailed: true)))
-    #expect(blind.contains("lecture des sessions impossible : l’extinction attend"))
+    let blindReport = sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], scanFailed: true))
+    #expect(CLIRender.status(blindReport).contains("sessions unreadable: the shutdown waits"))
+    #expect(french { CLIRender.status(blindReport) }.contains(fr("lecture des sessions impossible : l’extinction attend")))
 }
 
 private func armReply(_ consent: AutomationConsent) -> ControlResponse {
@@ -658,7 +804,14 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
     let code = await offThePool { CLI.run(arguments: ["shutdown", "arm"], environment: env) }
 
     #expect(code == 0)
-    #expect(capture.out.hasSuffix("Attention : autorisation d’automatisation demandée : répondez à la fenêtre\n"))
+    #expect(capture.out.hasSuffix("Warning: Automation permission requested: answer the dialog\n"))
+
+    // The reply carries English text; the CLI rewords the consent in its own language.
+    let inFrench = Capture()
+    _ = await offThePool {
+        CLI.run(arguments: ["shutdown", "arm"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french))
+    }
+    #expect(inFrench.out.hasSuffix(fr("Attention : autorisation d’automatisation demandée : répondez à la fenêtre\n")))
 }
 
 @Test func withJSONTheWarningGoesToStandardErrorAndStdoutStaysOneLine() async throws {
@@ -691,8 +844,13 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
             privilegeRule: .installed, appleEventPermission: permission, loginItem: .enabled, appVersion: "1",
             cliVersion: "1", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: false, ownsSleepDisabled: false)
     }
-    #expect(CLIRender.doctor(report(.denied)).contains("Événement Apple          refusé : veille à la place (extinction forcée avec la règle sudoers)"))
-    #expect(CLIRender.doctor(report(.wouldPrompt)).contains("pas encore accordé : demandé quand vous armez l’extinction"))
+    #expect(CLIRender.doctor(report(.denied))
+        .contains("Apple event          denied: the Mac sleeps instead (forced shutdown with the sudoers rule)"))
+    #expect(CLIRender.doctor(report(.wouldPrompt)).contains("not granted yet: asked for when you arm the shutdown"))
+    #expect(french { CLIRender.doctor(report(.denied)) }
+        .contains(fr("Événement Apple             refusé : veille à la place (extinction forcée avec la règle sudoers)")))
+    #expect(french { CLIRender.doctor(report(.wouldPrompt)) }
+        .contains(fr("pas encore accordé : demandé quand vous armez l’extinction")))
 }
 
 @Test func statusNamesIdleCommandsAndSuspendedSessions() {
@@ -703,8 +861,11 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
         AgentSession(id: "p", pid: 2, name: "paused", status: .busy, since: referenceDate - 30, cwd: "/w", suspended: true),
     ])
     let text = CLIRender.status(sampleReport(snapshot: snapshot))
-    #expect(text.contains("dev server · 1 commande en arrière-plan · 1 commande inactive (ignorée pour la veille)"))
-    #expect(text.contains("paused · suspendue"))
+    #expect(text.contains("dev server · 1 background command · 1 idle command (ignored for sleep)"))
+    #expect(text.contains("paused · suspended"))
+    let inFrench = french { CLIRender.status(sampleReport(snapshot: snapshot)) }
+    #expect(inFrench.contains("dev server · 1 commande en arrière-plan · 1 commande inactive (ignorée pour la veille)"))
+    #expect(inFrench.contains("paused · suspendue"))
 }
 
 private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: ShutdownState) -> StatusReport {
@@ -720,8 +881,14 @@ private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: Shutd
     let report = waitingOnlyReport(waitingFor: 180, shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
     #expect(report.work.waitingHoldSeconds == 420)
     let text = CLIRender.status(report)
-    #expect(text.contains("Travail      Personne au travail · 1 session en attente (encore 7 min)"))
-    #expect(text.contains("Extinction   armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min"))
+    #expect(text.contains("Work        Nobody at work · 1 session waiting (7 min left)"))
+    #expect(text.contains("Shutdown    armed, holding 7 min more for waiting sessions, then shuts down after 2 min"))
+    // The app builds a French reply's sentences in French.
+    let inFrench = french {
+        CLIRender.status(waitingOnlyReport(waitingFor: 180, shutdown: .armed(grace: 120, workSeen: true, idleSince: nil)))
+    }
+    #expect(inFrench.contains("Travail      Personne au travail · 1 session en attente (encore 7 min)"))
+    #expect(inFrench.contains("Extinction   armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min"))
     #expect(report.shutdown?.state == "armed")
 
     let json = String(decoding: try ControlWire.encodeLine(report), as: UTF8.self)
@@ -732,10 +899,14 @@ private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: Shutd
     let report = waitingOnlyReport(waitingFor: 900, shutdown: .armed(grace: 120, workSeen: true, idleSince: referenceDate - 30))
     #expect(report.work.waitingHoldSeconds == nil)
     let text = CLIRender.status(report)
-    #expect(text.contains("Travail      Personne au travail\n"))
-    #expect(text.contains("Extinction   armé, extinction 2 min après le dernier agent"))
+    #expect(text.contains("Work        Nobody at work\n"))
+    #expect(text.contains("Shutdown    armed, shuts down 2 min after the last agent"))
+    let inFrench = french {
+        CLIRender.status(waitingOnlyReport(waitingFor: 900, shutdown: .armed(grace: 120, workSeen: true, idleSince: referenceDate - 30)))
+    }
+    #expect(inFrench.contains("Extinction   armé, extinction 2 min après le dernier agent"))
     let busy = CLIRender.status(sampleReport())
-    #expect(busy.contains("12 agents au travail · 2 sessions"))
+    #expect(busy.contains("12 agents at work · 2 sessions"))
     let json = String(decoding: try ControlWire.encodeLine(report), as: UTF8.self)
     #expect(json.contains(#""waitingHoldSeconds":null"#))
 }

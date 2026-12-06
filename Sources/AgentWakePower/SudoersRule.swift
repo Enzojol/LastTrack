@@ -130,8 +130,8 @@ public enum BootResetDaemon {
     }
 }
 
-/// French text of the administrator dialog.
+/// Text of the administrator dialog, in the current language.
 public enum PrivilegePromptWording {
-    public static let install = "AgentWake veut autoriser le mode capot fermé et l’extinction automatique sans redemander votre mot de passe."
-    public static let remove = "AgentWake veut retirer son autorisation du mode capot fermé et de l’extinction automatique."
+    public static var install: String { L10n.current.installPrompt }
+    public static var remove: String { L10n.current.removePrompt }
 }

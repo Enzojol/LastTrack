@@ -191,9 +191,13 @@ private struct Harness {
     #expect(status.lidAwake?.state == "off")
     #expect(h.power.idleAssertionHeld)
     #expect(!h.log.lines.contains { $0.contains("disablesleep") })
-    #expect(h.store.popover.idleSleepLine == "veille automatique empêchée : agents au travail")
+    #expect(h.store.popover.idleSleepLine == "idle sleep prevented: agents at work")
+    #expect(Language.withLanguage(.french) { h.store.popover.idleSleepLine }
+        == "veille automatique empêchée\u{00A0}: agents au travail")
     let doctor = try #require(await h.store.respond(to: .doctor).doctor)
-    #expect(doctor.notes.contains("Veille automatique empêchée : agents au travail."))
+    #expect(doctor.notes.contains("Idle sleep prevented: agents at work."))
+    let frenchDoctor = try #require(await h.store.respond(to: .doctor, language: .french).doctor)
+    #expect(frenchDoctor.notes.contains("Veille automatique empêchée\u{00A0}: agents au travail."))
 
     h.store.stop()
     #expect(!h.power.idleAssertionHeld, "stop releases the assertion")
@@ -236,7 +240,7 @@ private struct Harness {
 
     _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
     #expect(h.store.policy.lidAwake == .holding)
-    #expect(h.store.popover.lidAwakeDetail == "actif · en permanence")
+    #expect(h.store.popover.lidAwakeDetail == "on · always")
     _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
     #expect(h.store.settings.lidAwakeScope == .agents)
     #expect(Settings.load(from: try #require(UserDefaults(suiteName: h.suite))).lidAwakeScope == .agents)
@@ -246,7 +250,7 @@ private struct Harness {
     h.store.actions.setLidAwake(true)
     await h.store.tickNow()
     #expect(h.store.policy.lidAwake == .ready)
-    #expect(h.store.popover.lidAwakeDetail == "prêt, aucun agent")
+    #expect(h.store.popover.lidAwakeDetail == "ready, no agents")
 
     // A socket client sending "on" without a scope after an "off" gets agents too.
     _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
@@ -393,8 +397,11 @@ private struct Harness {
     await h.store.tickNow()
 
     let doctor = try #require(await h.store.respond(to: .doctor).doctor)
-    #expect(doctor.notes.contains { $0.contains("Format de session non reconnu") && $0.contains("2 session(s)") })
-    #expect(doctor.notes.contains { $0.contains("Lecture des sessions impossible") })
+    #expect(doctor.notes.contains { $0.contains("Unrecognized session format") && $0.contains("2 Claude Code sessions") })
+    #expect(doctor.notes.contains { $0.contains("Cannot read the sessions") })
+    let frenchDoctor = try #require(await h.store.respond(to: .doctor, language: .french).doctor)
+    #expect(frenchDoctor.notes.contains { $0.contains("Format de session non reconnu") && $0.contains("2 sessions") })
+    #expect(frenchDoctor.notes.contains { $0.contains("Lecture des sessions impossible") })
     #expect(h.log.lines.contains { $0.contains("scan: sessions unreadable; 2 sessions in an unknown state or format; shutdown held off") })
 
     h.snapshots.set(.empty(at: h.clock.now()))
@@ -569,9 +576,9 @@ private func shortSupportFolder() throws -> URL {
 
     #expect(first.store.start() == .started)
     defer { first.store.stop() }
-    #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailable)
+    #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailableLine)
     await first.store.tickNow()
-    #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailable)
+    #expect(first.store.popover.controlSocketProblem == PopoverState.controlSocketUnavailableLine)
     #expect(second.store.start() == .anotherInstanceRunning)
 }
 
@@ -772,10 +779,15 @@ private func fired(_ h: Harness) async throws {
     #expect(marker.helper == HelperProcess(pid: 7777, startTime: 1_799_999_000))
     #expect(marker.firedAt == h.clock.now())
     #expect(h.countdown.pendingSleepAt == h.clock.now() + 90)
-    #expect(h.store.popover.pendingShutdownDetail == "veille dans 90 s si le Mac est encore allumé")
+    #expect(h.store.popover.pendingShutdownDetail == "sleeping in 90 s if the Mac is still on")
+    #expect(Language.withLanguage(.french) { h.store.popover.pendingShutdownDetail }
+        == "veille dans 90 s si le Mac est encore allumé")
     let status = h.store.statusReport()
     #expect(status.shutdown?.pendingFallback == .init(pid: 7777, firedAt: h.clock.now()))
-    #expect(status.shutdown?.detail == "veille dans 90 s si le Mac est encore allumé")
+    #expect(status.shutdown?.detail == "sleeping in 90 s if the Mac is still on")
+    #expect(h.store.statusReport(language: .french).shutdown?.detail == "veille dans 90 s si le Mac est encore allumé")
+    // A French reply leaves the app's own language alone.
+    #expect(h.store.statusReport().shutdown?.detail == "sleeping in 90 s if the Mac is still on")
 }
 
 @MainActor
@@ -1286,14 +1298,14 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
 
     // Stuck awake, whatever the switch says.
     #expect(h.store.popover.sleepDisabledStuck)
-    #expect(h.store.popover.lidAwakeDetail == "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)")
+    #expect(h.store.popover.lidAwakeDetail == "The Mac can’t sleep (SleepDisabled=1)")
     _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
     #expect(h.store.popover.lidAwakeDetail == StuckAwake.line)
     #expect(h.store.statusReport().lidAwake?.problem == StuckAwake.line)
     let doctor = try #require(await h.store.respond(to: .doctor).doctor)
     #expect(doctor.notes.contains(StuckAwake.doctorNote))
 
-    // The owner presses "Remettre la veille": one prompt, and the Mac can sleep again.
+    // The owner presses "Restore sleep": one prompt, and the Mac can sleep again.
     await h.store.resetSleepDisabled()
     #expect(power.ruleRemovals == 1)
     #expect(!h.store.popover.sleepDisabledStuck)

@@ -13,8 +13,9 @@ import Foundation
 enum UninstallCleanup {
     static func run(dryRun: Bool, keepPrivilege: Bool) -> Int32 {
         let paths = AgentWakePaths.current(dryRun: dryRun)
+        let t = L10n.current
         if (try? ControlClient(socketPath: paths.controlSocket).send(.status, timeout: 2)) != nil {
-            say("AgentWake tourne encore : quittez-le avant le nettoyage.")
+            say(t.stillRunning)
             return CLIExitCode.refused.rawValue
         }
         let log = FileEventLog(url: paths.logFile, echoToStandardError: true)
@@ -32,14 +33,14 @@ enum UninstallCleanup {
         let ruleExists = FileManager.default.fileExists(atPath: SudoersRule.path)
         let daemonExists = BootResetDaemon.isInstalled
         if keepPrivilege {
-            if ruleExists { say("Règle sudoers conservée : \(SudoersRule.path)") }
-            if daemonExists { say("Remise à zéro au démarrage conservée : \(BootResetDaemon.path)") }
+            if ruleExists { say(t.ruleKept(SudoersRule.path)) }
+            if daemonExists { say(t.bootResetKept(BootResetDaemon.path)) }
         } else if ruleExists || daemonExists || dryRun {
-            if !dryRun { say("Une fenêtre administrateur va s’ouvrir pour retirer \(SudoersRule.path) et \(BootResetDaemon.path).") }
+            if !dryRun { say(t.adminWindowWillOpen(removing: SudoersRule.path, and: BootResetDaemon.path)) }
             do {
                 try power.removePrivilegeRule()
             } catch PowerControlError.userCancelled {
-                say("Retrait annulé : la règle sudoers reste en place.")
+                say(t.removalCancelled)
                 status = 1
             } catch {
                 log.log("uninstall: sudoers rule removal failed: \(error)")
@@ -48,7 +49,7 @@ enum UninstallCleanup {
         }
 
         if !paths.existingOwnershipFlags().isEmpty {
-            say("SleepDisabled n’a pas pu être remis à 0. À faire à la main : sudo pmset -a disablesleep 0")
+            say(t.resetByHand)
             status = 1
         }
         return status

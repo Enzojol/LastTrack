@@ -462,7 +462,8 @@ func anUnknownSiblingKeepsTheMergedSessionUncertain(_ siblingStatus: String) thr
     let popover = PopoverState(
         snapshot: stopped, policy: .initial, settings: .defaults, power: .unknown, now: FixtureHome.now,
         launchAtLogin: false, dryRun: false)
-    #expect(popover.sessions.first?.note == "suspendue")
+    #expect(popover.sessions.first?.note == "suspended")
+    #expect(Language.withLanguage(.french) { popover.sessions.first?.note } == "suspendue")
 
     // SIGCONT: back to hold-work.
     processes.set(FakeProcessInspector(alive: [90], processes: table))

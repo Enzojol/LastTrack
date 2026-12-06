@@ -20,7 +20,8 @@ public struct ControlClient: Sendable {
         self.socketPath = socketPath
     }
 
-    public func send(_ request: ControlRequest, timeout: TimeInterval = 5) throws -> ControlResponse {
+    /// `language`: the language of the reply's sentences; nil leaves the field out (English).
+    public func send(_ request: ControlRequest, language: Language? = nil, timeout: TimeInterval = 5) throws -> ControlResponse {
         let deadline = SocketSupport.deadline(after: timeout)
         guard let (address, length) = SocketSupport.makeAddress(path: socketPath.path),
               let fd = SocketSupport.makeSocket()
@@ -30,7 +31,7 @@ public struct ControlClient: Sendable {
         try connect(fd, address: address, length: length, deadline: deadline)
 
         let payload: Data
-        do { payload = try ControlWire.encodeLine(request) } catch { throw ControlClientError.malformedResponse }
+        do { payload = try ControlWire.encodeLine(request, language: language) } catch { throw ControlClientError.malformedResponse }
         guard SocketSupport.writeAll(fd: fd, data: payload, deadline: deadline) else {
             // The server went away between accept and our write, or never read.
             throw ContinuousClock.now >= deadline ? ControlClientError.timeout : ControlClientError.appUnreachable

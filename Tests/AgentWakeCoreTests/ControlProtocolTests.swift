@@ -66,9 +66,9 @@ func line<T: Encodable>(_ value: T) throws -> String {
 
 @Suite struct ResponseShapes {
     @Test func failureLine() throws {
-        let response = ControlResponse.failure(.permissionMissing, "Autorisation requise.")
+        let response = ControlResponse.failure(.permissionMissing, "Permission needed.")
         #expect(try line(response)
-            == #"{"doctor":null,"error":{"code":"permissionMissing","message":"Autorisation requise."},"ok":false,"status":null}"# + "\n")
+            == #"{"doctor":null,"error":{"code":"permissionMissing","message":"Permission needed."},"ok":false,"status":null}"# + "\n")
         #expect(ControlErrorCode.permissionMissing.exitCode == .refused)
         #expect(ControlErrorCode.badRequest.exitCode == .usage)
     }
@@ -125,8 +125,8 @@ func line<T: Encodable>(_ value: T) throws -> String {
             dryRun: false)
         let expected = #"""
             {"app":"running","dryRun":false,"generatedAt":"2026-12-06T02:32:20Z",\#
-            "idleSleep":{"detail":"veille automatique empêchée : agents au travail","prevented":true,"setting":true,"state":"holding"},\#
-            "lidAwake":{"detail":"actif","enabled":true,"problem":null,"scope":"agents","state":"holding"},\#
+            "idleSleep":{"detail":"idle sleep prevented: agents at work","prevented":true,"setting":true,"state":"holding"},\#
+            "lidAwake":{"detail":"on","enabled":true,"problem":null,"scope":"agents","state":"holding"},\#
             "power":{"batteryPercent":null,"batteryUnreadable":false,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
             "schema":1,\#
             "sessions":[{"activeShells":0,"backgroundShells":0,"children":[\#
@@ -134,7 +134,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
             {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
             "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,\#
             "since":"2026-12-06T01:28:20Z","status":"busy","suspended":false}],\#
-            "shutdown":{"detail":"armé, extinction 2 min après le dernier agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
+            "shutdown":{"detail":"armed, shuts down 2 min after the last agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
             "waiting":[{"elapsedSeconds":120,"id":"s2","name":"Gym tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
             "work":{"agentCount":3,"present":true,"scanFailed":false,"sessionCount":1,"uncertainCount":0,"waitingCount":1,"waitingHoldSeconds":480}}
             """#

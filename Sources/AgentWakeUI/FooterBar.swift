@@ -17,10 +17,10 @@ struct FooterBar: View {
                     .lineLimit(1)
             }
             HStack(spacing: 8) {
-                numericText(state.power.frenchSummary, size: 11)
+                numericText(state.power.summary, size: 11)
                     .foregroundStyle(Palette.tertiary)
                     .lineLimit(1)
-                    .accessibilityLabel("Alimentation : \(state.power.frenchSummary)")
+                    .accessibilityLabel(L10n.current.powerAccessibility(state.power.summary))
                 Spacer(minLength: 0)
                 menu
             }
@@ -41,24 +41,24 @@ struct FooterBar: View {
         } else {
             Menu {
                 Toggle(
-                    Wording.keepAwakeWhileWorking,
+                    L10n.current.keepAwakeMenuItem,
                     isOn: Binding(
                         get: { state.keepAwakeWhileWorking },
                         set: { actions.setKeepAwakeWhileWorking($0) }))
                 Toggle(
-                    Wording.launchAtLogin,
+                    L10n.current.launchAtLoginMenuItem,
                     isOn: Binding(
                         get: { state.launchAtLogin },
                         set: { actions.setLaunchAtLogin($0) }))
                 Divider()
-                Button(Wording.quit) { actions.quit() }
+                Button(L10n.current.quitMenuItem) { actions.quit() }
             } label: {
                 glyph
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Menu AgentWake")
+            .accessibilityLabel(L10n.current.menuAccessibility)
         }
     }
 }

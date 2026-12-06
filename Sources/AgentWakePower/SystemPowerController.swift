@@ -82,7 +82,8 @@ public final class SystemPowerController: PowerControlling {
     /// take `state`.
     private let writeLock = Mutex(false)
 
-    public static let assertionName = "AgentWake : agents au travail"
+    /// Shown by `pmset -g assertions`, in the current language.
+    public static var assertionName: String { L10n.current.assertionName }
 
     public convenience init(paths: AgentWakePaths, log: any EventLogging) {
         self.init(paths: paths, log: log, environment: .live)
