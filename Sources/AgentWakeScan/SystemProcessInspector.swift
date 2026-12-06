@@ -1,29 +1,155 @@
 import AgentWakeCore
+import Darwin
 import Foundation
 
-/// Production `ProcessInspecting`.
+/// Production `ProcessInspecting`, built on `kill(2)`, `sysctl(3)` and libproc. No subprocess.
 ///
-/// Owner of AgentWakeScan must make it:
-/// - `isAlive`: `kill(pid, 0) == 0 || errno == EPERM`;
-/// - `isClaude`: alive, executable name or path is a Claude Code binary, and when `procStart` is
-///   given it matches the process start time formatted like `ps -o lstart=` (pid-reuse guard);
-/// - `listProcesses`: every process with pid, parent pid and full argv (libproc / sysctl
-///   `KERN_PROCARGS2`, no shell). Unreadable processes are skipped.
+/// - `isAlive`: `kill(pid, 0) == 0 || errno == EPERM`.
+/// - `isClaude`: alive, the binary looks like Claude Code (process name `claude`, an executable
+///   under `claude/versions/` or a desktop-bundled `claude-code/`, or an npm `@anthropic-ai/claude-code`
+///   entry point), and when `procStart` is given it names the same start second as the kernel's
+///   record (pid-reuse guard). Claude Code writes `procStart` as `ps -o lstart=` output in UTC and
+///   the C locale; local time is accepted too. A `procStart` that cannot be parsed is not held
+///   against the process.
+/// - `listProcesses`: every process of the current user with pid, parent pid and argv
+///   (`KERN_PROCARGS2`). When argv is unreadable the process is still listed under its short name,
+///   so parent chains stay intact for the shell count.
 public struct SystemProcessInspector: ProcessInspecting {
     public init() {}
 
     public func isAlive(pid: Int32) -> Bool {
-        // Stub.
-        false
+        guard pid > 0 else { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
     }
 
     public func isClaude(pid: Int32, procStart: String?) -> Bool {
-        // Stub.
-        false
+        guard isAlive(pid: pid), let info = Self.kernelInfo(pid: pid) else { return false }
+        guard Self.looksLikeClaude(
+            name: info.name,
+            executablePath: Self.executablePath(pid: pid),
+            arguments: { Self.arguments(pid: pid) }
+        ) else { return false }
+        guard let procStart, let start = info.start else { return true }
+        return Self.startTimeMatches(procStart: procStart, start: start) != false
     }
 
     public func listProcesses() -> [ProcessEntry] {
-        // Stub.
-        []
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(bitPattern: getuid())]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
+        // The table can grow between the two calls.
+        size += 32 * MemoryLayout<kinfo_proc>.stride
+        var table = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+        guard sysctl(&mib, UInt32(mib.count), &table, &size, nil, 0) == 0 else { return [] }
+        let count = size / MemoryLayout<kinfo_proc>.stride
+
+        var buffer = [UInt8](repeating: 0, count: Self.argumentsMax)
+        var entries: [ProcessEntry] = []
+        entries.reserveCapacity(count)
+        for info in table.prefix(count) {
+            let pid = info.kp_proc.p_pid
+            guard pid > 0 else { continue }
+            let commandLine = Self.arguments(pid: pid, buffer: &buffer)?.joined(separator: " ")
+                ?? Self.name(of: info)
+            entries.append(ProcessEntry(pid: pid, parentPID: info.kp_eproc.e_ppid, commandLine: commandLine))
+        }
+        return entries
+    }
+
+    // MARK: Decisions (pure, tested)
+
+    static func looksLikeClaude(name: String, executablePath: String?, arguments: () -> [String]?) -> Bool {
+        if name.lowercased() == "claude" { return true }
+        if let path = executablePath?.lowercased() {
+            if (path as NSString).lastPathComponent == "claude" { return true }
+            if path.contains("/claude/versions/") || path.contains("/claude-code/") { return true }
+        }
+        guard let arguments = arguments(), let first = arguments.first else { return false }
+        if (first as NSString).lastPathComponent.lowercased() == "claude" { return true }
+        return arguments.prefix(3).contains { $0.contains("@anthropic-ai/claude-code") }
+    }
+
+    /// True or false when `procStart` parses, nil when it does not.
+    static func startTimeMatches(procStart: String, start: Date) -> Bool? {
+        let normalized = procStart.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !normalized.isEmpty else { return nil }
+        let second = start.timeIntervalSince1970.rounded(.down)
+        var parsedAny = false
+        for zone in [TimeZone.gmt, TimeZone.current] {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = zone
+            formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+            guard let parsed = formatter.date(from: normalized) else { continue }
+            parsedAny = true
+            if abs(parsed.timeIntervalSince1970 - second) <= 1 { return true }
+        }
+        return parsedAny ? false : nil
+    }
+
+    // MARK: Kernel queries
+
+    private static let argumentsMax: Int = {
+        var mib: [Int32] = [CTL_KERN, KERN_ARGMAX]
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctl(&mib, 2, &value, &size, nil, 0) == 0, value > 0 else { return 1 << 20 }
+        return Int(value)
+    }()
+
+    private static func kernelInfo(pid: Int32) -> (name: String, start: Date?)? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0, info.kp_proc.p_pid == pid else { return nil }
+        let time = info.kp_proc.p_un.__p_starttime
+        let start = time.tv_sec > 0
+            ? Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_usec) / 1_000_000)
+            : nil
+        return (name(of: info), start)
+    }
+
+    private static func name(of info: kinfo_proc) -> String {
+        withUnsafeBytes(of: info.kp_proc.p_comm) { raw in
+            let bytes = raw.prefix { $0 != 0 }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+    }
+
+    private static func executablePath(pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// argv from `KERN_PROCARGS2`: argc, the exec path, padding, then argc NUL-terminated strings.
+    private static func arguments(pid: Int32) -> [String]? {
+        var buffer = [UInt8](repeating: 0, count: argumentsMax)
+        return arguments(pid: pid, buffer: &buffer)
+    }
+
+    private static func arguments(pid: Int32, buffer: inout [UInt8]) -> [String]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = buffer.count
+        let status = buffer.withUnsafeMutableBytes { sysctl(&mib, 3, $0.baseAddress, &size, nil, 0) }
+        guard status == 0, size > MemoryLayout<Int32>.size else { return nil }
+        return buffer.withUnsafeBytes { raw -> [String]? in
+            let bytes = UnsafeRawBufferPointer(rebasing: raw.prefix(size))
+            let argc = Int(bytes.loadUnaligned(as: Int32.self))
+            guard argc > 0 else { return nil }
+            var index = MemoryLayout<Int32>.size
+            while index < size, bytes[index] != 0 { index += 1 }
+            while index < size, bytes[index] == 0 { index += 1 }
+            var result: [String] = []
+            result.reserveCapacity(argc)
+            while index < size, result.count < argc {
+                let begin = index
+                while index < size, bytes[index] != 0 { index += 1 }
+                result.append(String(decoding: UnsafeRawBufferPointer(rebasing: bytes[begin..<index]), as: UTF8.self))
+                index += 1
+            }
+            return result.isEmpty ? nil : result
+        }
     }
 }

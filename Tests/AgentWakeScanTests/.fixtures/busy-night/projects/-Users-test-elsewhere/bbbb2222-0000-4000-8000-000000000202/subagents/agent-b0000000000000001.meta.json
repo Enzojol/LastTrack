@@ -1,0 +1,1 @@
+{"agentType": "general-purpose", "isBuiltIn": true, "description": "idle child", "toolUseId": "toolu_synthetic", "spawnDepth": 1, "requestShape": "background", "requestNonInteractive": true, "model": "synthetic"}

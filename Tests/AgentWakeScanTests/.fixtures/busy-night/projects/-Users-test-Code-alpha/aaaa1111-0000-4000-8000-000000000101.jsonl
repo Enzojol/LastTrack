@@ -1,0 +1,6 @@
+{"type": "user", "timestamp": "2026-12-06T01:00:05.000Z", "sessionId": "aaaa1111-0000-4000-8000-000000000101", "isSidechain": false, "message": {"role": "user", "content": "synthetic prompt"}}
+{"type": "ai-title", "sessionId": "aaaa1111-0000-4000-8000-000000000101", "aiTitle": "Premier titre"}
+{"type": "assistant", "timestamp": "2026-12-06T01:01:00.000Z", "note": "ai-title", "message": {"content": "synthetic"}}
+this line is not json
+{"type": "ai-title", "sessionId": "aaaa1111-0000-4000-8000-000000000101", "aiTitle": "  Refonte   du\nscanner  "}
+{"type": "system", "subtype": "turn_duration", "durationMs": 1000, "pendingWorkflowCount": 1, "timestamp": "2026-12-06T02:45:00.000Z"}

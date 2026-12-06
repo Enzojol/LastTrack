@@ -1,0 +1,9 @@
+{"type": "launched"}
+{"type": "started", "key": "v2:k1", "agentId": "a1000000000000001", "phase": "Build", "label": "build:scan"}
+{"type": "started", "key": "v2:k2", "agentId": "a1000000000000002", "phase": "Build", "label": "build:policy"}
+{"type": "started", "key": "v2:k3", "agentId": "a1000000000000003", "phase": "Build", "label": "build:ui"}
+{"type": "result", "key": "v2:k1", "result": {"summary": "synthetic"}, "toolsUsed": 3, "sessionId": "aaaa1111-0000-4000-8000-000000000101", "agentId": "a1000000000000001"}
+{"type": "result", "agentId": "a10000
+{"type": "result", "key": "v2:k3", "result": {"summary": "synthetic"}, "toolsUsed": 3, "sessionId": "aaaa1111-0000-4000-8000-000000000101"}
+{"type": "started", "key": "v2:k4", "agentId": "a1000000000000004", "phase": "Build", "label": "build:power"}
+{"type": "started", "key": "v2:k5", "agentId": "a1000000000000005", "phase": null}
