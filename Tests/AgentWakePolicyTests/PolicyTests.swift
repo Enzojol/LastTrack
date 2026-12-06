@@ -3,14 +3,698 @@ import AgentWakePolicy
 import Foundation
 import Testing
 
-@Test func idleLaunchWithEverythingOffHasNoEffect() {
-    let input = PolicyInput(
-        now: Date(timeIntervalSince1970: 1_796_524_340), work: .none, power: .unknown,
-        settings: .defaults, privilege: .installed)
+// MARK: - Timeline harness
 
-    let step = Policy.step(.initial, input)
+private let t0 = Date(timeIntervalSince1970: 1_796_524_340)
 
+private func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
+
+/// What the shutdown state must look like after a row.
+private enum ShutdownExpect: Equatable {
+    case disarmed
+    case waitingForWork(grace: TimeInterval)
+    case armed(grace: TimeInterval)
+    case idle(grace: TimeInterval, since: TimeInterval)
+    case countdown(endsAt: TimeInterval)
+
+    func matches(_ state: ShutdownState) -> Bool {
+        switch (self, state) {
+        case (.disarmed, .disarmed):
+            return true
+        case (.waitingForWork(let g), .armed(let sg, false, nil)):
+            return g == sg
+        case (.armed(let g), .armed(let sg, true, nil)):
+            return g == sg
+        case (.idle(let g, let since), .armed(let sg, true, let idle?)):
+            return g == sg && idle == at(since)
+        case (.countdown(let endsAt), .countdown(_, let date)):
+            return date == at(endsAt)
+        default:
+            return false
+        }
+    }
+}
+
+/// One tick of a timeline: the inputs, then what must hold afterwards. `nil` = not checked.
+private struct Row {
+    var t: TimeInterval
+    var working = 0
+    /// Offsets (relative to `t0`) at which waiting sessions started waiting.
+    var waiting: [TimeInterval] = []
+    var power = PowerReadings.unknown
+    var privilege = PrivilegeStatus.installed
+    var commands: [UserCommand] = []
+    var shutdown: ShutdownExpect?
+    var lid: LidAwakeState?
+    /// Expected effects, ignoring `.log` lines.
+    var effects: [PolicyEffect]?
+
+    init(
+        _ t: TimeInterval, working: Int = 0, waiting: [TimeInterval] = [], power: PowerReadings = .unknown,
+        privilege: PrivilegeStatus = .installed, commands: [UserCommand] = [],
+        shutdown: ShutdownExpect? = nil, lid: LidAwakeState? = nil, effects: [PolicyEffect]? = nil
+    ) {
+        self.t = t
+        self.working = working
+        self.waiting = waiting
+        self.power = power
+        self.privilege = privilege
+        self.commands = commands
+        self.shutdown = shutdown
+        self.lid = lid
+        self.effects = effects
+    }
+}
+
+private func nonLog(_ effects: [PolicyEffect]) -> [PolicyEffect] {
+    effects.filter {
+        if case .log = $0 { return false }
+        return true
+    }
+}
+
+private func input(
+    _ t: TimeInterval, working: Int = 0, waiting: [TimeInterval] = [], power: PowerReadings = .unknown,
+    settings: Settings, privilege: PrivilegeStatus = .installed, commands: [UserCommand] = []
+) -> PolicyInput {
+    PolicyInput(
+        now: at(t),
+        work: SnapshotSummary(
+            workingCount: working,
+            waiting: waiting.enumerated().map { WaitingSession(sessionID: "w\($0.offset)", since: at($0.element)) }),
+        power: power, settings: settings, privilege: privilege, commands: commands)
+}
+
+/// Runs the rows in order, feeding the state back, and applies `.saveSettings` the way the app does.
+@discardableResult
+private func run(
+    _ rows: [Row], settings initial: Settings = .defaults, state initialState: PolicyState = .initial,
+    sourceLocation: SourceLocation = #_sourceLocation
+) -> (state: PolicyState, settings: Settings) {
+    var state = initialState
+    var settings = initial
+    for (index, row) in rows.enumerated() {
+        let step = Policy.step(
+            state,
+            input(
+                row.t, working: row.working, waiting: row.waiting, power: row.power, settings: settings,
+                privilege: row.privilege, commands: row.commands))
+        for case .saveSettings(let saved) in step.effects { settings = saved }
+        let label = "row \(index) (t=\(row.t))"
+        if let expected = row.shutdown {
+            #expect(expected.matches(step.state.shutdown), "\(label): shutdown \(step.state.shutdown)", sourceLocation: sourceLocation)
+        }
+        if let expected = row.lid {
+            #expect(step.state.lidAwake == expected, "\(label): lid \(step.state.lidAwake)", sourceLocation: sourceLocation)
+        }
+        if let expected = row.effects {
+            #expect(nonLog(step.effects) == expected, "\(label): effects \(nonLog(step.effects))", sourceLocation: sourceLocation)
+        }
+        // Whatever the row, the held flags must mirror the lid state.
+        #expect(
+            step.state.sleepDisabledRequested == (step.state.lidAwake == .holding), "\(label): requested flag",
+            sourceLocation: sourceLocation)
+        #expect(
+            step.state.idleAssertionHeld == step.state.sleepDisabledRequested, "\(label): assertion flag",
+            sourceLocation: sourceLocation)
+        state = step.state
+    }
+    return (state, settings)
+}
+
+private func battery(_ percent: Int?, onBattery: Bool = true, thermal: ThermalLevel = .nominal) -> PowerReadings {
+    PowerReadings(
+        onBattery: onBattery, batteryPercent: percent, thermal: thermal, lidClosed: false, sleepDisabled: false)
+}
+
+private let lidOn = UserCommand.setLidAwake(on: true, scope: nil)
+private let hold: [PolicyEffect] = [.setSleepDisabled(true), .holdIdleAssertion(true)]
+private let release: [PolicyEffect] = [.setSleepDisabled(false), .holdIdleAssertion(false)]
+
+private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Settings {
+    Settings(lidAwake: true, lidAwakeScope: scope, batteryFloor: floor)
+}
+
+// MARK: - Fresh state
+
+@Test func freshStateIsNeverArmedAndQuietStepsEmitNothing() {
+    #expect(PolicyState.initial.shutdown == .disarmed)
+    run([
+        Row(0, shutdown: .disarmed, lid: .off, effects: []),
+        Row(2, working: 3, shutdown: .disarmed, lid: .off, effects: []),
+        Row(4, shutdown: .disarmed, lid: .off, effects: []),
+        Row(100_000, shutdown: .disarmed, lid: .off, effects: []),
+    ])
+}
+
+@Test func quietTickProducesNoEffectAtAllNotEvenLogs() {
+    let step = Policy.step(.initial, input(0, settings: .defaults))
+    #expect(step.effects.isEmpty)
     #expect(step.state == .initial)
+}
+
+@Test func stepIsDeterministic() {
+    let state = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(5)), lastWorkAt: at(3))
+    let value = input(40, working: 1, power: battery(12), settings: lidSettings(), commands: [.disarmShutdown])
+    #expect(Policy.step(state, value) == Policy.step(state, value))
+}
+
+// MARK: - Shutdown timelines
+
+@Test func armWithWorkPresentThenCountdownThenShutdownExactlyOnce() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: nil)], shutdown: .armed(grace: 120), effects: []),
+        Row(2, working: 1, shutdown: .armed(grace: 120), effects: []),
+        Row(10, working: 0, shutdown: .idle(grace: 120, since: 10), effects: []),
+        Row(129, shutdown: .idle(grace: 120, since: 10), effects: []),
+        Row(130, shutdown: .countdown(endsAt: 190), effects: [.countdownStarted(endsAt: at(190))]),
+        Row(160, shutdown: .countdown(endsAt: 190), effects: []),
+        Row(189, shutdown: .countdown(endsAt: 190), effects: []),
+        Row(190, shutdown: .disarmed, effects: [.shutdown]),
+        Row(192, shutdown: .disarmed, effects: []),
+        Row(250, shutdown: .disarmed, effects: []),
+    ])
+}
+
+@Test func countdownFiresOnALateTickWithinTolerance() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 10)]),
+        Row(1, shutdown: .idle(grace: 10, since: 1)),
+        Row(11, shutdown: .countdown(endsAt: 71)),
+        Row(78, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func armWithoutWorkWaitsForWorkToStartFirst() {
+    run([
+        Row(0, commands: [.armShutdown(grace: nil)], shutdown: .waitingForWork(grace: 120), effects: []),
+        Row(500, shutdown: .waitingForWork(grace: 120), effects: []),
+        Row(10_000, shutdown: .waitingForWork(grace: 120), effects: []),
+        Row(10_002, working: 2, shutdown: .armed(grace: 120), effects: []),
+        Row(10_010, shutdown: .idle(grace: 120, since: 10_010)),
+        Row(10_130, shutdown: .countdown(endsAt: 10_190), effects: [.countdownStarted(endsAt: at(10_190))]),
+    ])
+}
+
+@Test func workResumingInsideGraceRestartsTheFullGrace() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: nil)]),
+        Row(10, shutdown: .idle(grace: 120, since: 10)),
+        Row(100, shutdown: .idle(grace: 120, since: 10)),
+        Row(102, working: 1, shutdown: .armed(grace: 120), effects: []),
+        Row(110, shutdown: .idle(grace: 120, since: 110)),
+        Row(229, shutdown: .idle(grace: 120, since: 110), effects: []),
+        Row(230, shutdown: .countdown(endsAt: 290), effects: [.countdownStarted(endsAt: at(290))]),
+    ])
+}
+
+@Test func workResumingDuringCountdownBacksOutAndStopsThePanel() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 30)]),
+        Row(1, shutdown: .idle(grace: 30, since: 1)),
+        Row(31, shutdown: .countdown(endsAt: 91), effects: [.countdownStarted(endsAt: at(91))]),
+        Row(60, working: 1, shutdown: .armed(grace: 30), effects: [.countdownStopped]),
+        Row(62, working: 1, shutdown: .armed(grace: 30), effects: []),
+        Row(70, shutdown: .idle(grace: 30, since: 70)),
+        Row(100, shutdown: .countdown(endsAt: 160), effects: [.countdownStarted(endsAt: at(160))]),
+        Row(160, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func userCancelDuringCountdownDisarmsAndNeverShutsDown() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
+        Row(1, shutdown: .countdown(endsAt: 61), effects: [.countdownStarted(endsAt: at(61))]),
+        Row(30, commands: [.cancelCountdown], shutdown: .disarmed, effects: [.countdownStopped]),
+        Row(61, shutdown: .disarmed, effects: []),
+        Row(3000, shutdown: .disarmed, effects: []),
+    ])
+}
+
+@Test func disarmWhileArmedOrWaitingNeedsNoPanelStop() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: nil)], shutdown: .armed(grace: 120)),
+        Row(2, commands: [.disarmShutdown], shutdown: .disarmed, effects: []),
+        Row(4, commands: [.armShutdown(grace: nil)], shutdown: .waitingForWork(grace: 120)),
+        Row(6, commands: [.cancelCountdown], shutdown: .disarmed, effects: []),
+        Row(8, commands: [.disarmShutdown], shutdown: .disarmed, effects: []),
+    ])
+}
+
+@Test func armingWhileArmedOrCountingKeepsTheCurrentState() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 30)], shutdown: .armed(grace: 30)),
+        Row(2, working: 1, commands: [.armShutdown(grace: 600)], shutdown: .armed(grace: 30)),
+        Row(3, shutdown: .idle(grace: 30, since: 3)),
+        Row(33, shutdown: .countdown(endsAt: 93)),
+        Row(40, commands: [.armShutdown(grace: 600)], shutdown: .countdown(endsAt: 93), effects: []),
+    ])
+}
+
+@Test func armGraceIsClampedAndFallsBackToSettings() {
+    run([Row(0, working: 1, commands: [.armShutdown(grace: -5)], shutdown: .armed(grace: 0))])
+    run([Row(0, working: 1, commands: [.armShutdown(grace: 99_999)], shutdown: .armed(grace: 3600))])
+    run([Row(0, working: 1, commands: [.armShutdown(grace: .nan)], shutdown: .armed(grace: 120))])
+    var custom = Settings.defaults
+    custom.grace = 45
+    run([Row(0, working: 1, commands: [.armShutdown(grace: nil)], shutdown: .armed(grace: 45))], settings: custom)
+}
+
+@Test func commandsRunBeforeWork() {
+    // Arming and cancelling in the same tick: the later command wins, the order is the array order.
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: nil), .disarmShutdown], shutdown: .disarmed),
+        Row(2, working: 1, commands: [.disarmShutdown, .armShutdown(grace: 60)], shutdown: .armed(grace: 60)),
+    ])
+}
+
+// MARK: - Waiting sessions
+
+@Test func waitingSessionCountsAsWorkOnlyForWaitingPatience() {
+    // Patience defaults to 600 s; the session started waiting at t=0.
+    run([
+        Row(0, waiting: [0], commands: [.armShutdown(grace: nil)], shutdown: .armed(grace: 120), effects: []),
+        Row(300, waiting: [0], shutdown: .armed(grace: 120)),
+        Row(599, waiting: [0], shutdown: .armed(grace: 120)),
+        Row(600, waiting: [0], shutdown: .idle(grace: 120, since: 600)),
+        Row(719, waiting: [0], shutdown: .idle(grace: 120, since: 600)),
+        Row(720, waiting: [0], shutdown: .countdown(endsAt: 780)),
+        Row(780, waiting: [0], shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func waitingSessionKeepsTheLidHeldOnlyWhileItCounts() {
+    run(
+        [
+            Row(0, waiting: [0], lid: .holding, effects: hold),
+            Row(599, waiting: [0], lid: .holding, effects: []),
+            Row(600, waiting: [0], lid: .holding, effects: []),  // last work at t=599, tail still open
+            Row(658, waiting: [0], lid: .holding, effects: []),
+            Row(659, waiting: [0], lid: .ready, effects: release),
+        ], settings: lidSettings())
+}
+
+@Test func waitingPatienceSettingIsHonoured() {
+    var custom = Settings.defaults
+    custom.waitingPatience = 60
+    run(
+        [
+            Row(0, waiting: [0], commands: [.armShutdown(grace: nil)], shutdown: .armed(grace: 120)),
+            Row(59, waiting: [0], shutdown: .armed(grace: 120)),
+            Row(60, waiting: [0], shutdown: .idle(grace: 120, since: 60)),
+        ], settings: custom)
+}
+
+// MARK: - Lid-awake
+
+@Test func lidAwakeScopeAgentsAcquiresWithWorkAndLingersSixtySeconds() {
+    run([
+        Row(0, commands: [lidOn], lid: .ready, effects: [.saveSettings(lidSettings())]),
+        Row(2, working: 1, lid: .holding, effects: hold),
+        Row(4, working: 1, lid: .holding, effects: []),
+        Row(6, lid: .holding, effects: []),
+        Row(63, lid: .holding, effects: []),  // 59 s after the last work at t=4
+        Row(64, lid: .ready, effects: release),
+        Row(66, lid: .ready, effects: []),
+        Row(70, working: 1, lid: .holding, effects: hold),
+    ])
+}
+
+@Test func lidAwakeScopeAlwaysHoldsWithoutWorkAndReleasesWhenScopeNarrows() {
+    var always = lidSettings(scope: .always)
+    run([
+        Row(
+            0, commands: [.setLidAwake(on: true, scope: .always)], lid: .holding,
+            effects: [.saveSettings(always)] + hold),
+        Row(10_000, lid: .holding, effects: []),
+        Row(
+            10_002, commands: [.setLidAwake(on: true, scope: .agents)], lid: .ready,
+            effects: [.saveSettings(lidSettings(scope: .agents))] + release),
+    ])
+    always.lidAwakeScope = .always
+    // A scope-less command keeps the scope that is already set.
+    run(
+        [Row(0, commands: [.setLidAwake(on: true, scope: nil)], lid: .holding, effects: [.saveSettings(always)] + hold)],
+        settings: always)
+}
+
+@Test func turningTheSwitchOffReleasesAndSavesOnce() {
+    var off = lidSettings()
+    off.lidAwake = false
+    run(
+        [
+            Row(0, working: 1, lid: .holding, effects: hold),
+            Row(2, working: 1, commands: [.setLidAwake(on: false, scope: nil)], lid: .off, effects: [.saveSettings(off)] + release),
+            Row(4, working: 1, lid: .off, effects: []),
+        ], settings: lidSettings())
+}
+
+@Test func setSleepDisabledIsEmittedOnlyOnChange() {
+    var state = PolicyState.initial
+    var settings = lidSettings()
+    var emitted: [Bool] = []
+    var expectedToggles = 0
+    var held = false
+    let pattern = [0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 0]
+    var clock = 0.0
+    for working in pattern {
+        // 70 s steps: the 60 s tail is always over, so hold follows work exactly.
+        clock += 70
+        let step = Policy.step(state, input(clock, working: working, settings: settings))
+        for case .saveSettings(let saved) in step.effects { settings = saved }
+        for case .setSleepDisabled(let value) in step.effects { emitted.append(value) }
+        if (working > 0) != held {
+            held = working > 0
+            expectedToggles += 1
+        }
+        state = step.state
+    }
+    #expect(emitted.count == expectedToggles)
+    #expect(zip(emitted, emitted.dropFirst()).allSatisfy { $0 != $1 })
+}
+
+@Test func missingPrivilegeKeepsTheSwitchOnButNeedsPermission() {
+    run(
+        [
+            Row(0, working: 1, privilege: .missing, lid: .needsPermission, effects: []),
+            Row(2, working: 1, privilege: .unknown, lid: .needsPermission, effects: []),
+            Row(4, working: 1, privilege: .installed, lid: .holding, effects: hold),
+            Row(6, working: 1, privilege: .missing, lid: .needsPermission, effects: release),
+            Row(8, working: 1, privilege: .missing, lid: .needsPermission, effects: []),
+        ], settings: lidSettings())
+    // Even scope always holds nothing without the rule.
+    run([Row(0, privilege: .missing, lid: .needsPermission, effects: [])], settings: lidSettings(scope: .always))
+}
+
+@Test func batteryGuardReleasesBelowFloorAndRecoversWithHysteresis() {
+    run(
+        [
+            Row(0, working: 1, power: battery(40), lid: .holding, effects: hold),
+            Row(2, working: 1, power: battery(15), lid: .holding, effects: []),  // at the floor: still fine
+            Row(4, working: 1, power: battery(14), lid: .releasedBattery(percent: 14), effects: release),
+            Row(6, working: 1, power: battery(13), lid: .releasedBattery(percent: 13), effects: []),
+            Row(8, working: 1, power: battery(19), lid: .releasedBattery(percent: 19), effects: []),
+            Row(10, working: 1, power: battery(20), lid: .holding, effects: hold),
+            Row(12, working: 1, power: battery(16), lid: .holding, effects: []),  // no flapping once re-acquired
+        ], settings: lidSettings())
+}
+
+@Test func batteryGuardClearsOnACAtAnyCharge() {
+    run(
+        [
+            Row(0, working: 1, power: battery(5), lid: .releasedBattery(percent: 5), effects: []),
+            Row(2, working: 1, power: battery(5, onBattery: false), lid: .holding, effects: hold),
+        ], settings: lidSettings())
+}
+
+@Test func batteryGuardHoldsReleaseWhenTheChargeBecomesUnreadable() {
+    run(
+        [
+            Row(0, working: 1, power: battery(10), lid: .releasedBattery(percent: 10)),
+            Row(2, working: 1, power: battery(nil), lid: .releasedBattery(percent: 10), effects: []),
+            Row(4, working: 1, power: battery(nil, onBattery: false), lid: .holding, effects: hold),
+        ], settings: lidSettings())
+    // An unreadable charge never trips the guard by itself.
+    run([Row(0, working: 1, power: battery(nil), lid: .holding, effects: hold)], settings: lidSettings())
+}
+
+@Test func batteryFloorFromSettingsIsUsed() {
+    run(
+        [
+            Row(0, working: 1, power: battery(29), lid: .releasedBattery(percent: 29)),
+            Row(2, working: 1, power: battery(34), lid: .releasedBattery(percent: 34)),
+            Row(4, working: 1, power: battery(35), lid: .holding),
+        ], settings: lidSettings(floor: 30))
+}
+
+@Test func thermalGuardReleasesWhenSeriousAndRecoversAtFairOrNominal() {
+    run(
+        [
+            Row(0, working: 1, power: battery(80, onBattery: false, thermal: .fair), lid: .holding, effects: hold),
+            Row(2, working: 1, power: battery(80, onBattery: false, thermal: .serious), lid: .releasedThermal, effects: release),
+            Row(4, working: 1, power: battery(80, onBattery: false, thermal: .critical), lid: .releasedThermal, effects: []),
+            Row(6, working: 1, power: battery(80, onBattery: false, thermal: .serious), lid: .releasedThermal, effects: []),
+            Row(8, working: 1, power: battery(80, onBattery: false, thermal: .fair), lid: .holding, effects: hold),
+            Row(10, working: 1, power: battery(80, onBattery: false, thermal: .nominal), lid: .holding, effects: []),
+        ], settings: lidSettings())
+}
+
+@Test func guardsApplyToScopeAlwaysToo() {
+    run(
+        [
+            Row(0, power: battery(50), lid: .holding, effects: hold),
+            Row(2, power: battery(9), lid: .releasedBattery(percent: 9), effects: release),
+            Row(4, power: battery(50, thermal: .critical), lid: .releasedThermal, effects: []),
+            Row(6, power: battery(50), lid: .holding, effects: hold),
+        ], settings: lidSettings(scope: .always))
+}
+
+@Test func twoGuardsKeepTheReasonAlreadyShown() {
+    run(
+        [
+            Row(0, working: 1, power: battery(10), lid: .releasedBattery(percent: 10)),
+            Row(2, working: 1, power: battery(10, thermal: .serious), lid: .releasedBattery(percent: 10)),
+            Row(4, working: 1, power: battery(50, thermal: .serious), lid: .releasedThermal),
+            Row(6, working: 1, power: battery(10, thermal: .serious), lid: .releasedThermal),
+            Row(8, working: 1, power: battery(10), lid: .releasedBattery(percent: 10)),
+        ], settings: lidSettings())
+}
+
+@Test func guardReleaseDuringTheTailAndRearmAfterwards() {
+    // Work ended 10 s ago, then the battery guard trips: released, and stays released after recovery
+    // only until the tail is over.
+    run(
+        [
+            Row(0, working: 1, lid: .holding, effects: hold),
+            Row(10, power: battery(10), lid: .releasedBattery(percent: 10), effects: release),
+            Row(20, lid: .holding, effects: hold),  // AC again, tail (60 s from t=0) still open
+            Row(60, lid: .ready, effects: release),
+        ], settings: lidSettings())
+}
+
+// MARK: - Shutdown and lid together
+
+@Test func shutdownReleasesTheLidBeforeItFires() {
+    run(
+        [
+            Row(0, working: 1, commands: [.armShutdown(grace: 0)], lid: .holding, effects: hold),
+            Row(2, shutdown: .countdown(endsAt: 62), lid: .holding, effects: [.countdownStarted(endsAt: at(62))]),
+            Row(62, shutdown: .disarmed, lid: .ready, effects: release + [.shutdown]),
+        ], settings: lidSettings(scope: .always))
+}
+
+@Test func shutdownDoesNotAcquireTheLidInTheSameStep() {
+    // Scope always switched on in the very tick the countdown ends: nothing is held, then shutdown.
+    var state = PolicyState(shutdown: .countdown(grace: 0, endsAt: at(10)))
+    state.lastWorkAt = at(-100)
+    let step = Policy.step(
+        state, input(10, settings: .defaults, commands: [.setLidAwake(on: true, scope: .always)]))
+    #expect(nonLog(step.effects).last == .shutdown)
     #expect(!step.effects.contains(.setSleepDisabled(true)))
-    #expect(!step.effects.contains(.shutdown))
+    #expect(step.state.sleepDisabledRequested == false)
+    #expect(step.state.shutdown == .disarmed)
+}
+
+@Test func shutdownDoesNotNeedALidReleaseWhenNothingWasHeld() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
+        Row(2, shutdown: .countdown(endsAt: 62)),
+        Row(62, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+// MARK: - Odd clocks
+
+@Test func timeJumpingForwardDuringCountdownRestartsTheCountdownInsteadOfShuttingDown() {
+    let hours: TimeInterval = 5 * 3600
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 120)]),
+        Row(10, shutdown: .idle(grace: 120, since: 10)),
+        Row(130, shutdown: .countdown(endsAt: 190)),
+        // The Mac slept from t=132 and woke 5 h later.
+        Row(hours, shutdown: .countdown(endsAt: hours + 60), effects: [.countdownStarted(endsAt: at(hours + 60))]),
+        Row(hours + 30, shutdown: .countdown(endsAt: hours + 60), effects: []),
+        Row(hours + 60, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func timeJumpingForwardJustPastTheDeadlineStillDoesNotSkipTheCountdown() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
+        Row(2, shutdown: .countdown(endsAt: 62)),
+        Row(62 + 11, shutdown: .countdown(endsAt: 73 + 60), effects: [.countdownStarted(endsAt: at(133))]),
+    ])
+}
+
+@Test func timeJumpingForwardWhileIdleRestartsTheGraceAndShowsAFullCountdown() {
+    let hours: TimeInterval = 3 * 3600
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 120)]),
+        Row(10, shutdown: .idle(grace: 120, since: 10)),
+        Row(hours, shutdown: .idle(grace: 120, since: hours), effects: []),
+        Row(hours + 120, shutdown: .countdown(endsAt: hours + 180), effects: [.countdownStarted(endsAt: at(hours + 180))]),
+        Row(hours + 180, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func timeJumpingForwardWithWorkOnWakeCancelsEverything() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
+        Row(2, shutdown: .countdown(endsAt: 62)),
+        Row(50_000, working: 1, shutdown: .armed(grace: 0), effects: [.countdownStopped]),
+    ])
+}
+
+@Test func timeGoingBackwardsDuringCountdownNeverFiresAndReanchors() {
+    run([
+        Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
+        Row(2, shutdown: .countdown(endsAt: 62)),
+        Row(-3600, shutdown: .countdown(endsAt: -3540), effects: [.countdownStarted(endsAt: at(-3540))]),
+        Row(-3598, shutdown: .countdown(endsAt: -3540), effects: []),
+        Row(-3540, shutdown: .disarmed, effects: [.shutdown]),
+    ])
+}
+
+@Test func timeGoingBackwardsWhileIdleRestartsTheGraceWithoutFiring() {
+    run([
+        Row(1000, working: 1, commands: [.armShutdown(grace: 120)]),
+        Row(1010, shutdown: .idle(grace: 120, since: 1010)),
+        Row(1100, shutdown: .idle(grace: 120, since: 1010)),
+        Row(50, shutdown: .idle(grace: 120, since: 50), effects: []),
+        Row(52, shutdown: .idle(grace: 120, since: 50), effects: []),
+        Row(170, shutdown: .countdown(endsAt: 230)),
+    ])
+}
+
+@Test func timeGoingBackwardsDoesNotExtendTheLidTailOrHoldPastIt() {
+    run(
+        [
+            Row(10_000, working: 1, lid: .holding, effects: hold),
+            Row(0, lid: .holding, effects: []),  // clock back by hours: tail restarts from here
+            Row(59, lid: .holding, effects: []),
+            Row(60, lid: .ready, effects: release),
+        ], settings: lidSettings())
+}
+
+@Test func timeGoingBackwardsWithWaitingSessionsDoesNotCrash() {
+    run(
+        [
+            Row(1000, waiting: [1000], commands: [.armShutdown(grace: nil)], shutdown: .armed(grace: 120)),
+            Row(0, waiting: [1000], shutdown: .armed(grace: 120), effects: []),
+        ])
+}
+
+@Test func forwardJumpReleasesTheLidTail() {
+    run(
+        [
+            Row(0, working: 1, lid: .holding, effects: hold),
+            Row(6 * 3600, lid: .ready, effects: release),
+        ], settings: lidSettings())
+}
+
+// MARK: - Invariants over random timelines
+
+private struct SeededGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return state >> 33
+    }
+    mutating func int(_ range: ClosedRange<Int>) -> Int { range.lowerBound + Int(next() % UInt64(range.count)) }
+}
+
+@Test func randomTimelinesNeverBreakTheSafetyInvariants() {
+    var rng = SeededGenerator(state: 42)
+    let tolerance = Tunables.tickInterval * 5
+    for _ in 0..<300 {
+        var state = PolicyState.initial
+        var settings = lidSettings(scope: rng.int(0...1) == 0 ? .agents : .always)
+        settings.grace = TimeInterval(rng.int(0...200))
+        var clock = 0.0
+        for _ in 0..<150 {
+            switch rng.int(0...9) {
+            case 0: clock += TimeInterval(rng.int(3_600...50_000))  // slept
+            case 1: clock -= TimeInterval(rng.int(1...50_000))  // clock went back
+            default: clock += 2
+            }
+            var commands: [UserCommand] = []
+            switch rng.int(0...30) {
+            case 0: commands = [.armShutdown(grace: nil)]
+            case 1: commands = [.disarmShutdown]
+            case 2: commands = [.cancelCountdown]
+            case 3: commands = [.setLidAwake(on: rng.int(0...1) == 0, scope: nil)]
+            default: break
+            }
+            let value = input(
+                clock, working: rng.int(0...3) == 0 ? 1 : 0,
+                power: battery(rng.int(0...100), onBattery: rng.int(0...1) == 0, thermal: ThermalLevel.allCases[rng.int(0...3)]),
+                settings: settings, privilege: rng.int(0...9) == 0 ? .missing : .installed, commands: commands)
+            let step = Policy.step(state, value)
+            for case .saveSettings(let saved) in step.effects { settings = saved }
+
+            let fired = step.effects.filter { $0 == .shutdown }.count
+            #expect(fired <= 1)
+            if fired == 1 {
+                guard case .countdown(_, let endsAt) = state.shutdown else {
+                    Issue.record("shutdown fired from \(state.shutdown)")
+                    return
+                }
+                let late = value.now.timeIntervalSince(endsAt)
+                #expect(late >= 0 && late <= tolerance, "fired \(late) s after the deadline")
+                #expect(step.state.shutdown == .disarmed)
+                #expect(step.state.sleepDisabledRequested == false)
+                // The release, when there is one, comes before the shutdown.
+                #expect(step.effects.last(where: { $0 != .shutdown && nonLogEffect($0) }) != .setSleepDisabled(true))
+            }
+            if case .countdown(_, let endsAt) = step.state.shutdown {
+                #expect(endsAt.timeIntervalSince(value.now) <= Tunables.countdownDuration + tolerance)
+            }
+            #expect(step.state.sleepDisabledRequested == (step.state.lidAwake == .holding))
+            if !settings.lidAwake || value.privilege != .installed {
+                #expect(step.state.lidAwake != .holding)
+            }
+            state = step.state
+        }
+    }
+}
+
+private func nonLogEffect(_ effect: PolicyEffect) -> Bool {
+    if case .log = effect { return false }
+    return true
+}
+
+// MARK: - Logging
+
+@Test func stateChangesLogOneLineAndNothingElseDoes() {
+    var state = PolicyState.initial
+    var logs: [[String]] = []
+    let rows: [(TimeInterval, Int, [UserCommand])] = [
+        (0, 1, [.armShutdown(grace: 0)]),  // logs: armed
+        (2, 1, []),  // steady state: no log
+        (4, 0, []),  // grace starts and, with grace 0, the countdown starts
+        (6, 0, []),  // steady
+        (64, 0, []),  // fires
+    ]
+    for (t, working, commands) in rows {
+        let step = Policy.step(state, input(t, working: working, settings: .defaults, commands: commands))
+        logs.append(step.effects.compactMap { if case .log(let line) = $0 { line } else { nil } })
+        state = step.state
+    }
+    #expect(logs[0].count == 1)
+    #expect(logs[1].isEmpty)
+    #expect(logs[2].count >= 1)
+    #expect(logs[3].isEmpty)
+    #expect(logs[4].count == 1)
+}
+
+@Test func lidTransitionsLogAndPercentRefreshDoesNot() {
+    var state = PolicyState.initial
+    let settings = lidSettings()
+    var counts: [Int] = []
+    for (t, percent) in [(0.0, 50), (2, 14), (4, 13), (6, 12)] {
+        let step = Policy.step(state, input(t, working: 1, power: battery(percent), settings: settings))
+        counts.append(step.effects.filter { if case .log = $0 { true } else { false } }.count)
+        state = step.state
+    }
+    #expect(counts == [1, 1, 0, 0])
 }
