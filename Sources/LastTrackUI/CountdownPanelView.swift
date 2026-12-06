@@ -93,10 +93,9 @@ public struct CountdownPanelView: View {
             Button(action: { onCancel() }) {
                 Text(L10n.current.cancel)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
             }
-            .glassButton(prominent: true, tint: Tone.caution)
+            .glassButton(prominent: true, tint: Tone.cautionFill)
             .controlSize(.extraLarge)
             .keyboardShortcut(.defaultAction)
             .accessibilityLabel(L10n.current.countdownCancelAccessibility(pending: saysSleep))
