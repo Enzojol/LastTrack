@@ -181,7 +181,7 @@ Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats
  "waiting": []}
 ```
 
-Chaque compte inclut la session qui lance la commande. Depuis une session Claude Code occupée, `lasttrack wait` ne rend donc pas la main tant que cette session travaille ; la skill explique comment contourner.
+Chaque compte inclut la session qui lance la commande. Depuis une session Claude Code occupée, `lasttrack wait` ne rend donc pas la main tant que cette session travaille ; la skill explique comment contourner. `wait` ne regarde que les agents : un maintien éveillé manuel ne le fait pas attendre.
 
 ### Essayer un interrupteur sans toucher à votre Mac
 

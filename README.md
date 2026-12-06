@@ -192,7 +192,7 @@ With `--json` the output is one stable line (`"schema": 1`). The shapes of `stat
  "waiting": []}
 ```
 
-Every count includes the session that runs the command. From inside a busy Claude Code session, `lasttrack wait` therefore does not return while that session works; the skill explains the workaround.
+Every count includes the session that runs the command. From inside a busy Claude Code session, `lasttrack wait` therefore does not return while that session works; the skill explains the workaround. `wait` watches agents only: a manual hold does not keep it waiting.
 
 ### Trying a switch without touching your Mac
 
