@@ -269,8 +269,8 @@ public struct French: Localization {
             "est installée dans ~/Applications. doctor sans l’app n’affiche que ce que le CLI sait.",
         ].map(fr)),
         HelpSection("LANGUE", [
-            "Le français si c’est votre première langue préférée, sinon l’anglais. Pour choisir :",
-            "\(Language.environmentKey)=en|fr pour une commande, ou pour l’app et le CLI à la fois :",
+            "La première de vos langues préférées que parle \(app) (anglais, français), sinon l’anglais.",
+            "Pour choisir : \(Language.environmentKey)=en|fr pour une commande, ou pour l’app et le CLI à la fois :",
             "defaults write \(AgentWakeVersion.bundleIdentifier) \(Language.defaultsKey) en   (defaults delete pour revenir)",
         ].map(fr)),
         HelpSection("ATTENTION", [

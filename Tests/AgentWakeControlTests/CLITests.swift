@@ -674,6 +674,23 @@ import Testing
         #expect(capture.err.isEmpty)
     }
 
+    /// The language is the first preferred one the app speaks, not only the very first one, and
+    /// the help says so in both languages.
+    @Test func helpSaysTheLanguageIsTheFirstPreferredOneTheAppSpeaks() async {
+        #expect(Language.resolve(environment: [:], preference: nil, preferredLanguages: ["de-DE", "fr-FR", "en"]) == .french)
+        let english = Capture()
+        let french = Capture()
+        _ = await offThePool {
+            CLI.run(arguments: ["--help"], environment: makeEnvironment(socket: TempSocket().path, capture: english))
+        }
+        _ = await offThePool {
+            CLI.run(arguments: ["--help"], environment: makeEnvironment(socket: TempSocket().path, capture: french, language: .french))
+        }
+        #expect(english.out.contains("The first of your preferred languages that \(AgentWakeVersion.appName) speaks"))
+        #expect(french.out.contains("La première de vos langues préférées que parle \(AgentWakeVersion.appName)"))
+        #expect(!french.out.contains("première langue préférée"))
+    }
+
     @Test func helpIsTranslatedButKeepsEveryCommandAndFlag() async {
         let inFrench = Capture()
         let code = await offThePool {

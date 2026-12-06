@@ -246,8 +246,8 @@ public struct English: Localization {
             "~/Applications. doctor without the app shows only what the CLI knows.",
         ]),
         HelpSection("LANGUAGE", [
-            "English, or French when French comes first among your preferred languages. To choose,",
-            "\(Language.environmentKey)=en|fr for one command, or for the app and the CLI alike:",
+            "The first of your preferred languages that \(app) speaks (English, French), else English.",
+            "To choose: \(Language.environmentKey)=en|fr for one command, or for the app and the CLI alike:",
             "defaults write \(AgentWakeVersion.bundleIdentifier) \(Language.defaultsKey) fr   (defaults delete to undo)",
         ]),
         HelpSection("CAUTION", [
