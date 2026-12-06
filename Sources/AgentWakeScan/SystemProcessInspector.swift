@@ -13,6 +13,7 @@ import Foundation
 ///   the C locale; local time is accepted too. A `procStart` that cannot be parsed is not held
 ///   against the process.
 /// - `isStopped`: the kernel's `p_stat` is `SSTOP` (4), as after SIGSTOP or ^Z.
+/// - `cpuTime`: `proc_pid_rusage` user + system time, converted from Mach time units to seconds.
 /// - `listProcesses`: every process of the current user with pid, parent pid and argv
 ///   (`KERN_PROCARGS2`). When argv is unreadable the process is still listed under its short name,
 ///   so parent chains stay intact for the shell count.
@@ -31,6 +32,25 @@ public struct SystemProcessInspector: ProcessInspecting {
         guard pid > 0, let info = Self.kernelInfo(pid: pid) else { return false }
         return info.state == Self.stoppedState
     }
+
+    public func cpuTime(pid: Int32) -> TimeInterval? {
+        guard pid > 0 else { return nil }
+        var info = rusage_info_v0()
+        let status = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V0, $0) }
+        }
+        guard status == 0 else { return nil }
+        let ticks = Double(info.ri_user_time) + Double(info.ri_system_time)
+        return ticks * Self.machTimeScale / 1_000_000_000
+    }
+
+    /// Nanoseconds per Mach time unit: 1 on Intel, 125/3 on Apple silicon, where rusage times
+    /// are in Mach units.
+    private static let machTimeScale: Double = {
+        var timebase = mach_timebase_info_data_t()
+        guard mach_timebase_info(&timebase) == KERN_SUCCESS, timebase.denom > 0 else { return 1 }
+        return Double(timebase.numer) / Double(timebase.denom)
+    }()
 
     public func isClaude(pid: Int32, procStart: String?) -> Bool {
         guard isAlive(pid: pid), let info = Self.kernelInfo(pid: pid) else { return false }

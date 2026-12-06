@@ -433,3 +433,97 @@ import Testing
     #expect(!WorkRule.isHoldWorkPresent(summary, now: FixtureHome.now, waitingPatience: 600))
     #expect(WorkRule.blocksShutdown(summary, now: FixtureHome.now, waitingPatience: 600))
 }
+
+// MARK: Idle background shells
+
+/// An idle (or busy) session 95 with one background shell 9500 running `child` 9501.
+private func shellSession(status: String, home: FixtureHome) throws {
+    try home.write("sessions/95.json", #"{"pid":95,"sessionId":"dev","cwd":"/w/dev","status":"\#(status)","statusUpdatedAt":1796520000000}"#)
+}
+
+private func shellTable(cpu: TimeInterval, childCPU: TimeInterval = 0) -> FakeProcessInspector {
+    FakeProcessInspector(
+        alive: [95],
+        processes: [
+            ProcessEntry(pid: 95, parentPID: 1, commandLine: "claude"),
+            ProcessEntry(pid: 9500, parentPID: 95, commandLine: "/bin/zsh -c source ~/.claude/shell-snapshots/s.sh && eval 'npm run dev'"),
+            ProcessEntry(pid: 9501, parentPID: 9500, commandLine: "node server.js"),
+        ],
+        cpu: [9500: cpu, 9501: childCPU])
+}
+
+@Test func aShellWithoutCPUForThirtyOneMinutesUnderAnIdleSessionKeepsNothingAwakeButBlocksTheShutdown() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try shellSession(status: "idle", home: home)
+    let processes = SwitchableProcesses(shellTable(cpu: 0.2, childCPU: 5))
+    let clock = ManualWallClock(FixtureHome.now)
+    let scanner = SessionScanner(paths: home.paths, processes: processes, clock: clock)
+
+    // Seen for the first time: active.
+    let first = scanner.scan()
+    #expect(try #require(first.session(pid: 95)).idleShellCount == 0)
+    #expect(WorkRule.isHoldWorkPresent(first.summary, now: clock.now(), waitingPatience: 600))
+
+    // A little CPU (under 2 s per 5 min) for 31 min: idle.
+    for minute in 1...31 {
+        clock.advance(by: 60)
+        processes.set(shellTable(cpu: 0.2 + Double(minute) * 0.01, childCPU: 5))
+        _ = scanner.scan()
+    }
+    let idle = scanner.scan()
+    let session = try #require(idle.session(pid: 95))
+    #expect(session.backgroundShellCount == 1)
+    #expect(session.idleShellCount == 1)
+    #expect(session.activeShellCount == 0)
+    #expect(session.isWorking, "still listed")
+    #expect(!WorkRule.isHoldWorkPresent(idle.summary, now: clock.now(), waitingPatience: 600))
+    #expect(WorkRule.blocksShutdown(idle.summary, now: clock.now(), waitingPatience: 600))
+    let report = StatusReport(app: .running, snapshot: idle, now: clock.now(), policy: .initial)
+    #expect(report.sessions.first?.idleShells == 1)
+    #expect(report.sessions.first?.activeShells == 0)
+
+    // CPU again in the subtree (the server got a request): active at once.
+    processes.set(shellTable(cpu: 0.6, childCPU: 8))
+    clock.advance(by: 60)
+    #expect(try #require(scanner.scan().session(pid: 95)).idleShellCount == 0)
+}
+
+@Test func aShellWithSteadyCPUStaysHoldWork() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try shellSession(status: "idle", home: home)
+    let processes = SwitchableProcesses(shellTable(cpu: 1))
+    let clock = ManualWallClock(FixtureHome.now)
+    let scanner = SessionScanner(paths: home.paths, processes: processes, clock: clock)
+    _ = scanner.scan()
+    for minute in 1...90 {
+        clock.advance(by: 60)
+        processes.set(shellTable(cpu: 1, childCPU: Double(minute) * 1.5))  // a build in the subtree
+        let snapshot = scanner.scan()
+        #expect(try #require(snapshot.session(pid: 95)).idleShellCount == 0, "minute \(minute)")
+        #expect(WorkRule.isHoldWorkPresent(snapshot.summary, now: clock.now(), waitingPatience: 600))
+    }
+}
+
+@Test func aBusySessionCountsAllItsShells() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try shellSession(status: "busy", home: home)
+    let clock = ManualWallClock(FixtureHome.now)
+    let scanner = SessionScanner(paths: home.paths, processes: shellTable(cpu: 1), clock: clock)
+    _ = scanner.scan()
+    clock.advance(by: 3 * 3600)
+    let snapshot = scanner.scan()
+    let session = try #require(snapshot.session(pid: 95))
+    #expect(session.idleShellCount == 0)
+    #expect(session.countsForHolds)
+    #expect(WorkRule.isHoldWorkPresent(snapshot.summary, now: clock.now(), waitingPatience: 600))
+}
+
+@Test func subtreeCPUAddsDescendantsAndSurvivesCycles() {
+    let children: [Int32: [Int32]] = [1: [2, 3], 2: [4], 4: [1]]
+    let cpu: [Int32: TimeInterval] = [1: 1, 2: 2, 4: 4]
+    #expect(ShellCounter.subtreeCPU(of: 1, children: children, cpu: { cpu[$0] }) == 7)
+    #expect(ShellCounter.subtreeCPU(of: 9, children: children, cpu: { cpu[$0] }) == nil)
+}

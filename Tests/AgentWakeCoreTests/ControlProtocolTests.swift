@@ -125,10 +125,10 @@ func line<T: Encodable>(_ value: T) throws -> String {
             "lidAwake":{"detail":"actif","enabled":true,"scope":"agents","state":"holding"},\#
             "power":{"batteryPercent":null,"batteryUnreadable":false,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
             "schema":1,\#
-            "sessions":[{"backgroundShells":0,"children":[\#
+            "sessions":[{"activeShells":0,"backgroundShells":0,"children":[\#
             {"elapsedSeconds":600,"id":"c1","kind":"agent","name":"probe","phase":null,"since":"2026-12-06T02:22:20Z"},\#
             {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
-            "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","name":"Build","pid":11773,\#
+            "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,\#
             "since":"2026-12-06T01:28:20Z","status":"busy","suspended":false}],\#
             "shutdown":{"detail":"armé, extinction 2 min après le dernier agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
             "waiting":[{"elapsedSeconds":120,"id":"s2","name":"Gym tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#

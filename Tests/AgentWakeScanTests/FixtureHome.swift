@@ -150,6 +150,7 @@ final class SwitchableProcesses: ProcessInspecting {
     }
     func listProcesses() -> [ProcessEntry] { current.withLock { $0.listProcesses() } }
     func isStopped(pid: Int32) -> Bool { current.withLock { $0.isStopped(pid: pid) } }
+    func cpuTime(pid: Int32) -> TimeInterval? { current.withLock { $0.cpuTime(pid: pid) } }
 }
 
 extension Snapshot {

@@ -621,3 +621,15 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
     #expect(CLIRender.doctor(report(.denied)).contains("Événement Apple          refusé : veille à la place (extinction forcée avec la règle sudoers)"))
     #expect(CLIRender.doctor(report(.wouldPrompt)).contains("pas encore accordé : demandé quand vous armez l'extinction"))
 }
+
+@Test func statusNamesIdleCommandsAndSuspendedSessions() {
+    let snapshot = Snapshot(takenAt: referenceDate, sessions: [
+        AgentSession(
+            id: "d", pid: 1, name: "dev server", status: .idle, since: referenceDate - 60, cwd: "/w",
+            backgroundShellCount: 2, idleShellCount: 1),
+        AgentSession(id: "p", pid: 2, name: "paused", status: .busy, since: referenceDate - 30, cwd: "/w", suspended: true),
+    ])
+    let text = CLIRender.status(sampleReport(snapshot: snapshot))
+    #expect(text.contains("dev server · 1 commande en arrière-plan · 1 commande inactive (ignorée pour la veille)"))
+    #expect(text.contains("paused · suspendue"))
+}

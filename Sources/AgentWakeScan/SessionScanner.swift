@@ -31,6 +31,10 @@ import Synchronization
 ///   keeps nothing awake.
 /// - `backgroundShellCount`: processes whose command line holds `/.claude/shell-snapshots/` and
 ///   whose ancestor chain reaches the session pid; a forked copy of a counted shell is not counted again.
+/// - `idleShellCount`: of those, the shells whose subtree (`cpuTime`, user + system) has not grown
+///   by more than `Tunables.shellActivityCPU` within `Tunables.shellActivityWindow` for `staleAfter`,
+///   while the session is not busy. Idle shells keep the session listed and hold off the shutdown,
+///   but do not keep the Mac awake (an idle `npm run dev` would otherwise hold it for ever).
 ///
 /// Thread safe: scans are serialized on an internal lock that also guards the caches.
 public final class SessionScanner: Sendable {
@@ -82,11 +86,13 @@ public final class SessionScanner: Sendable {
         // No process at all cannot be true (this very scan runs in one): the shells under an idle
         // or unknown session, which would be its only sign of work, went unseen.
         let blindToShells = table.isEmpty && files.contains { $0.file.status == .idle || $0.file.status == .unknown }
-        let shells = ShellCounter.count(
+        let shells = ShellCounter.shells(
             table,
             sessionPIDs: Set(files.map(\.file.pid)),
             markers: ShellCounter.markers(claudeDirectory: claudeDirectoryPath)
         )
+        let processChildren = ShellCounter.childrenMap(table)
+        let commandLines = Dictionary(table.map { ($0.pid, $0.commandLine) }, uniquingKeysWith: { first, _ in first })
 
         // Several live processes can share a sessionId (a resumed session still open elsewhere):
         // one row each, merged so the busy one is never hidden behind an idle one.
@@ -103,6 +109,14 @@ public final class SessionScanner: Sendable {
             children += workflowChildren(sessionDirectory: sessionDirectory, session: file, now: now, state: &state)
             children.sort { ($0.since, $0.id) < ($1.since, $1.id) }
 
+            // Every shell's activity is tracked on every scan, busy or not, so the record is whole
+            // when the session goes idle. A busy session counts all its shells.
+            let shellPIDs = members.flatMap { shells[$0.file.pid] ?? [] }
+            let activeShells = shellPIDs.filter { shell in
+                trackShell(
+                    shell, commandLine: commandLines[shell] ?? "", children: processChildren, now: now, state: &state)
+            }.count
+
             var since = file.statusUpdatedAt ?? file.updatedAt ?? file.startedAt ?? fileStat.modified
             if file.status == .idle || file.status == .unknown, let earliest = children.first?.since {
                 // Idle but working through children: the stretch of work began with the oldest one.
@@ -118,9 +132,10 @@ public final class SessionScanner: Sendable {
                 cwd: file.cwd,
                 waitingFor: file.status == .waiting ? file.waitingFor : nil,
                 entrypoint: file.entrypoint,
-                backgroundShellCount: members.reduce(0) { $0 + (shells[$1.file.pid] ?? 0) },
+                backgroundShellCount: shellPIDs.count,
                 children: children,
-                suspended: processes.isStopped(pid: file.pid)
+                suspended: processes.isStopped(pid: file.pid),
+                idleShellCount: file.status == .busy ? 0 : shellPIDs.count - activeShells
             ))
         }
         return Snapshot(
@@ -175,6 +190,41 @@ public final class SessionScanner: Sendable {
         guard members.count > 1 else { return chosen }
         chosen.file.startedAt = members.compactMap(\.file.startedAt).min()
         return chosen
+    }
+
+    // MARK: Background shell activity
+
+    /// Records the CPU used by `shell` and its descendants and answers whether it counts as
+    /// active: it used more than `Tunables.shellActivityCPU` seconds within a window of
+    /// `Tunables.shellActivityWindow` at some point in the last `staleAfter`. A shell seen for the
+    /// first time, or whose CPU cannot be read at all, is active.
+    private func trackShell(
+        _ shell: Int32, commandLine: String, children: [Int32: [Int32]], now: Date, state: inout ScanState
+    ) -> Bool {
+        let key = "shell:\(shell)"
+        state.seen.insert(key)
+        guard let cpu = ShellCounter.subtreeCPU(of: shell, children: children, cpu: processes.cpuTime(pid:)) else {
+            state.shellActivity[key] = ShellActivity(commandLine: commandLine, baselineAt: now, baselineCPU: 0, lastActiveAt: now)
+            return true
+        }
+        var activity = state.shellActivity[key]
+        if activity?.commandLine != commandLine { activity = nil }  // a reused pid is another shell
+        var record = activity ?? ShellActivity(commandLine: commandLine, baselineAt: now, baselineCPU: cpu, lastActiveAt: now)
+        if now < record.baselineAt || cpu < record.baselineCPU {
+            // The clock went back, or a descendant exited and took its CPU time with it.
+            record.baselineAt = now
+            record.baselineCPU = cpu
+            record.lastActiveAt = min(record.lastActiveAt, now)
+        } else if cpu - record.baselineCPU > Tunables.shellActivityCPU {
+            record.lastActiveAt = now
+            record.baselineAt = now
+            record.baselineCPU = cpu
+        } else if now.timeIntervalSince(record.baselineAt) >= Tunables.shellActivityWindow {
+            record.baselineAt = now
+            record.baselineCPU = cpu
+        }
+        state.shellActivity[key] = record
+        return now.timeIntervalSince(record.lastActiveAt) < staleAfter
     }
 
     // MARK: Transcript and title
@@ -402,9 +452,41 @@ enum ShellCounter {
         return custom.hasSuffix(marker) ? [marker] : [marker, custom]
     }
 
-    /// Shell-snapshot processes per session pid. Pipelines fork copies of the tool shell with the
-    /// same command line, so a match below another match is part of it and is not counted.
+    /// Number of shell-snapshot processes per session pid (see `shells`).
     static func count(_ table: [ProcessEntry], sessionPIDs: Set<Int32>, markers: [String] = [marker]) -> [Int32: Int] {
+        shells(table, sessionPIDs: sessionPIDs, markers: markers).mapValues(\.count)
+    }
+
+    /// Children of every pid in the table.
+    static func childrenMap(_ table: [ProcessEntry]) -> [Int32: [Int32]] {
+        var children: [Int32: [Int32]] = [:]
+        for process in table where process.pid != process.parentPID {
+            children[process.parentPID, default: []].append(process.pid)
+        }
+        return children
+    }
+
+    /// CPU seconds of `root` and every descendant whose time could be read; nil when none could.
+    /// Bounded, and cycles in a stale table cannot loop.
+    static func subtreeCPU(of root: Int32, children: [Int32: [Int32]], cpu: (Int32) -> TimeInterval?) -> TimeInterval? {
+        var total: TimeInterval = 0
+        var known = false
+        var pending = [root]
+        var visited = Set<Int32>()
+        while let pid = pending.popLast(), visited.count < 1024 {
+            guard visited.insert(pid).inserted else { continue }
+            if let seconds = cpu(pid) {
+                total += seconds
+                known = true
+            }
+            pending += children[pid] ?? []
+        }
+        return known ? total : nil
+    }
+
+    /// Shell-snapshot processes per session pid, sorted. Pipelines fork copies of the tool shell
+    /// with the same command line, so a match below another match is part of it and is not counted.
+    static func shells(_ table: [ProcessEntry], sessionPIDs: Set<Int32>, markers: [String] = [marker]) -> [Int32: [Int32]] {
         guard !sessionPIDs.isEmpty else { return [:] }
         var parent: [Int32: Int32] = [:]
         var shells = Set<Int32>()
@@ -412,13 +494,13 @@ enum ShellCounter {
             parent[process.pid] = process.parentPID
             if markers.contains(where: process.commandLine.contains) { shells.insert(process.pid) }
         }
-        var counts: [Int32: Int] = [:]
-        for shell in shells {
+        var found: [Int32: [Int32]] = [:]
+        for shell in shells.sorted() {
             var current = parent[shell]
             var steps = 0
             while let pid = current, pid > 1, steps < 64 {
                 if sessionPIDs.contains(pid) {
-                    counts[pid, default: 0] += 1
+                    found[pid, default: []].append(shell)
                     break
                 }
                 if shells.contains(pid) { break }
@@ -426,7 +508,7 @@ enum ShellCounter {
                 steps += 1
             }
         }
-        return counts
+        return found
     }
 }
 
@@ -499,7 +581,19 @@ struct JournalCacheEntry: Equatable, Sendable {
     }
 }
 
+/// CPU record of one background shell, keyed `shell:<pid>`.
+struct ShellActivity: Equatable, Sendable {
+    /// Guards against a reused pid.
+    var commandLine: String
+    /// Start of the current measuring window and the subtree CPU then.
+    var baselineAt: Date
+    var baselineCPU: TimeInterval
+    /// Last time the subtree grew by more than `Tunables.shellActivityCPU` within one window.
+    var lastActiveAt: Date
+}
+
 struct ScanState: Sendable {
+    var shellActivity: [String: ShellActivity] = [:]
     var titles: [String: TitleCacheEntry] = [:]
     var metas: [String: MetaCacheEntry] = [:]
     var journals: [String: JournalCacheEntry] = [:]
@@ -520,5 +614,6 @@ struct ScanState: Sendable {
         journals = journals.filter { seen.contains($0.key) }
         firstTimestamps = firstTimestamps.filter { seen.contains($0.key) }
         transcriptPaths = transcriptPaths.filter { seen.contains("session:\($0.key)") }
+        shellActivity = shellActivity.filter { seen.contains($0.key) }
     }
 }

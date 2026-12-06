@@ -148,9 +148,10 @@ enum CLIRender {
         for session in report.sessions {
             var label = clip(session.name)
             if session.suspended { label += " · \(PopoverState.SessionRow.suspendedLabel)" }
-            if session.backgroundShells > 0 {
-                label += " · \(session.backgroundShells) commande\(session.backgroundShells > 1 ? "s" : "") en arrière-plan"
+            if session.activeShells > 0 {
+                label += " · \(session.activeShells) commande\(session.activeShells > 1 ? "s" : "") en arrière-plan"
             }
+            if let idle = PopoverState.SessionRow.idleShellsLabel(session.idleShells) { label += " · " + idle }
             working.append(Row(label: label, elapsed: elapsed(session.elapsedSeconds)))
             let truncated = session.children.count > Tunables.maxChildrenBeforeTruncation
             let shown = truncated ? Array(session.children.prefix(Tunables.childrenShownWhenTruncated)) : session.children

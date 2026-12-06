@@ -68,13 +68,17 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
     /// The Claude process is stopped (SIGSTOP, ^Z): still listed and still holding off the
     /// shutdown (the owner may resume it), but its work cannot progress, so it keeps nothing awake.
     public var suspended: Bool
+    /// Background shells that used no CPU for a long while, in a session that is not busy (always
+    /// 0 when busy). They hold off the shutdown but keep nothing awake. At most `backgroundShellCount`.
+    public var idleShellCount: Int
 
     public init(
         id: String, pid: Int32, name: String, status: SessionStatus, since: Date, cwd: String,
         waitingFor: String? = nil, entrypoint: String? = nil, backgroundShellCount: Int = 0,
-        children: [AgentChild] = [], suspended: Bool = false
+        children: [AgentChild] = [], suspended: Bool = false, idleShellCount: Int = 0
     ) {
         self.suspended = suspended
+        self.idleShellCount = min(max(idleShellCount, 0), backgroundShellCount)
         self.id = id
         self.pid = pid
         self.name = name
@@ -97,9 +101,13 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
         status == .waiting && !isWorking
     }
 
-    /// Working in a way that may keep the Mac awake (both holds): not suspended.
+    /// Background shells that count as activity (`backgroundShellCount - idleShellCount`).
+    public var activeShellCount: Int { backgroundShellCount - idleShellCount }
+
+    /// Working in a way that may keep the Mac awake (both holds): busy, or running children, or an
+    /// active background shell; and not suspended.
     public var countsForHolds: Bool {
-        isWorking && !suspended
+        !suspended && (status == .busy || !children.isEmpty || activeShellCount > 0)
     }
 }
 

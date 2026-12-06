@@ -76,3 +76,12 @@ func lidDetailSaysAlwaysOnlyWhileItHoldsWithThatScope(_ lid: LidAwakeState, _ sc
         now: t0, launchAtLogin: false, dryRun: false)
     #expect(state.lidAwakeDetail == expected)
 }
+
+@Test func sessionNotesSaySuspendedAndIdleCommands() {
+    #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0).note == nil)
+    #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, suspended: true).note == "suspendue")
+    #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, backgroundShellCount: 1, idleShellCount: 1).note
+        == "1 commande inactive (ignorée pour la veille)")
+    #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, backgroundShellCount: 3, suspended: true, idleShellCount: 2).note
+        == "suspendue · 2 commandes inactives (ignorées pour la veille)")
+}

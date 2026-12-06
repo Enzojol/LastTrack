@@ -26,6 +26,8 @@ public protocol ProcessInspecting: Sendable {
     func listProcesses() -> [ProcessEntry]
     /// Stopped by a signal (SIGSTOP, SIGTSTP, ^Z): it cannot progress until SIGCONT.
     func isStopped(pid: Int32) -> Bool
+    /// User plus system CPU seconds the process has used so far (no root); nil when unreadable.
+    func cpuTime(pid: Int32) -> TimeInterval?
 }
 
 /// Test double: answers from fixed sets.
@@ -34,21 +36,26 @@ public struct FakeProcessInspector: ProcessInspecting {
     public var claude: Set<Int32>
     public var processes: [ProcessEntry]
     public var stopped: Set<Int32>
+    /// CPU seconds per pid; a pid missing here reads as unknown.
+    public var cpu: [Int32: TimeInterval]
 
     /// `claude` defaults to `alive`.
     public init(
-        alive: Set<Int32> = [], claude: Set<Int32>? = nil, processes: [ProcessEntry] = [], stopped: Set<Int32> = []
+        alive: Set<Int32> = [], claude: Set<Int32>? = nil, processes: [ProcessEntry] = [], stopped: Set<Int32> = [],
+        cpu: [Int32: TimeInterval] = [:]
     ) {
         self.alive = alive
         self.claude = claude ?? alive
         self.processes = processes
         self.stopped = stopped
+        self.cpu = cpu
     }
 
     public func isAlive(pid: Int32) -> Bool { alive.contains(pid) }
     public func isClaude(pid: Int32, procStart: String?) -> Bool { alive.contains(pid) && claude.contains(pid) }
     public func listProcesses() -> [ProcessEntry] { processes }
     public func isStopped(pid: Int32) -> Bool { alive.contains(pid) && stopped.contains(pid) }
+    public func cpuTime(pid: Int32) -> TimeInterval? { cpu[pid] }
 }
 
 // MARK: Clock

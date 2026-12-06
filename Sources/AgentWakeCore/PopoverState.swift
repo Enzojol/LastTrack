@@ -64,12 +64,15 @@ public struct PopoverState: Equatable, Sendable {
         public var backgroundShellCount: Int
         /// The process is stopped (SIGSTOP): shown as "suspendue".
         public var suspended: Bool
+        /// Background shells ignored for the holds (no CPU for a long while).
+        public var idleShellCount: Int
 
         public init(
             id: String, name: String, since: Date, children: [ChildRow] = [], hiddenChildCount: Int = 0,
-            backgroundShellCount: Int = 0, suspended: Bool = false
+            backgroundShellCount: Int = 0, suspended: Bool = false, idleShellCount: Int = 0
         ) {
             self.suspended = suspended
+            self.idleShellCount = idleShellCount
             self.id = id
             self.name = name
             self.since = since
@@ -80,10 +83,22 @@ public struct PopoverState: Equatable, Sendable {
 
         /// The small line under the session name, nil when there is nothing to say.
         public var note: String? {
-            suspended ? Self.suspendedLabel : nil
+            var parts: [String] = []
+            if suspended { parts.append(Self.suspendedLabel) }
+            if let idle = Self.idleShellsLabel(idleShellCount) { parts.append(idle) }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
 
         public static let suspendedLabel = "suspendue"
+
+        /// "1 commande inactive (ignorée pour la veille)", nil for none.
+        public static func idleShellsLabel(_ count: Int) -> String? {
+            switch count {
+            case ..<1: nil
+            case 1: "1 commande inactive (ignorée pour la veille)"
+            default: "\(count) commandes inactives (ignorées pour la veille)"
+            }
+        }
 
         /// "+ 4 autres", nil when nothing is hidden.
         public var hiddenChildrenLabel: String? {
@@ -195,7 +210,8 @@ public struct PopoverState: Equatable, Sendable {
             children: shown.map { ChildRow(id: $0.id, name: $0.name, kind: $0.kind, phase: $0.phase, since: $0.since) },
             hiddenChildCount: sorted.count - shown.count,
             backgroundShellCount: session.backgroundShellCount,
-            suspended: session.suspended)
+            suspended: session.suspended,
+            idleShellCount: session.idleShellCount)
     }
 
     /// Status line at the top: "3 agents au travail", "1 agent au travail", "Personne au travail".

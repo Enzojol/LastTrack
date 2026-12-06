@@ -40,6 +40,10 @@ public enum Tunables {
     public static let batteryUnreadableTicks = 3
     /// A subagent silent this long is dropped unless its parent session is busy.
     public static let staleSubagentAge: TimeInterval = 30 * 60
+    /// A background shell is active while its subtree grows by more than this many CPU seconds
+    /// within `shellActivityWindow`; idle for `staleSubagentAge`, it no longer keeps the Mac awake.
+    public static let shellActivityCPU: TimeInterval = 2
+    public static let shellActivityWindow: TimeInterval = 5 * 60
     /// Wait after the graceful shutdown request before the forced tier.
     public static let shutdownFallbackDelay: TimeInterval = 90
     /// A session with more children than this shows `childrenShownWhenTruncated` and a "+ N autres" row.
