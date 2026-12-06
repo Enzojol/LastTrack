@@ -36,8 +36,13 @@ private enum ShutdownExpect: Equatable {
 }
 
 /// One tick of a timeline: the inputs, then what must hold afterwards. `nil` = not checked.
+///
+/// The app ticks every 2 s, so `run` fills the time since the previous row with ticks 2 s apart
+/// carrying that row's inputs (no commands). `slept: true` leaves the gap empty instead: the Mac
+/// was asleep. Expected effects cover the filler ticks and the row together.
 private struct Row {
     var t: TimeInterval
+    var slept = false
     var working = 0
     /// Offsets (relative to `t0`) at which waiting sessions started waiting.
     var waiting: [TimeInterval] = []
@@ -50,11 +55,12 @@ private struct Row {
     var effects: [PolicyEffect]?
 
     init(
-        _ t: TimeInterval, working: Int = 0, waiting: [TimeInterval] = [], power: PowerReadings = .unknown,
+        _ t: TimeInterval, slept: Bool = false, working: Int = 0, waiting: [TimeInterval] = [], power: PowerReadings = .unknown,
         privilege: PrivilegeStatus = .installed, commands: [UserCommand] = [],
         shutdown: ShutdownExpect? = nil, lid: LidAwakeState? = nil, effects: [PolicyEffect]? = nil
     ) {
         self.t = t
+        self.slept = slept
         self.working = working
         self.waiting = waiting
         self.power = power
@@ -93,12 +99,30 @@ private func run(
 ) -> (state: PolicyState, settings: Settings) {
     var state = initialState
     var settings = initial
+    var previous: Row?
     for (index, row) in rows.enumerated() {
-        let step = Policy.step(
+        var fillerEffects: [PolicyEffect] = []
+        if let previous, !row.slept {
+            var t = previous.t + Tunables.tickInterval
+            while t < row.t {
+                let filler = Policy.step(
+                    state,
+                    input(
+                        t, working: previous.working, waiting: previous.waiting, power: previous.power,
+                        settings: settings, privilege: previous.privilege))
+                for case .saveSettings(let saved) in filler.effects { settings = saved }
+                fillerEffects += nonLog(filler.effects)
+                state = filler.state
+                t += Tunables.tickInterval
+            }
+        }
+        previous = row
+        var step = Policy.step(
             state,
             input(
                 row.t, working: row.working, waiting: row.waiting, power: row.power, settings: settings,
                 privilege: row.privilege, commands: row.commands))
+        step.effects = fillerEffects + step.effects
         for case .saveSettings(let saved) in step.effects { settings = saved }
         let label = "row \(index) (t=\(row.t))"
         if let expected = row.shutdown {
@@ -150,7 +174,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
 @Test func quietTickProducesNoEffectAtAllNotEvenLogs() {
     let step = Policy.step(.initial, input(0, settings: .defaults))
     #expect(step.effects.isEmpty)
-    #expect(step.state == .initial)
+    #expect(step.state == PolicyState(lastTickAt: at(0)), "only the tick time moves")
 }
 
 @Test func stepIsDeterministic() {
@@ -176,7 +200,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     ])
 }
 
-@Test func countdownFiresOnALateTickWithinTolerance() {
+@Test func countdownFiresOnTheFirstTickAtItsDeadline() {
     run([
         Row(0, working: 1, commands: [.armShutdown(grace: 10)]),
         Row(1, shutdown: .idle(grace: 10, since: 1)),
@@ -466,6 +490,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     run(
         [
             Row(0, working: 1, lid: .holding, effects: hold),
+            Row(2, lid: .holding, effects: []),  // work ended after t=0
             Row(10, power: battery(10), lid: .releasedBattery(percent: 10), effects: release),
             Row(20, lid: .holding, effects: hold),  // AC again, tail (60 s from t=0) still open
             Row(60, lid: .ready, effects: release),
@@ -542,6 +567,70 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
 
 // MARK: - Odd clocks
 
+/// One step from `state` at `t` with the given work, default settings.
+private func stepAt(_ t: TimeInterval, from state: PolicyState, working: Int = 0) -> PolicyStep {
+    Policy.step(state, input(t, working: working, settings: .defaults))
+}
+
+private func logs(_ step: PolicyStep) -> [String] {
+    step.effects.compactMap {
+        if case .log(let line) = $0 { return line }
+        return nil
+    }
+}
+
+@Test func aGapOfMoreThanTenSecondsRestartsTheGraceInFull() {
+    let state = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(0)), lastTickAt: at(100))
+    let step = stepAt(111, from: state)
+    #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(111)))
+    #expect(logs(step).contains("shutdown: time gap 11 s, grace period restarted"))
+}
+
+@Test(arguments: [2.0, 10.0])
+func aGapOfTenSecondsOrLessKeepsTheGrace(_ gap: TimeInterval) {
+    let state = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(0)), lastTickAt: at(100))
+    let step = stepAt(100 + gap, from: state)
+    #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(0)))
+    #expect(logs(step).isEmpty)
+}
+
+@Test func aGapDuringTheCountdownRestartsItInsteadOfFiring() {
+    // 3 s were left at the last tick; the Mac slept 30 s.
+    let state = PolicyState(shutdown: .countdown(grace: 120, endsAt: at(103)), lastTickAt: at(100))
+    let step = stepAt(130, from: state)
+    #expect(!step.effects.contains(.shutdown))
+    #expect(step.state.shutdown == .countdown(grace: 120, endsAt: at(190)))
+    #expect(step.effects.contains(.countdownStarted(endsAt: at(190))))
+    #expect(logs(step).contains("shutdown: time gap 30 s, countdown restarted"))
+}
+
+@Test func workPresentAfterAGapStillWins() {
+    let state = PolicyState(shutdown: .countdown(grace: 120, endsAt: at(103)), lastTickAt: at(100))
+    let step = stepAt(130, from: state, working: 1)
+    #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: nil))
+    #expect(nonLog(step.effects) == [.countdownStopped])
+}
+
+@Test func aTickBeforeTheLastOneReanchorsAsAClockGoingBack() {
+    let counting = PolicyState(shutdown: .countdown(grace: 120, endsAt: at(130)), lastTickAt: at(100))
+    let step = stepAt(95, from: counting)
+    #expect(step.state.shutdown == .countdown(grace: 120, endsAt: at(155)))
+    #expect(logs(step).contains("shutdown: clock went back, countdown restarted"))
+
+    let idle = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: at(50)), lastTickAt: at(100))
+    #expect(stepAt(95, from: idle).state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(95)))
+}
+
+@Test func theTickTimeMovesOnDisarmedStepsSoArmingAfterASleepIsNoGap() {
+    var state = stepAt(0, from: .initial).state
+    state = stepAt(5000, from: state).state  // the Mac slept, disarmed
+    #expect(state.lastTickAt == at(5000))
+    var step = Policy.step(state, input(5002, working: 1, settings: .defaults, commands: [.armShutdown(grace: 120)]))
+    step = stepAt(5004, from: step.state)
+    #expect(step.state.shutdown == .armed(grace: 120, workSeen: true, idleSince: at(5004)))
+    #expect(!logs(step).contains { $0.contains("time gap") })
+}
+
 @Test func timeJumpingForwardDuringCountdownRestartsTheCountdownInsteadOfShuttingDown() {
     let hours: TimeInterval = 5 * 3600
     run([
@@ -549,15 +638,13 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
         Row(10, shutdown: .idle(grace: 120, since: 10)),
         Row(130, shutdown: .countdown(endsAt: 190)),
         // The Mac slept from t=132 and woke 5 h later.
-        Row(hours, shutdown: .countdown(endsAt: hours + 60), effects: [.countdownStarted(endsAt: at(hours + 60))]),
+        Row(hours, slept: true, shutdown: .countdown(endsAt: hours + 60), effects: [.countdownStarted(endsAt: at(hours + 60))]),
         Row(hours + 30, shutdown: .countdown(endsAt: hours + 60), effects: []),
         Row(hours + 60, shutdown: .disarmed, effects: [.shutdown]),
     ])
 }
 
-@Test func aShortSleepInsideTheCountdownResumesWithTheTimeLeft() {
-    // Without a tick time in the state, a gap that ends before the deadline cannot be told apart
-    // from normal ticks: the countdown simply goes on.
+@Test func regularTicksInsideTheCountdownKeepTheTimeLeft() {
     run([
         Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
         Row(2, shutdown: .countdown(endsAt: 62)),
@@ -570,7 +657,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     run([
         Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
         Row(2, shutdown: .countdown(endsAt: 62)),
-        Row(62 + 11, shutdown: .countdown(endsAt: 73 + 60), effects: [.countdownStarted(endsAt: at(133))]),
+        Row(62 + 11, slept: true, shutdown: .countdown(endsAt: 73 + 60), effects: [.countdownStarted(endsAt: at(133))]),
     ])
 }
 
@@ -579,7 +666,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     run([
         Row(0, working: 1, commands: [.armShutdown(grace: 120)]),
         Row(10, shutdown: .idle(grace: 120, since: 10)),
-        Row(hours, shutdown: .idle(grace: 120, since: hours), effects: []),
+        Row(hours, slept: true, shutdown: .idle(grace: 120, since: hours), effects: []),
         Row(hours + 120, shutdown: .countdown(endsAt: hours + 180), effects: [.countdownStarted(endsAt: at(hours + 180))]),
         Row(hours + 180, shutdown: .disarmed, effects: [.shutdown]),
     ])
@@ -589,7 +676,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     run([
         Row(0, working: 1, commands: [.armShutdown(grace: 0)]),
         Row(2, shutdown: .countdown(endsAt: 62)),
-        Row(50_000, working: 1, shutdown: .armed(grace: 0), effects: [.countdownStopped]),
+        Row(50_000, slept: true, working: 1, shutdown: .armed(grace: 0), effects: [.countdownStopped]),
     ])
 }
 
@@ -636,7 +723,7 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
     run(
         [
             Row(0, working: 1, lid: .holding, effects: hold),
-            Row(6 * 3600, lid: .ready, effects: release),
+            Row(6 * 3600, slept: true, lid: .ready, effects: release),
         ], settings: lidSettings())
 }
 

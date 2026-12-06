@@ -38,6 +38,9 @@ final class AppStore {
 
     @ObservationIgnored private var server: ControlServer?
     @ObservationIgnored private var timerTask: Task<Void, Never>?
+    /// Keeps App Nap from stretching the 2 s ticks: under the gap rule a napped tick would restart
+    /// the grace period for ever. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
+    @ObservationIgnored private var watchActivity: (any NSObjectProtocol)?
     @ObservationIgnored private var started = false
     @ObservationIgnored private(set) var stopped = false
     @ObservationIgnored private var needsReconcile = true
@@ -84,6 +87,9 @@ final class AppStore {
 
     private var log: any EventLogging { dependencies.log }
 
+    /// True while the App Nap opt-out is held (from `start()` to `stop()`).
+    var holdsWatchActivity: Bool { watchActivity != nil }
+
     // MARK: Lifecycle
 
     /// Opens the control socket, then starts the tick loop. The first tick also runs the launch-time
@@ -108,6 +114,8 @@ final class AppStore {
         }
 
         started = true
+        watchActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep], reason: "AgentWake watch")
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -123,6 +131,8 @@ final class AppStore {
         guard started, !stopped else { return }
         stopped = true
         timerTask?.cancel()
+        if let watchActivity { ProcessInfo.processInfo.endActivity(watchActivity) }
+        watchActivity = nil
         server?.stop()
         server = nil
         countdown.hide()

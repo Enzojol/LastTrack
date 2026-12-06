@@ -244,6 +244,17 @@ private struct Harness {
 }
 
 @MainActor
+@Test func theAppNapOptOutLastsFromStartToStop() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    #expect(!h.store.holdsWatchActivity)
+    _ = h.store.start()
+    #expect(h.store.holdsWatchActivity)
+    h.store.stop()
+    #expect(!h.store.holdsWatchActivity)
+}
+
+@MainActor
 @Test func dryRunLaunchAtLoginOnlyLogs() async throws {
     let h = try Harness()
     defer { h.cleanUp() }

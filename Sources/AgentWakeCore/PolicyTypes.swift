@@ -65,16 +65,21 @@ public struct PolicyState: Codable, Equatable, Sendable {
     public var idleAssertionHeld: Bool
     /// Last tick at which work was present, for the lid-awake 60 s tail.
     public var lastWorkAt: Date?
+    /// `now` of the previous step, set at the end of every step. A larger gap than
+    /// `Tunables.clockGapThreshold` means the Mac slept (or the app was frozen).
+    public var lastTickAt: Date?
 
     public init(
         lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
-        sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil
+        sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil,
+        lastTickAt: Date? = nil
     ) {
         self.lidAwake = lidAwake
         self.shutdown = shutdown
         self.sleepDisabledRequested = sleepDisabledRequested
         self.idleAssertionHeld = idleAssertionHeld
         self.lastWorkAt = lastWorkAt
+        self.lastTickAt = lastTickAt
     }
 
     /// State at launch: nothing held, disarmed. The first step derives `lidAwake` from settings.
