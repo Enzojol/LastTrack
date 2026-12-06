@@ -79,6 +79,8 @@ Protocol: one JSON request line (at most 1 MiB) in, one JSON line out, then the 
 
 There is no authentication beyond the file permissions. Any process running as you can talk to the socket and flip the switches, including arming the shutdown. That gives it nothing the sudoers rule did not already give it, and it is the reason the socket is local and not on a network port. Other users on the Mac cannot reach it; root can, as always.
 
+Since the Settings window and `lasttrack config set` share this socket, any process running as you can also change a setting through it. That is a larger surface than the switches alone, so here is what a setting can do. None of them gives a process more than it already had as you. The folders in `extraClaudeRoots` must be absolute (or start with `~/`) and are read under the rules above, read-only, up to 8 in all. `customAgentNames` adds a process name to watch; it runs nothing. `endAction`, `grace`, `batteryFloor` and `lidHoldCapHours` change when the app holds or ends things, within the guards (a time limit of 0 means no limit; the battery and heat guards stay). `notifications` can be turned on from the socket, but that never asks macOS for permission: only the click in the Settings window does, so no prompt can be raised remotely. Every value is validated before it is applied, a refused one changes nothing, and the end action cannot be changed while a countdown runs. Each setting change is logged by key only, never by value.
+
 Requests sent by `lasttrack --dry-run` carry `"requireDryRun": true`, which a real instance refuses. This is a guard against test mistakes, not a security boundary.
 
 ## What is read, and what is stored
@@ -120,13 +122,24 @@ Beyond the rule, the shutdown sends a standard Apple event to the login window. 
 
 ## Notifications, sleep and the screen lock
 
-Notifications go through the system notification centre and are off until you turn them on in Settings; that click is the only time macOS is asked. They carry event names and, unless you hide them, session names, never message contents. The end action `sleep` and the display hold use no privilege: `pmset sleepnow` and an IOKit assertion. The lock on lid close resolves the login framework's immediate-lock call at run time and, if it is missing, puts the display to sleep with `pmset displaysleepnow`; it never scripts System Events or the login window.
+**Notifications** go through the system notification centre and are off until you turn them on in Settings; that click is the only time macOS is asked (the command line and the socket never ask). They carry the event, and, unless you turn on "Hide session names", the session's name; never message contents. Clicking one only opens the panel. If the system refuses (a build without a Developer ID may be refused), the Settings window says so and nothing else changes. In a dry run a notification is a log line.
+
+**The sleep end action** uses no privilege and no Automation permission. When the countdown ends the policy has already released every hold the app owns, then the app runs `pmset sleepnow`, the same unprivileged call the shutdown follow-up uses. It is not covered by the sudoers rule and does not need to be. The action fires once; the switch is off afterwards.
+
+**The display hold** (`keepDisplayOn`, off by default) is an IOKit power assertion, released when the work ends or the lid closes.
+
+**The lock on lid close** (on by default) fires when the lid closes while the app's own lid-closed hold is active and no external display is connected. It resolves the login framework's immediate-lock call at run time, by name. That function is private API: it is not documented or promised by Apple, so it can change or disappear in a macOS update. If it cannot be resolved, the app puts the display to sleep with `pmset displaysleepnow`, which locks only if the Mac asks for a password at once (`lasttrack doctor` says whether it does, when that can be read without privilege). The app never scripts System Events or the login window for this. It is on by default: a Mac that stays awake with the lid shut should not sit unlocked.
+
+**Reading another process's environment.** To find sessions kept in another Claude Code folder, the app reads one variable, `CLAUDE_CONFIG_DIR`, from the environment of each `claude` process that no folder already accounts for. It uses the same-user process information `ps` uses, needs no privilege and no permission, reads each process once, and keeps nothing else from the environment (which may hold secrets). The value is a folder path, used to scan that folder read-only.
+
+**Reading Codex rollouts.** Only while a `codex` process runs, the app tails the plain `rollout-*.jsonl` files for event names, turn ids, times, the session id and its folder; lines that hold message text are skipped past and never stored, logged or shown. It never opens `auth.json`, the history or the configuration, and it writes nothing under `~/.codex`.
 
 ## Known limits
 
 - The binary you build is ad hoc signed by default. It is not notarized and the hardened runtime is not enabled. `scripts/build-app.sh` can sign with a Developer ID, the hardened runtime and notarization when `CODESIGN_IDENTITY` and `NOTARIZE` are set, but that path has never been run. Build it yourself and read the code; no prebuilt binary has been published yet.
 - The assumption that `disablesleep` can outlive a reboot has not been tested on a real machine. If it cannot, the boot-reset daemon is harmless and unneeded.
 - Claude Code's and Codex's file formats are not a contract, and an agent watched by its process is judged by its CPU only. A forged or corrupted session file can make the app believe agents are working (it then keeps the Mac awake) or not working (an armed shutdown could start earlier than you expect). An attacker who can write those files already runs as you and has the rule's power directly.
+- The lock on lid close depends on a private function and its fallback is only as good as the Mac's "require password" setting. Both real paths are manual checks; no automated test and no review run ever locks the real screen.
 - The automated tests use fakes and dry-run mode. The real administrator prompt, the real lid test and the real shutdown are manual checks, listed in [docs/TESTING.md](docs/TESTING.md).
 
 ## Removing everything
