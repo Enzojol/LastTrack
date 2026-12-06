@@ -8,7 +8,7 @@ When an image is added, link it from both READMEs (`README.md` and `README.fr.md
 
 | File | What it shows |
 |---|---|
-| `banner.png` | README banner, 1200 x 400 drawn at 2x (2400 x 800): wordmark, one sentence, a small display of three agents with their times. In both READMEs |
+| `banner.png` | README banner, 1200 x 400 drawn at 2x (2400 x 800): the icon, the wordmark and one sentence. In both READMEs |
 | `social-preview.png` | GitHub social preview, 1280 x 640, to upload in the repository settings (never uploaded from here) |
 | `popover-dark.png`, `popover-light.png` | The busy panel in Dark and Light mode, English: sessions with their subagents and times, a waiting session, both switches on, the end action armed |
 | `popover-dark-fr.png`, `popover-light-fr.png` | The same in French, for `README.fr.md` |

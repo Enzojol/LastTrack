@@ -6,7 +6,7 @@
 swift test        # or: make test
 ```
 
-The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is about 730 tests in 66 suites and finishes in under ten seconds once built.
+The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the clock, power readings, the command runner, the Apple events and the shutdown tiers. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. At the time of writing it is about 760 tests in 65 suites and finishes in under twenty seconds once built.
 
 A few tests are opt-in. One scans your real `~/.claude` with the production process inspector, prints what it found (names, states, counts and timings, never message contents) and measures the cost of a scan. Two more read your Codex rollout files with the Codex line reader and time the whole scan with every provider; they print counts and timings only:
 
@@ -87,4 +87,4 @@ The controls are named here by what they do; their on-screen labels come from th
 
 18. **Claude folder.** Start Claude Code with `CLAUDE_CONFIG_DIR=~/.claude-test claude`: its session appears with the folder's name on the row, and `lasttrack doctor` lists both folders.
 
-19. **Keep awake by hand.** From the panel menu choose "Keep Awake" for one hour: a lit legend with the time left appears, `lasttrack status` says the idle-sleep hold is kept by hand, and an armed end action waits for it. Stop it from the menu; relaunch the app with a hold running and check it is gone.
+19. **Keep awake by hand.** From the panel menu choose "Keep Awake" for one hour: a badge with the time left appears under the header, `lasttrack status` says the idle-sleep hold is kept by hand, and an armed end action waits for it. Stop it from the menu; relaunch the app with a hold running and check it is gone.
