@@ -2,15 +2,16 @@ import LastTrackCore
 import SwiftUI
 
 /// The foot of the menu-bar panel: the idle-sleep and display-held lines while they apply, the
-/// power reading (two lines when it must) with a symbol for its source, and the menu. It draws no
-/// background and no horizontal padding: the panel owns both.
+/// power reading (two lines when it must) with a symbol for its source, and the menu, centred
+/// against the whole block of lines. Every line takes one size and colour. It draws no background
+/// and no horizontal padding: the panel owns both.
 struct FooterBar: View {
     let state: PopoverState
     let model: PanelModel
     let actions: PopoverActions
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach([model.idleSleepLine, model.displayHeldLine].compactMap { $0 }, id: \.self) { line in
                     Text(line)
@@ -32,7 +33,7 @@ struct FooterBar: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(L10n.current.powerAccessibility(model.powerLine))
                 }
-                .font(.detailLine)
+                .font(.footerLine)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             menu
