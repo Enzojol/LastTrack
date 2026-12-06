@@ -112,7 +112,7 @@ private struct Harness {
         prepare: (LastTrackPaths, UserDefaults) throws -> Void = { _, _ in },
         controller: ((LastTrackPaths, ManualWallClock) -> any PowerControlling)? = nil
     ) throws {
-        home = FileManager.default.temporaryDirectory.appending(path: "aw-app-\(UUID().uuidString)", directoryHint: .isDirectory)
+        home = FileManager.default.temporaryDirectory.appending(path: "lt-app-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         // An absolute-path suite is stored inside `home`, so cleaning up removes it too.
         suite = home.appending(path: "settings").path
@@ -460,7 +460,7 @@ private struct Harness {
 }
 
 @Test func launchAgentPlistHasTheSpecKeys() throws {
-    let home = FileManager.default.temporaryDirectory.appending(path: "aw-la-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let home = FileManager.default.temporaryDirectory.appending(path: "lt-la-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: home) }
     let agent = LaunchAgentFile(paths: LastTrackPaths(home: home))
     try agent.install()
@@ -483,7 +483,7 @@ private struct Harness {
 }
 
 @Test func fileLogAppendsTimestampedSingleLines() throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "aw-log-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let folder = FileManager.default.temporaryDirectory.appending(path: "lt-log-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: folder) }
     let url = folder.appending(path: "lasttrack.log")
     let log = FileEventLog(url: url)
@@ -499,7 +499,7 @@ private struct Harness {
 }
 
 @Test func fileLogRotatesWhileItRuns() throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "aw-log-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let folder = FileManager.default.temporaryDirectory.appending(path: "lt-log-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: folder) }
     let url = folder.appending(path: "lasttrack.log")
     let rotated = folder.appending(path: "lasttrack.log.1")
@@ -524,7 +524,7 @@ private struct Harness {
 /// A support folder short enough for a socket path (`sun_path` holds 104 bytes).
 private func shortSupportFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appending(
-        path: "aw-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        path: "lt-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return folder
 }
@@ -676,9 +676,9 @@ private func shortSupportFolder() throws -> URL {
 }
 
 @Test func overriddenSupportFolderGivesTheDryRunItsOwnSettingsStore() {
-    let folder = URL(filePath: "/private/tmp/aw-support", directoryHint: .isDirectory)
+    let folder = URL(filePath: "/private/tmp/lt-support", directoryHint: .isDirectory)
     let paths = LastTrackPaths(home: URL(filePath: "/Users/me", directoryHint: .isDirectory), dryRun: true, supportDirectory: folder)
-    #expect(AppDependencies.settingsSuite(dryRun: true, paths: paths) == "/private/tmp/aw-support/settings")
+    #expect(AppDependencies.settingsSuite(dryRun: true, paths: paths) == "/private/tmp/lt-support/settings")
     #expect(AppDependencies.settingsSuite(dryRun: true, paths: LastTrackPaths(home: paths.home, dryRun: true)) == "dev.lasttrack.app.dry-run")
 }
 
@@ -709,7 +709,7 @@ private struct NoAssertions: IdleAssertionCreating {
 
 @MainActor
 @Test func aHungSudoNeitherFreezesATickNorTheQuit() async throws {
-    let home = FileManager.default.temporaryDirectory.appending(path: "aw-hung-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let home = FileManager.default.temporaryDirectory.appending(path: "lt-hung-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: home) }
     let log = MemoryEventLog()

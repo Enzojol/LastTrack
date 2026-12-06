@@ -5,7 +5,7 @@ import Testing
 /// A suite named by an absolute path is stored at that path, so a throwaway suite lives in a temp
 /// folder instead of leaving a plist in ~/Library/Preferences.
 func throwawaySuite() -> (name: String, folder: URL) {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "aw-prefs-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let folder = FileManager.default.temporaryDirectory.appending(path: "lt-prefs-\(UUID().uuidString)", directoryHint: .isDirectory)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return (folder.appending(path: "settings").path, folder)
 }

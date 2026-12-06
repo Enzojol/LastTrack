@@ -248,12 +248,12 @@ let tickingCases: [(Double, String)] = [
     }
 
     @Test func environmentOverridesApplyOnlyInDryRun() {
-        let environment = ["LASTTRACK_CLAUDE_ROOT": "/private/tmp/fake-claude", "LASTTRACK_SUPPORT_DIR": "/private/tmp/aw-dry"]
+        let environment = ["LASTTRACK_CLAUDE_ROOT": "/private/tmp/fake-claude", "LASTTRACK_SUPPORT_DIR": "/private/tmp/lt-dry"]
         let dry = LastTrackPaths.current(dryRun: true, environment: environment)
         #expect(dry.claudeSessions.path == "/private/tmp/fake-claude/sessions")
-        #expect(dry.controlSocket.path == "/private/tmp/aw-dry/control-dry-run.sock")
-        #expect(dry.logFile.path == "/private/tmp/aw-dry/lasttrack-dry-run.log")
-        #expect(dry.overriddenSettingsSuite == "/private/tmp/aw-dry/settings")
+        #expect(dry.controlSocket.path == "/private/tmp/lt-dry/control-dry-run.sock")
+        #expect(dry.logFile.path == "/private/tmp/lt-dry/lasttrack-dry-run.log")
+        #expect(dry.overriddenSettingsSuite == "/private/tmp/lt-dry/settings")
         #expect(LastTrackPaths.ignoredOverrides(dryRun: true, environment: environment).isEmpty)
 
         let real = LastTrackPaths.current(dryRun: false, environment: environment)

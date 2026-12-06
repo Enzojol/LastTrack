@@ -141,7 +141,18 @@ import Testing
 
         first.stop()
 
-        try second.start()
+        // A process another test spawns at that very moment can hold a copy of the lock's file
+        // description for the instant between its fork and its exec, so the lock is given a
+        // moment to come free rather than being expected free on the first try.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while true {
+            do {
+                try second.start()
+                break
+            } catch ControlServerError.alreadyRunning where ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
         defer { second.stop() }
         #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status) == .failure(.refused, "second"))
     }

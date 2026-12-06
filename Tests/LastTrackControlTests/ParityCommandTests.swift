@@ -1007,7 +1007,7 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
 
 @Suite struct SettingsFileForTheClient {
     @Test func aDryRunReadsItsOwnStoreAndNeverTheInstalledAppsDomain() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "aw-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "lt-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let paths = LastTrackPaths(home: folder, dryRun: true, supportDirectory: folder)

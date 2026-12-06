@@ -40,7 +40,7 @@ The tests run with fakes. They never write a power setting and never send a shut
 
 ```sh
 swift build
-export LASTTRACK_SUPPORT_DIR=/tmp/aw LASTTRACK_CLAUDE_ROOT=/tmp/aw-claude   # keep the path short: a Unix socket path holds 103 bytes
+export LASTTRACK_SUPPORT_DIR=/tmp/lt LASTTRACK_CLAUDE_ROOT=/tmp/lt-claude   # keep the path short: a Unix socket path holds 103 bytes
 mkdir -p "$LASTTRACK_SUPPORT_DIR" "$LASTTRACK_CLAUDE_ROOT/sessions"
 .build/debug/LastTrackApp --dry-run &                                      # note the pid
 .build/debug/lasttrack --dry-run status

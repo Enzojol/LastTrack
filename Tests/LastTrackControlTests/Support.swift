@@ -9,7 +9,7 @@ final class TempSocket: Sendable {
 
     init(createFolder: Bool = false) {
         folder = FileManager.default.temporaryDirectory.appending(
-            path: "aw-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            path: "lt-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
         path = folder.appending(path: "c.sock", directoryHint: .notDirectory)
         if createFolder { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     }
