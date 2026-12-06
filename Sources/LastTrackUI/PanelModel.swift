@@ -17,6 +17,7 @@ struct PanelModel: Equatable {
         }
 
         var kind: Kind
+        /// The word the badge draws, in sentence case.
         var text: String
         /// The state is on; only active badges show.
         var active: Bool
@@ -120,7 +121,7 @@ struct PanelModel: Equatable {
         // "sleep" while that is the action.
         let endBadge = state.endAction == .shutdown
             ? Badge(kind: .shutdown, text: strings.rowShutdown, active: shutdownLit, caution: true)
-            : Badge(kind: .sleep, text: strings.endActionSelectorLabel(.sleep), active: shutdownLit, caution: true)
+            : Badge(kind: .sleep, text: strings.rowEndActionSleep, active: shutdownLit, caution: true)
         badges = [
             Badge(kind: .agents, text: strings.agentsSection, active: state.agentCount > 0, caution: false),
             Badge(kind: .lidHold, text: strings.rowLidClosed, active: state.lidAwake == .holding, caution: false),
@@ -134,7 +135,7 @@ struct PanelModel: Equatable {
             manualHoldAccessibility = nil
         }
         if state.dryRun {
-            badges.append(Badge(kind: .dryRun, text: strings.dryRunBadge, active: true, caution: true))
+            badges.append(Badge(kind: .dryRun, text: strings.rowDryRun, active: true, caution: true))
         }
         showsAgents = !state.isEmpty
         if showsAgents {

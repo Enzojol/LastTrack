@@ -58,7 +58,7 @@ import Testing
     #expect(model.lid.detail == .stuck(StuckAwake.line))
     #expect(model.consentLine == AutomationConsent.deniedWarning)
     #expect(model.problemLine == PopoverState.controlSocketUnavailableLine)
-    #expect(model.badges.last == .init(kind: .dryRun, text: L10n.current.dryRunBadge, active: true, caution: true))
+    #expect(model.badges.last == .init(kind: .dryRun, text: L10n.current.rowDryRun, active: true, caution: true))
     #expect(model.idleSleepLine != nil)
 
     state = .sampleEmpty()
@@ -157,7 +157,7 @@ import Testing
     state.endAction = .sleep
     let model = PanelModel(state)
     #expect(model.shutdown.title == L10n.current.endActionSwitchTitle(.sleep))
-    #expect(model.badges[2].text == L10n.current.endActionSelectorLabel(.sleep))
+    #expect(model.badges[2].text == L10n.current.rowEndActionSleep)
     #expect(model.badges[2].kind == .sleep)
     #expect(model.shutdown.detail == .plain(state.shutdownDetail))
     #expect(model.selector == .init(action: .sleep, locked: false))
@@ -183,7 +183,7 @@ import Testing
     #expect(badge?.active == true)
     #expect(badge?.detail == "1 h 59")
     // Before the dry-run badge, which stays last.
-    #expect(model.badges.last?.text == L10n.current.dryRunBadge)
+    #expect(model.badges.last?.text == L10n.current.rowDryRun)
     #expect(model.manualHoldAccessibility == L10n.current.manualHoldAccessibility(remaining: "1 h 59"))
     // With nobody listed, the footer blames the hold, not agents, and the Mac cannot sleep.
     #expect(model.idleSleepLine == L10n.current.manualHoldPreventsSleepLine)
@@ -344,7 +344,7 @@ func theBadgeWordsAreSentenceCaseAndTheManualHoldKeepsItsTime(language: Language
         state.shutdown = .armed(grace: 120)
         state.dryRun = true
         state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
-        let words = PanelModel(state).shownBadges.map(\.word)
+        let words = PanelModel(state).shownBadges.map(\.text)
         #expect(words == [s.rowEndActionSleep, s.manualHoldBadge, s.rowDryRun])
         let hold = try #require(PanelModel(state).shownBadges.first { $0.kind == .manualHold })
         #expect(hold.detail == "1 h 59")
