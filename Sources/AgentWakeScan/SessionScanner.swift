@@ -332,10 +332,15 @@ public final class SessionScanner: Sendable {
         let summariesDirectory = Self.join(sessionDirectory, "workflows")
         var children: [AgentChild] = []
         for run in FileProbe.list(runsDirectory) where run.hasPrefix("wf_") {
-            // The summary is written when the run ends; whatever it left unfinished is not running.
-            if FileProbe.info(Self.join(summariesDirectory, "\(run).json")) != nil { continue }
             let runDirectory = Self.join(runsDirectory, run)
             let journalPath = Self.join(runDirectory, "journal.jsonl")
+            // The summary is written when the run ends; whatever it left unfinished is not running.
+            // A resumed run keeps the summary of its first completion while its journal moves on:
+            // a journal written after the summary means the run is live again.
+            if let summary = FileProbe.info(Self.join(summariesDirectory, "\(run).json")) {
+                let resumed = FileProbe.info(journalPath).map { $0.modified > summary.modified.addingTimeInterval(5) } ?? false
+                if !resumed { continue }
+            }
             guard let journalStat = FileProbe.info(journalPath), journalStat.isRegularFile,
                   let journal = journalState(path: journalPath, info: journalStat, state: &state)
             else { continue }

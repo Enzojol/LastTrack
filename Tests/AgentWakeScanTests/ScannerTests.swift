@@ -176,6 +176,22 @@ import Testing
     #expect(children.count == 3)
 }
 
+@Test func aResumedRunWhoseJournalMovedOnAfterItsSummaryIsLiveAgain() throws {
+    let home = try FixtureHome.busyNight()
+    defer { home.remove() }
+    let scanner = SessionScanner(
+        paths: home.paths, processes: FixtureProcesses.busyNight, clock: ManualWallClock(FixtureHome.now))
+    let alpha = "projects/-Users-test-Code-alpha/aaaa1111-0000-4000-8000-000000000101"
+    // The summary of the run's first completion is older than the journal, written again since.
+    try home.write("\(alpha)/workflows/wf_run1.json", #"{"runId":"wf_run1","status":"completed"}"#, age: 3600)
+    let children = try #require(scanner.scan().session(pid: 101)).children
+    #expect(children.count == 6)
+
+    // A summary at least as new as the journal still ends the run.
+    try home.write("\(alpha)/workflows/wf_run1.json", #"{"runId":"wf_run1","status":"completed"}"#, age: 0)
+    #expect(try #require(scanner.scan().session(pid: 101)).children.count == 3)
+}
+
 @Test func resultAppendedToJournalEndsThatAgent() throws {
     let home = try FixtureHome.busyNight()
     defer { home.remove() }
