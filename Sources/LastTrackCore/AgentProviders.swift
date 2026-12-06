@@ -115,7 +115,7 @@ public enum ProcessOnlyAgents {
     /// Executable names watched without any setting. The scan lane may extend this table; the
     /// owner adds more with `Settings.customAgentNames`. Claude Code and Codex are not here: they
     /// have their own readers.
-    public static let builtInNames: [String] = ["aider", "amp", "crush", "cursor-agent", "gemini", "goose", "opencode", "qwen"]
+    public static let builtInNames: [String] = ["aider", "amp", "copilot", "crush", "cursor-agent", "gemini", "goose", "opencode", "qwen"]
 
     /// The names watched for these settings: the table, then the owner's, without duplicates.
     public static func names(_ settings: ScanSettings) -> [String] {
