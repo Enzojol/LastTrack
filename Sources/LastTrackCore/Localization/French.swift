@@ -140,6 +140,7 @@ public struct French: Localization {
         case .releasedBattery(let percent?): fr("coupé : batterie \(percent) %")
         case .releasedBattery(nil): fr("coupé : batterie illisible")
         case .releasedThermal: fr("coupé : température")
+        case .releasedTimeLimit: fr("coupé : durée maximale atteinte")
         }
     }
 
@@ -241,9 +242,18 @@ public struct French: Localization {
             "empêcher la veille automatique pendant le travail des",
             "agents (activé par défaut, sans autorisation)",
         ]),
-        HelpEntry("shutdown arm [--grace <secondes>]", ["éteindre le Mac quand le dernier agent a fini"]),
+        HelpEntry("shutdown arm [--grace <secondes>] [--action shutdown|sleep]", [
+            "éteindre le Mac quand le dernier agent a fini, ou le mettre",
+            "en veille (--action sleep, qui devient aussi le réglage)",
+        ]),
         HelpEntry("shutdown disarm", ["désarmer l’extinction"]),
         HelpEntry("shutdown cancel", ["annuler un compte à rebours en cours (et désarmer)"]),
+        HelpEntry("hold on|off", ["garder le Mac éveillé sans agent, jusqu’à l’arrêt"]),
+        HelpEntry("hold for <durée>", [fr("pour un temps : 30m, 2h, 1h30m (24h au plus)")]),
+        HelpEntry("hold until <HH:MM>", ["jusqu’à cette heure, aujourd’hui ou demain"]),
+        HelpEntry("config list [--json]", ["tous les réglages et leur valeur"]),
+        HelpEntry("config get <clé> [--json]", ["un réglage"]),
+        HelpEntry("config set <clé> <valeur>", ["changer un réglage (mêmes règles que la fenêtre Réglages)"]),
         HelpEntry("wait [--timeout <secondes>]", ["attendre qu’il n’y ait plus de travail (sortie 0)"]),
         HelpEntry("doctor [--json]", ["règle sudoers, événement Apple, démarrage, versions"]),
         HelpEntry("--version"),
@@ -257,6 +267,7 @@ public struct French: Localization {
             "textes ne changent pas avec la langue.",
         ]),
         HelpEntry("--grace", ["délai sans agent avant le compte à rebours de 60 s (0 à 3600, 120 par défaut)."]),
+        HelpEntry("--action", [fr("ce que fait l’interrupteur à zéro : shutdown ou sleep. Devient le réglage.")]),
         HelpEntry("--timeout", ["abandonne l’attente après ce nombre de secondes (sortie 1)."]),
         HelpEntry("--dry-run", [
             "parle à une instance lancée avec \(LastTrackVersion.appExecutableName) --dry-run (son propre socket),",
@@ -269,6 +280,7 @@ public struct French: Localization {
             "status, agents et wait fonctionnent seuls : ils lisent l’état de Claude Code eux-mêmes",
             "et affichent « app non lancée ». Les interrupteurs ont besoin de l’app, lancée si elle",
             "est installée dans ~/Applications. doctor sans l’app n’affiche que ce que le CLI sait.",
+            "config list et config get lisent le fichier de réglages ; config set a besoin de l’app.",
         ].map(fr)),
         HelpSection("LANGUE", [
             "La première de vos langues préférées que parle \(app) (anglais, français), sinon l’anglais.",
@@ -277,6 +289,7 @@ public struct French: Localization {
         ].map(fr)),
         HelpSection("ATTENTION", [
             "shutdown arm éteint vraiment le Mac après le dernier agent. À n’armer que sur demande.",
+            "hold garde le Mac éveillé jusqu’à la fin, avec ou sans agent.",
             "wait compte aussi la session qui l’appelle : lancé depuis un agent, il n’en sort pas",
             "tant que cet agent travaille.",
         ].map(fr)),
@@ -389,6 +402,15 @@ public struct French: Localization {
         case .missingValue(let option): "\(option) attend une valeur."
         case .unknownOption(let command, let option): "Option inconnue pour « \(command) » : \(option)."
         case .missingArgument(let command): "« \(command) » attend un argument de plus."
+        case .actionOnlyWithArm: "--action ne s’utilise qu’avec « shutdown arm »."
+        case .actionExpects(let got): "--action attend shutdown ou sleep, pas « \(got) »."
+        case .holdExpects(nil): "« hold » attend on, off, for <durée> ou until <HH:MM>."
+        case .holdExpects(let got?): "« hold » attend on, off, for <durée> ou until <HH:MM>, pas « \(got) »."
+        case .holdDuration(let got): "« hold for » attend une durée de 1m à 24h, comme 2h ou 1h30m, pas « \(got) »."
+        case .holdClock(let got): "« hold until » attend une heure comme 23:30, pas « \(got) »."
+        case .configExpects(nil): "« config » attend list, get ou set."
+        case .configExpects(let got?): "« config » attend list, get ou set, pas « \(got) »."
+        case .config(let error): configProblem(error)
         }
         return fr(text)
     }
@@ -473,4 +495,272 @@ public struct French: Localization {
     public let installPrompt =
         "\(app) veut autoriser le mode capot fermé et l’extinction automatique sans redemander votre mot de passe."
     public let removePrompt = "\(app) veut retirer son autorisation du mode capot fermé et de l’extinction automatique."
+
+    // MARK: End action
+
+    public func endActionSwitchTitle(_ action: EndAction) -> String {
+        switch action {
+        case .shutdown: shutdownSwitchTitle
+        case .sleep: "Mettre en veille quand tout est fini"
+        }
+    }
+
+    public func endActionSelectorLabel(_ action: EndAction) -> String {
+        switch action {
+        case .shutdown: "ÉTEINDRE"
+        case .sleep: "VEILLE"
+        }
+    }
+
+    public func endActionName(_ action: EndAction) -> String {
+        switch action {
+        case .shutdown: "éteindre"
+        case .sleep: "mettre en veille"
+        }
+    }
+
+    public let endActionSelectorAccessibility = "Action de fin"
+
+    public func endActionDetail(_ display: ShutdownDisplay, action: EndAction) -> String {
+        guard action == .sleep else { return shutdownDetail(display) }
+        return switch display {
+        case .disarmed: "désarmé"
+        case .waitingForAgent: "armé, attend un agent"
+        case .armed(let grace): "armé, veille \(ElapsedFormatter.duration(seconds: grace)) après le dernier agent"
+        case .countdown(let secondsLeft): "veille dans \(secondsLeft) s"
+        }
+    }
+
+    public func waitingHoldEndActionDetail(remaining: String, grace: String, action: EndAction) -> String {
+        guard action == .sleep else { return waitingHoldShutdownDetail(remaining: remaining, grace: grace) }
+        return "armé, attend la fin de l’attente (encore \(remaining)), puis veille après \(grace)"
+    }
+
+    public func endActionArmedReminder(_ action: EndAction) -> String {
+        switch action {
+        case .shutdown: shutdownArmedReminder
+        case .sleep: fr("Le Mac se mettra en veille après le dernier agent. Pour annuler : \(cli) shutdown disarm")
+        }
+    }
+
+    public func sleepCountdownSubtitle(dryRun: Bool) -> String {
+        dryRun ? fr("Tous les agents ont fini. Simulation : rien ne sera mis en veille.") : "Tous les agents ont fini."
+    }
+
+    public let endActionLocked = "L’action de fin ne peut pas changer pendant le compte à rebours."
+
+    // MARK: Manual hold
+
+    public let manualHoldLegend = "Maintien éveillé"
+
+    public func manualHoldAccessibility(remaining: String?) -> String {
+        remaining.map { "maintien éveillé, encore \($0)" } ?? "maintien éveillé jusqu’à l’arrêt"
+    }
+
+    public func manualHoldDetail(remaining: String?) -> String {
+        remaining.map { "actif, encore \($0)" } ?? "actif jusqu’à l’arrêt"
+    }
+
+    public let manualHoldOff = "inactif"
+    public let rowManualHold = "Maintien éveillé"
+    public let manualHoldMenu = "Maintenir éveillé"
+
+    public func manualHoldForHours(_ hours: Int) -> String {
+        "Pendant \(hours) \(plural(hours, "heure", "heures"))"
+    }
+
+    public let manualHoldUntilTime = "Jusqu’à une heure précise…"
+    public let manualHoldUntilOff = "Jusqu’à l’arrêt"
+    public let manualHoldStop = "Arrêter le maintien éveillé"
+    public let manualHoldClockPrompt = "Maintenir éveillé jusqu’à"
+    public let manualHoldClockConfirm = "Démarrer"
+
+    // MARK: Agents and rows
+
+    public func agentKindBadge(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claudeCode: "CLAUDE"
+        case .codex: "CODEX"
+        case .other: "AUTRE"
+        }
+    }
+
+    public func agentKindName(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claudeCode: "Claude Code"
+        case .codex: "Codex"
+        case .other: "autre agent"
+        }
+    }
+
+    public let processOnlyNote = "suivi par son processus"
+    public func profileAccessibility(_ profile: String) -> String { "profil \(profile)" }
+    public let showOwnerAppAction = "Afficher son app"
+    public let noLimit = "sans limite"
+    public let displayHeldLine = fr("écran maintenu allumé : agents au travail")
+
+    // MARK: Notifications
+
+    public func notificationTitle(_ event: NotificationEvent) -> String {
+        switch event {
+        case .allAgentsFinished: "Tous les agents ont fini"
+        case .sessionWaiting: "Une session vous attend"
+        case .lidHoldReleased: "Maintien capot fermé coupé"
+        case .endActionCancelled(.shutdown, _): "Extinction retenue"
+        case .endActionCancelled(.sleep, _): "Mise en veille retenue"
+        }
+    }
+
+    public func notificationBody(_ event: NotificationEvent, name: String?) -> String {
+        let delay = ElapsedFormatter.duration(seconds: Tunables.waitingNotificationDelay)
+        let canSleep = "le Mac peut se mettre en veille capot fermé."
+        let stopped = "le compte à rebours s’arrête et l’interrupteur reste armé."
+        let text = switch event {
+        case .allAgentsFinished: "Plus rien n’est au travail."
+        case .sessionWaiting:
+            name.map { "« \($0) » attend votre réponse depuis \(delay)." } ?? "Une session attend votre réponse depuis \(delay)."
+        case .lidHoldReleased(.battery(let percent?)): "Batterie à \(percent) % : \(canSleep)"
+        case .lidHoldReleased(.battery(nil)): "Batterie illisible : \(canSleep)"
+        case .lidHoldReleased(.thermal): "Mac trop chaud : \(canSleep)"
+        case .lidHoldReleased(.timeLimit(let hours)): "Maintenu \(hours) h, la durée maximale : \(canSleep)"
+        case .endActionCancelled(_, .uncertainSession): "L’état d’une session est inconnu : \(stopped)"
+        case .endActionCancelled(_, .scanFailed): "Les sessions sont illisibles : \(stopped)"
+        }
+        return fr(text)
+    }
+
+    public let notificationHint = "Être prévenu quand tous les agents ont fini."
+    public let notificationHintAction = "Activer"
+    public let notificationHintDismiss = "Plus tard"
+
+    public func notificationAuthorizationStatus(_ authorization: NotificationAuthorization) -> String {
+        switch authorization {
+        case .notDetermined: fr("pas encore demandée : activer les notifications la demande à macOS")
+        case .authorized: "autorisées"
+        case .denied: fr("refusées par macOS : Réglages Système > Notifications")
+        case .unavailable: "indisponibles pour cette copie de l’app"
+        }
+    }
+
+    public let notificationsRefusedLine =
+        fr("macOS a refusé les notifications de \(app). Pour les autoriser : Réglages Système > Notifications.")
+    public let rowNotifications = "Notifications"
+
+    // MARK: Settings window and config
+
+    public let settingsMenuItem = "Réglages…"
+    public let settingsWindowTitle = "Réglages de \(app)"
+
+    public func configSectionTitle(_ section: ConfigSection) -> String {
+        switch section {
+        case .endAction: "QUAND TOUT EST FINI"
+        case .power: "VEILLE ET ÉNERGIE"
+        case .notifications: "NOTIFICATIONS"
+        case .agents: "AGENTS"
+        case .general: "GÉNÉRAL"
+        }
+    }
+
+    public func configTitle(_ key: ConfigKey) -> String {
+        switch key {
+        case .endAction: "Quand tout est fini"
+        case .grace: "Attente avant le compte à rebours"
+        case .batteryFloor: "Seuil de batterie"
+        case .waitingPatience: "Patience envers les sessions en attente"
+        case .lidHoldCapHours: "Durée maximale capot fermé"
+        case .keepAwakeWhileWorking: idleSleepSettingName
+        case .keepDisplayOn: "Garder l’écran allumé pendant le travail"
+        case .lockOnLidClose: "Verrouiller l’écran à la fermeture du capot"
+        case .countdownSound: "Son du compte à rebours"
+        case .notifications: "Notifications"
+        case .notifyAllDone: "Tous les agents ont fini"
+        case .notifyWaiting: "Une session vous attend"
+        case .notifyLidReleased: "Le maintien capot fermé est coupé"
+        case .notifyEndActionCancelled: "Une sécurité arrête le compte à rebours"
+        case .notificationsHideNames: "Masquer le nom des sessions"
+        case .customAgentNames: "Autres commandes d’agent"
+        case .extraClaudeRoots: "Autres dossiers Claude Code"
+        case .language: "Langue"
+        }
+    }
+
+    public func configHelp(_ key: ConfigKey) -> String? {
+        switch key {
+        case .grace: "Temps sans agent au travail avant le compte à rebours de 60 s, en secondes."
+        case .batteryFloor: "Sur batterie sous cette charge, rien n’est maintenu éveillé (pourcentage)."
+        case .waitingPatience: "Durée pendant laquelle une session qui attend votre réponse compte encore comme du travail, en secondes."
+        case .lidHoldCapHours: fr("Le maintien capot fermé s’arrête après ce nombre d’heures (0 : sans limite).")
+        case .keepDisplayOn: "Seulement capot ouvert."
+        case .lockOnLidClose: "Quand le maintien capot fermé est actif et qu’aucun écran externe n’est branché."
+        case .notifications: "macOS demande l’autorisation la première fois que vous l’activez."
+        case .customAgentNames: "Noms de commande à suivre par leur processus, en plus de la liste intégrée."
+        case .extraClaudeRoots: "Dossiers utilisés avec CLAUDE_CONFIG_DIR, \(Settings.maxExtraClaudeRoots) au plus."
+        case .endAction, .keepAwakeWhileWorking, .countdownSound, .notifyAllDone, .notifyWaiting, .notifyLidReleased,
+             .notifyEndActionCancelled, .notificationsHideNames, .language:
+            nil
+        }
+    }
+
+    public func configValueText(_ key: ConfigKey, _ value: ConfigValue) -> String {
+        switch (key, value) {
+        case (_, .bool(let on)): on ? settingOn : settingOff
+        case (.endAction, .text(let raw)): EndAction(rawValue: raw).map(endActionName) ?? raw
+        case (.language, .text(let raw)): languageChoiceName(Language(rawValue: raw))
+        case (.grace, .number(let seconds)), (.waitingPatience, .number(let seconds)): ElapsedFormatter.duration(seconds: seconds)
+        case (.batteryFloor, .number(let percent)): fr("\(Int(percent)) %")
+        case (.lidHoldCapHours, .number(let hours)): hours == 0 ? noLimit : "\(Int(hours)) h"
+        case (_, .list(let entries)): entries.isEmpty ? listEmpty : entries.joined(separator: ", ")
+        default: value.cliText
+        }
+    }
+
+    public func languageChoiceName(_ language: Language?) -> String {
+        switch language {
+        case nil: "Système"
+        case .english: "English"
+        case .french: "Français"
+        }
+    }
+
+    public let listEmpty = "aucun"
+    public let addEntry = "Ajouter"
+    public let removeEntry = "Retirer"
+
+    public func configProblem(_ error: ConfigError) -> String {
+        func number(_ value: Double) -> String { value == value.rounded() ? String(Int(value)) : String(value) }
+        let text = switch error {
+        case .unknownKey(let key): "Réglage inconnu : \(key). La liste : \(cli) config list."
+        case .expectsOnOff(let key): "« \(key.rawValue) » attend on ou off."
+        case .expectsNumber(let key, let min, let max):
+            "« \(key.rawValue) » attend un nombre entier de \(number(min)) à \(number(max))."
+        case .expectsChoice(let key, let choices): "« \(key.rawValue) » attend l’un de ces mots : \(choices.joined(separator: ", "))."
+        case .tooManyEntries(let key, let max): "« \(key.rawValue) » accepte \(max) entrées au plus."
+        case .invalidEntry(.extraClaudeRoots, let entry): "« \(entry) » n’est pas un chemin de dossier (il commence par / ou ~/)."
+        case .invalidEntry(let key, let entry):
+            "« \(key.rawValue) » : « \(entry) » n’est pas un nom de commande (lettres, chiffres et . _ + -)."
+        }
+        return fr(text)
+    }
+
+    public func configListTitle(running: Bool) -> String {
+        running ? "\(app) · réglages" : "\(app) · réglages (app non lancée, lus dans le fichier de réglages)"
+    }
+
+    public func notImplementedYet(_ what: String) -> String { fr("pas encore disponible : \(what).") }
+
+    // MARK: Doctor additions
+
+    public let rowClaudeRoots = "Dossiers Claude Code"
+    public let rowPasswordAfterSleep = "Mot de passe après veille"
+
+    public func passwordAfterSleep(_ immediately: Bool?) -> String {
+        switch immediately {
+        case true?: "demandé tout de suite"
+        case false?: "demandé après un délai"
+        case nil: "inconnu"
+        }
+    }
+
+    public let lockWithoutPasswordNote =
+        fr("« Verrouiller l’écran à la fermeture du capot » est activé, mais macOS attend avant de demander le mot de passe après la veille. Pour le demander tout de suite : Réglages Système > Écran verrouillé.")
 }

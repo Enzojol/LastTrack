@@ -288,6 +288,122 @@ public protocol Localization: Sendable {
     var installPrompt: String { get }
     /// The administrator dialog that removes it.
     var removePrompt: String { get }
+
+    // MARK: End action
+
+    /// The switch's title: "Shut down when everyone is done", "Sleep when everyone is done".
+    func endActionSwitchTitle(_ action: EndAction) -> String
+    /// Printed at the selector's two positions, upper case and short: "SHUT DOWN", "SLEEP".
+    func endActionSelectorLabel(_ action: EndAction) -> String
+    /// The action inside a sentence, in the CLI and the Settings window: "shut down", "sleep".
+    func endActionName(_ action: EndAction) -> String
+    /// VoiceOver label of the selector: "End action"
+    var endActionSelectorAccessibility: String { get }
+    /// Line under the switch for the action (`shutdownDetail` for `.shutdown`): "off",
+    /// "armed, waiting for an agent", "armed, sleeps 2 min after the last agent", "going to sleep in 43 s".
+    func endActionDetail(_ display: ShutdownDisplay, action: EndAction) -> String
+    /// `waitingHoldShutdownDetail` for the action:
+    /// "armed, holding 7 min more for waiting sessions, then sleeps after 2 min".
+    func waitingHoldEndActionDetail(remaining: String, grace: String, action: EndAction) -> String
+    /// After arming from the CLI: "The Mac will sleep after the last agent. To cancel: lasttrack shutdown disarm"
+    func endActionArmedReminder(_ action: EndAction) -> String
+    /// The countdown panel's subtitle for the end action `sleep` (its title, spoken text and cancel
+    /// label are the `pending: true` variants): "Every agent is done.", with a dry-run variant.
+    func sleepCountdownSubtitle(dryRun: Bool) -> String
+    /// Reply when the action is changed while a countdown runs.
+    var endActionLocked: String { get }
+
+    // MARK: Manual hold
+
+    /// The display's legend while a manual hold runs: "Keep awake"
+    var manualHoldLegend: String { get }
+    /// VoiceOver label of that legend: "keep awake, 1 h 59 left", "keep awake until turned off".
+    func manualHoldAccessibility(remaining: String?) -> String
+    /// Status and CLI: "on, 1 h 59 left", "on until turned off". `remaining` is "1 h 59", "12 min".
+    func manualHoldDetail(remaining: String?) -> String
+    /// Status and CLI with no manual hold: "off"
+    var manualHoldOff: String { get }
+    /// Row label in `lasttrack status`: "Keep awake"
+    var rowManualHold: String { get }
+    /// The panel menu: submenu "Keep Awake", items "For 1 Hour", "Until a Time…", "Until Turned Off",
+    /// "Stop Keeping Awake".
+    var manualHoldMenu: String { get }
+    func manualHoldForHours(_ hours: Int) -> String
+    var manualHoldUntilTime: String { get }
+    var manualHoldUntilOff: String { get }
+    var manualHoldStop: String { get }
+    /// The clock-time chooser: "Keep awake until", and its button "Start".
+    var manualHoldClockPrompt: String { get }
+    var manualHoldClockConfirm: String { get }
+
+    // MARK: Agents and rows
+
+    /// A row's tool when several are present, in the display's manner: "CLAUDE", "CODEX", "OTHER".
+    func agentKindBadge(_ kind: AgentKind) -> String
+    /// The tool in a sentence and for VoiceOver: "Claude Code", "Codex", "other agent".
+    func agentKindName(_ kind: AgentKind) -> String
+    /// Note on a row watched only by its process: "watched by its process"
+    var processOnlyNote: String { get }
+    /// VoiceOver, when rows carry their profile: "profile .claude-work"
+    func profileAccessibility(_ profile: String) -> String
+    /// VoiceOver action of a row that brings its application to the front: "Show its app"
+    var showOwnerAppAction: String { get }
+    /// `lidHoldCapHours` of 0: "no limit"
+    var noLimit: String { get }
+    /// Footer while the display assertion is held: "display kept on: agents at work"
+    var displayHeldLine: String { get }
+
+    // MARK: Notifications
+
+    func notificationTitle(_ event: NotificationEvent) -> String
+    /// `name` nil: the session is not named ("a session").
+    func notificationBody(_ event: NotificationEvent, name: String?) -> String
+    /// The panel's quiet line while notifications are off, its button and its dismiss button.
+    var notificationHint: String { get }
+    var notificationHintAction: String { get }
+    var notificationHintDismiss: String { get }
+    /// The permission, in the Settings window and doctor: "allowed", "refused by macOS: ...".
+    func notificationAuthorizationStatus(_ authorization: NotificationAuthorization) -> String
+    /// Under the master switch when the system refused.
+    var notificationsRefusedLine: String { get }
+    var rowNotifications: String { get }
+
+    // MARK: Settings window and `lasttrack config`
+
+    /// Panel menu: "Settings…"
+    var settingsMenuItem: String { get }
+    /// "Last Track Settings"
+    var settingsWindowTitle: String { get }
+    /// Stamped upper-case section labels: "WHEN EVERYONE IS DONE", "SLEEP AND POWER", ...
+    func configSectionTitle(_ section: ConfigSection) -> String
+    /// The printed label of a setting: "Wait before the countdown".
+    func configTitle(_ key: ConfigKey) -> String
+    /// One line under the label; nil when the label says it all.
+    func configHelp(_ key: ConfigKey) -> String?
+    /// A value for a person: "on", "2 min", "sleep", "15%", "no limit", "none", "System".
+    func configValueText(_ key: ConfigKey, _ value: ConfigValue) -> String
+    /// The language choices: nil "System", then each language in its own name.
+    func languageChoiceName(_ language: Language?) -> String
+    /// An empty list: "none"
+    var listEmpty: String { get }
+    /// List editing buttons: "Add", "Remove".
+    var addEntry: String { get }
+    var removeEntry: String { get }
+    /// A refused setting name or value, for the window and the CLI.
+    func configProblem(_ error: ConfigError) -> String
+    /// `lasttrack config list` title: "Last Track · settings", with the not-running variant.
+    func configListTitle(running: Bool) -> String
+    /// A command the running app does not handle yet: "not implemented yet: hold."
+    func notImplementedYet(_ what: String) -> String
+
+    // MARK: Doctor additions
+
+    var rowClaudeRoots: String { get }
+    var rowPasswordAfterSleep: String { get }
+    /// "asked at once", "asked after a delay", "unknown".
+    func passwordAfterSleep(_ immediately: Bool?) -> String
+    /// "Lock the screen when the lid closes" is on, but macOS waits before asking for the password.
+    var lockWithoutPasswordNote: String { get }
 }
 
 /// One command or option in the CLI help: what follows the command name, then its description.
@@ -329,4 +445,14 @@ public enum UsageProblem: Equatable, Sendable {
     case missingValue(option: String)
     case unknownOption(command: String, option: String)
     case missingArgument(command: String)
+    case actionOnlyWithArm
+    case actionExpects(got: String)
+    /// `got` nil: nothing after "hold".
+    case holdExpects(got: String?)
+    case holdDuration(got: String)
+    case holdClock(got: String)
+    /// `got` nil: nothing after "config".
+    case configExpects(got: String?)
+    /// A setting name or value refused by `ConfigKey`.
+    case config(ConfigError)
 }

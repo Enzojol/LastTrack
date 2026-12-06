@@ -142,12 +142,24 @@ private struct Runner {
             return change(request, json: json, confirmation: CLIRender.lidAwakeConfirmation)
         case .awakeIdle(let on, let json):
             return change(.setKeepAwakeWhileWorking(on: on), json: json, confirmation: CLIRender.idleSleepConfirmation)
-        case .shutdownArm(let grace, let json):
-            return change(.armShutdown(grace: grace), json: json, confirmation: CLIRender.shutdownConfirmation, requestedGrace: grace)
+        case .shutdownArm(let grace, let action, let json):
+            return change(
+                .armShutdown(grace: grace, action: action), json: json, confirmation: CLIRender.shutdownConfirmation,
+                requestedGrace: grace)
         case .shutdownDisarm(let json):
             return change(.disarmShutdown, json: json, confirmation: CLIRender.shutdownConfirmation)
         case .shutdownCancel(let json):
             return change(.cancelCountdown, json: json, confirmation: CLIRender.shutdownConfirmation)
+        case .hold, .holdOff:
+            // F2: the control lane sends `startManualHold` / `stopManualHold` (resolving a clock
+            // time with `HoldRequest.span(now:)`) and prints the manual hold from the reply.
+            error(t.notImplementedYet("hold"))
+            return .appUnreachable
+        case .configList, .configGet, .configSet:
+            // F11: the control lane sends `config` / `setConfig`, falls back to the settings file
+            // for list and get when the app does not answer, and prints `ConfigReport`.
+            error(t.notImplementedYet("config"))
+            return .appUnreachable
         case .wait(let timeout): return wait(timeout: timeout)
         case .doctor(let json): return doctor(json: json)
         }

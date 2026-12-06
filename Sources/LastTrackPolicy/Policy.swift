@@ -87,9 +87,16 @@ public enum Policy {
         // The shutdown outcome is computed first so the holds can release before a shutdown,
         // but its effects are appended after theirs.
         let blocked = WorkRule.blocksShutdown(input.work, now: now, waitingPatience: settings.waitingPatience)
-        let shutdown = advanceShutdown(
+        var shutdown = advanceShutdown(
             state.shutdown, work: work, blocked: blocked, now: now, lastTickAt: previous.lastTickAt,
             sleptFor: input.sleptFor)
+        if shutdown.fires, settings.endAction == .sleep {
+            // F1 is not applied yet: the end action `sleep` must never shut the Mac down. The
+            // holds still release (never stuck awake); nothing is sent. See PendingPolicyTests.
+            shutdown.effects = shutdown.effects.map {
+                $0 == .shutdown ? .log("end action: sleep not handled yet, nothing sent") : $0
+            }
+        }
         let forbidHold = shutdown.fires || shutdownIssued
         advanceLid(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
         advanceIdle(&state, settings: settings, input: input, holdWork: holdWork, forbidHold: forbidHold, effects: &effects)
@@ -124,7 +131,8 @@ public enum Policy {
             effects.append(.saveSettings(settings))
             effects.append(.log("command: keep awake while working \(on ? "on" : "off")"))
 
-        case .armShutdown(let requested):
+        case .armShutdown(let requested, _):
+            // The action (F1) is not applied yet: see PendingPolicyTests.
             guard !state.shutdown.isArmedOrCounting else {
                 effects.append(.log("command: arm ignored, already armed"))
                 return
@@ -136,6 +144,10 @@ public enum Policy {
             state.shutdown = .armed(grace: grace, workSeen: work, idleSince: nil)
             effects.append(
                 .log("shutdown: armed, grace \(Int(grace)) s, work \(work ? "present" : "absent")"))
+
+        case .startManualHold, .stopManualHold, .setConfig:
+            // F2 and F11 are not applied yet: see PendingPolicyTests.
+            effects.append(.log("command: \(command.logName) not handled yet"))
 
         case .disarmShutdown, .cancelCountdown:
             switch state.shutdown {
@@ -416,7 +428,7 @@ extension LidAwakeState {
         switch self {
         case .releasedBattery(let percent): .battery(percent: percent)
         case .releasedThermal: .thermal
-        case .off, .needsPermission, .ready, .holding: nil
+        case .off, .needsPermission, .ready, .holding, .releasedTimeLimit: nil
         }
     }
 }
@@ -427,6 +439,22 @@ extension IdleAwakeState {
         case .releasedBattery(let percent): .battery(percent: percent)
         case .releasedThermal: .thermal
         case .off, .ready, .holding: nil
+        }
+    }
+}
+
+extension UserCommand {
+    /// The command's name for a log line; never a value that could carry a path or a name.
+    fileprivate var logName: String {
+        switch self {
+        case .setLidAwake: "lid-awake"
+        case .armShutdown: "arm"
+        case .disarmShutdown: "disarm"
+        case .cancelCountdown: "cancel countdown"
+        case .setKeepAwakeWhileWorking: "keep awake while working"
+        case .startManualHold: "start manual hold"
+        case .stopManualHold: "stop manual hold"
+        case .setConfig(let assignment): "set \(assignment.key.rawValue)"
         }
     }
 }

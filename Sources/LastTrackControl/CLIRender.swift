@@ -45,7 +45,9 @@ enum CLIRender {
         return [
             lead + "status [--json] | agents [--json] | awake on|off [--always]",
             pad + "| awake idle on|off",
-            pad + "| shutdown arm [--grace <s>] | disarm | cancel",
+            pad + "| shutdown arm [--grace <s>] [--action shutdown|sleep] | disarm | cancel",
+            pad + "| hold on|off | hold for <duration> | hold until <HH:MM>",
+            pad + "| config list | config get <key> | config set <key> <value>",
             pad + "| wait [--timeout <s>] | doctor [--json] | --version | --help",
             pad + "[--dry-run]",
         ].joined(separator: "\n") + "\n"

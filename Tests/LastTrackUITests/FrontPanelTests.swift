@@ -89,7 +89,7 @@ private func printStrings() -> [String] {
     ]
     let shutdown: [ShutdownDisplay] = [.disarmed, .waitingForAgent, .armed(grace: 120), .armed(grace: 90), .countdown(secondsLeft: 43)]
     strings += shutdown.map(s.shutdownDetail)
-    let lid: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal]
+    let lid: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal, .releasedTimeLimit]
     strings += lid.map(s.lidAwakeDetail)
     for thermal in [ThermalLevel.nominal, .fair, .serious, .critical] {
         strings.append(s.powerSummary(onBattery: true, percent: 56, unreadable: false, thermal: thermal))
@@ -262,7 +262,7 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
 // MARK: Every state has a home
 
 @Test func everySwitchStateHasALampAndALine() {
-    let lidStates: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal]
+    let lidStates: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal, .releasedTimeLimit]
     for lid in lidStates {
         var state = PopoverState.sampleEmpty()
         state.lidAwake = lid
@@ -278,7 +278,7 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
             #expect(model.legends[1].lit)
         case .off:
             #expect(model.lid.lamp == .off)
-        case .ready, .releasedBattery, .releasedThermal:
+        case .ready, .releasedBattery, .releasedThermal, .releasedTimeLimit:
             #expect(model.lid.lamp == .dim)
         }
     }

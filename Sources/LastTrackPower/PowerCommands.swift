@@ -29,6 +29,10 @@ public enum PowerCommands {
 
     public static let sleepNow = ExternalCommand(pmset, ["sleepnow"])
 
+    /// Fallback of the lock on lid close when the login framework's immediate-lock call cannot be
+    /// resolved: the display sleeps (the password follows the owner's Lock Screen setting).
+    public static let displaySleepNow = ExternalCommand(pmset, ["displaysleepnow"])
+
     /// The single administrator prompt. `shellScript` runs as root under `/bin/sh`.
     public static func administratorPrompt(shellScript: String, prompt: String) -> ExternalCommand {
         let source = "do shell script \(appleScriptLiteral(shellScript)) with prompt \(appleScriptLiteral(prompt)) with administrator privileges"

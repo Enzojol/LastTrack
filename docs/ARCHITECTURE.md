@@ -18,13 +18,13 @@ graph TD
 
 | Module | Role | Notable pieces |
 |---|---|---|
-| `LastTrackCore` | Models and seams. No I/O of its own beyond what is injected. | `Snapshot` and `WorkRule` (what counts as work), `PolicyState`, `PolicyInput`, `PolicyEffect`, `Settings`, `Tunables`, `LastTrackPaths` (every file location), the control protocol and status report types, `PopoverState`, and the protocols in `Seams.swift` (`ProcessInspecting`, `WallClock`, `PowerReading`, `PowerControlling`, `ShutdownExecuting`, ...) |
+| `LastTrackCore` | Models and seams. No I/O of its own beyond what is injected. | `Snapshot` and `WorkRule` (what counts as work), `PolicyState`, `PolicyInput`, `PolicyEffect`, `Settings`, `Tunables`, `LastTrackPaths` (every file location), the control protocol and status report types, `PopoverState`, `Config` (the setting table shared by the Settings window and `lasttrack config`: `ConfigKey`, `ConfigValue`, `ConfigAssignment`, `ConfigReport`), `EndAction`, `ManualHold`, `Notifications` (`NotificationEvent` and its wording), `AgentProviders` (`AgentProviding`, `AgentScanComposer`), and the protocols in `Seams.swift` (`ProcessInspecting`, `WallClock`, `PowerReading`, `PowerControlling`, `ShutdownExecuting`, `SystemSleeping`, `DisplayHolding`, `ScreenLocking`, `Notifying`, `ApplicationActivating`, ...) with their recording doubles |
 | `LastTrackScan` | Reads Claude Code's files into a `Snapshot`. | `SessionScanner` (incremental, cached), `ClaudeFormats` (tolerant parsers), `SystemProcessInspector` (kill, sysctl, libproc; no subprocess), `FileProbe` |
 | `LastTrackPolicy` | The decision state machine. | `Policy.step(state, input) -> (state, [effect])`. No clock, no I/O, no globals. |
-| `LastTrackPower` | Everything that acts on or reads the system. | `SystemPowerController` (sudo + pmset, ownership flags, watchdog), `PowerCommands` (every external command and fixed script in one place), `SudoersRule` and `BootResetDaemon`, `Shutdown` (the tiers), `AppleEvents` (loginwindow event and permission probe), `IdleAssertion`, `PowerProbe` (IORegistry, battery, thermal), `DryRunPowerController` |
+| `LastTrackPower` | Everything that acts on or reads the system. | `SystemPowerController` (sudo + pmset, ownership flags, watchdog), `PowerCommands` (every external command and fixed script in one place), `SudoersRule` and `BootResetDaemon`, `Shutdown` (the tiers), `AppleEvents` (loginwindow event and permission probe), `IdleAssertion`, `PowerProbe` (IORegistry, battery, thermal), `DryRunPowerController`, `EndActionSleep` (`pmset sleepnow` for the end action `sleep`), `DisplayHold`, `ScreenLock`, each with its dry-run twin |
 | `LastTrackControl` | Local control channel and the CLI's logic. | `ControlServer` (Unix socket), `ControlClient`, `CLIParser`, `CLI`, `CLIRender` |
 | `LastTrackUI` | SwiftUI views driven by a plain value. | `PopoverView` and its parts take a `PopoverState` and callbacks, so they render from sample data (`--render-preview <png>`, `--render-review <folder>`); `PanelModel` decides what each state shows; `MotionClock` and `MotionSchedule` drive every animation from one injectable clock and run no timer while nothing works; `Typeface` registers the bundled fonts from `Resources/Fonts` and falls back to system faces |
-| `LastTrackApp` (executable) | Wiring. | `AppStore` (single source of truth, the tick loop), `CountdownPanel`, `LaunchAgent`, `FileEventLog`, `UninstallCleanup` |
+| `LastTrackApp` (executable) | Wiring. | `AppStore` (single source of truth, the tick loop), `CountdownPanel`, `LaunchAgent`, `FileEventLog`, `UninstallCleanup`, `SystemNotifier`, `SystemApplicationActivator` |
 | `lasttrack` (executable) | The command-line client. | A thin `main.swift` over `LastTrackControl` |
 
 ## Text and languages
@@ -75,6 +75,10 @@ The policy never touches the system. It returns effects, and the app executes th
 | `holdIdleAssertion(Bool)`, only on change | `IdleAssertionCreating`: create or release one IOPM assertion |
 | `shutdown` | `ShutdownExecuting`: the tiers below |
 | `saveSettings(Settings)` | `UserDefaults` |
+| `sleep` | `SystemSleeping`: `pmset sleepnow`, after the releases (end action `sleep`) |
+| `holdDisplayAssertion(Bool)`, only on change | `DisplayHolding`: one `PreventUserIdleDisplaySleep` assertion |
+| `lockScreen` | `ScreenLocking`: lock at once, else sleep the display |
+| `notify(NotificationEvent)` | `Notifying`, if `NotificationEvent.isEnabled(in:)` and the system allows it; the app fills the session name |
 | `countdownStarted(endsAt)`, `countdownStopped` | `CountdownPanel` |
 | `log(String)` | `EventLogging`: one English line, never transcript contents |
 
@@ -104,7 +108,7 @@ A `shutdown-pending` marker records the fire time and the helper's pid. Any comm
 
 ## Control channel and the command line
 
-The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [SECURITY.md](../SECURITY.md)). One JSON request line in, one JSON line out. Requests: `status`, `setLidAwake`, `setKeepAwakeWhileWorking`, `armShutdown`, `disarmShutdown`, `cancelCountdown`, `doctor`. The client side lives in the same module, so `lasttrack` is a thin executable.
+The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [SECURITY.md](../SECURITY.md)). One JSON request line in, one JSON line out. Requests: `status`, `setLidAwake`, `setKeepAwakeWhileWorking`, `armShutdown` (with an optional `action`), `disarmShutdown`, `cancelCountdown`, `startManualHold`, `stopManualHold`, `config`, `setConfig`, `doctor`. The client side lives in the same module, so `lasttrack` is a thin executable.
 
 `status`, `agents` and `wait` work without the app, because the CLI links the scanner and scans for itself. Commands that change a switch need the app and start the installed one if it is not running. The CLI never writes a power setting itself; switches change only through the app.
 
@@ -123,3 +127,5 @@ The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [
 | A CLI command or its output | `LastTrackControl/CLIParser.swift`, `CLI.swift`, `CLIRender.swift`, and `ControlProtocol.swift` in Core |
 | The popover | `LastTrackUI/` |
 | The tick and the wiring | `LastTrackApp/AppStore.swift` |
+| A setting, its range or its name in `lasttrack config` | `LastTrackCore/Config.swift`, `Settings.swift` |
+| Agents other than Claude Code's own folder | `LastTrackCore/AgentProviders.swift`, then a provider in `LastTrackScan/` |

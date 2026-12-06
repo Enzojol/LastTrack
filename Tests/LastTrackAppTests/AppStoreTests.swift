@@ -1345,3 +1345,22 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: false, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: false))
 }
+
+/// Until the lanes fill them, the new requests are refused as not implemented, and a request for
+/// the end action `sleep` never arms a shutdown.
+@MainActor
+@Test func newRequestsAreRefusedUntilImplemented() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    let requests: [ControlRequest] = [
+        .armShutdown(grace: nil, action: .sleep), .startManualHold(.untilTurnedOff), .stopManualHold, .config,
+        .setConfig(try ConfigAssignment(.grace, .number(30))),
+    ]
+    for request in requests {
+        let response = await h.store.respond(to: request)
+        #expect(!response.ok, "\(request.name)")
+        #expect(response.error?.code == .notImplemented, "\(request.name)")
+    }
+    let status = try #require(await h.store.respond(to: .status).status)
+    #expect(status.shutdown?.state == "disarmed")
+}

@@ -11,9 +11,15 @@ public struct LastTrackPaths: Equatable, Sendable {
     public var dryRun: Bool
     /// Replaces `~/Library/Application Support/LastTrack` (and the log folder) when set.
     public var supportDirectoryOverride: URL?
+    /// Codex's state folder: `$CODEX_HOME`, else `~/.codex`, unless overridden in dry run. Read only.
+    public var codexDirectory: URL
 
-    public init(home: URL, claudeDirectory: URL? = nil, dryRun: Bool = false, supportDirectory: URL? = nil) {
+    public init(
+        home: URL, claudeDirectory: URL? = nil, dryRun: Bool = false, supportDirectory: URL? = nil,
+        codexDirectory: URL? = nil
+    ) {
         self.home = home
+        self.codexDirectory = codexDirectory ?? home.appending(path: ".codex", directoryHint: .isDirectory)
         self.claudeDirectory = claudeDirectory ?? home.appending(path: ".claude", directoryHint: .isDirectory)
         self.dryRun = dryRun
         supportDirectoryOverride = supportDirectory
@@ -26,6 +32,10 @@ public struct LastTrackPaths: Equatable, Sendable {
     public static let claudeRootOverrideKey = "LASTTRACK_CLAUDE_ROOT"
     /// Folder holding the socket, flags, settings and log. Honoured only in dry run.
     public static let supportDirectoryOverrideKey = "LASTTRACK_SUPPORT_DIR"
+    /// Folder read instead of Codex's own. Honoured only in dry run.
+    public static let codexRootOverrideKey = "LASTTRACK_CODEX_ROOT"
+    /// Codex's own variable for its folder, honoured in every mode (it is where Codex writes).
+    public static let codexHomeKey = "CODEX_HOME"
 
     /// The real user's paths for this mode. The two environment overrides apply only in dry run:
     /// a real instance must never be pointed away from the files the installed app uses.
@@ -33,18 +43,21 @@ public struct LastTrackPaths: Equatable, Sendable {
         dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> LastTrackPaths {
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
-        guard dryRun else { return LastTrackPaths(home: home) }
+        let codexHome = overrideURL(environment[codexHomeKey])
+        guard dryRun else { return LastTrackPaths(home: home, codexDirectory: codexHome) }
         return LastTrackPaths(
             home: home,
             claudeDirectory: overrideURL(environment[claudeRootOverrideKey]),
             dryRun: true,
-            supportDirectory: overrideURL(environment[supportDirectoryOverrideKey]))
+            supportDirectory: overrideURL(environment[supportDirectoryOverrideKey]),
+            codexDirectory: overrideURL(environment[codexRootOverrideKey]) ?? codexHome)
     }
 
     /// The overrides present in `environment` that this mode ignores (all of them in real mode).
     public static func ignoredOverrides(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> [String] {
         guard !dryRun else { return [] }
-        return [claudeRootOverrideKey, supportDirectoryOverrideKey].filter { overrideURL(environment[$0]) != nil }
+        return [claudeRootOverrideKey, supportDirectoryOverrideKey, codexRootOverrideKey]
+            .filter { overrideURL(environment[$0]) != nil }
     }
 
     private static func overrideURL(_ raw: String?) -> URL? {
@@ -73,6 +86,11 @@ public struct LastTrackPaths: Equatable, Sendable {
     public func projectFolder(forCwd cwd: String) -> URL {
         claudeProjects.appending(path: Self.projectFolderName(forCwd: cwd), directoryHint: .isDirectory)
     }
+
+    // MARK: Codex (read only)
+
+    /// `YYYY/MM/DD/rollout-*.jsonl` files live under this folder.
+    public var codexSessions: URL { codexDirectory.appending(path: "sessions", directoryHint: .isDirectory) }
 
     // MARK: Last Track's own files
 

@@ -124,7 +124,7 @@ struct PanelModel: Equatable {
         let lidLamp: Lamp = switch state.lidAwake {
         case .off, .needsPermission: .off
         case .holding: .lit
-        case .ready, .releasedBattery, .releasedThermal: .dim
+        case .ready, .releasedBattery, .releasedThermal, .releasedTimeLimit: .dim
         }
         let lidDetail: Detail = if state.sleepDisabledStuck {
             .stuck(state.lidAwakeDetail)

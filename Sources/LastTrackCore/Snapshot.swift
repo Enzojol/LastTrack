@@ -17,6 +17,27 @@ public enum SessionStatus: String, Codable, Equatable, Sendable, CaseIterable {
     }
 }
 
+/// Which tool a session belongs to. The display shows it on each row when more than one tool is
+/// present (`PopoverState.showsToolBadges`).
+public enum AgentKind: String, Codable, Equatable, Sendable, CaseIterable {
+    case claudeCode
+    case codex
+    /// Any other agent tool, watched by its process (`SessionSource.process`).
+    case other
+}
+
+/// Where a session was read from, which says how much is known about it.
+public enum SessionSource: String, Codable, Equatable, Sendable, CaseIterable {
+    /// Claude Code's `sessions/<pid>.json` under one of the scanned Claude folders.
+    case sessionFile
+    /// A Codex rollout file (`rollout-*.jsonl` under the Codex sessions folder).
+    case rollout
+    /// Only a live process: a known agent tool, a name from `Settings.customAgentNames`, a Codex
+    /// whose files cannot be read, or a Claude process with no session file. Busy while its process
+    /// tree uses CPU, idle after `Tunables.processAgentQuietAge` without; never waiting.
+    case process
+}
+
 public enum ChildKind: String, Codable, Equatable, Sendable {
     /// Agent-tool subagent (`subagents/agent-<id>.meta.json`).
     case agent
@@ -45,9 +66,11 @@ public struct AgentChild: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// One live Claude Code CLI process.
+/// One live agent session: a Claude Code CLI process with its session file, a Codex session read
+/// from its rollout file, or an agent watched only by its process (`source`).
 public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
-    /// `sessionId`.
+    /// `sessionId` for Claude Code, the rollout's session id for Codex, `process-<pid>` for a
+    /// process-only agent. Unique within a snapshot.
     public var id: String
     public var pid: Int32
     /// First found: the latest transcript `customTitle` (a user rename), a user-given `name`, the
@@ -72,12 +95,30 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
     /// Background shells that used no CPU for a long while, in a session that is not busy (always
     /// 0 when busy). They hold off the shutdown but keep nothing awake. At most `backgroundShellCount`.
     public var idleShellCount: Int
+    /// The tool the session belongs to.
+    public var kind: AgentKind
+    /// Where it was read from.
+    public var source: SessionSource
+    /// The Claude Code folder it was found under, by its last path component (".claude",
+    /// ".claude-work"); nil for other tools. Shown only when sessions from more than one folder
+    /// are present (`PopoverState.showsProfiles`).
+    public var profile: String?
+    /// Busy backstop (`Tunables.busyBackstopAge`): the status says busy, but the process tree used
+    /// no CPU and the transcript did not grow for that long. A stalled session is uncertain: not
+    /// working (unless children or shells work), never hold-work, and it holds the end action off.
+    public var stalled: Bool
 
     public init(
         id: String, pid: Int32, name: String, status: SessionStatus, since: Date, cwd: String,
         waitingFor: String? = nil, entrypoint: String? = nil, backgroundShellCount: Int = 0,
-        children: [AgentChild] = [], suspended: Bool = false, idleShellCount: Int = 0
+        children: [AgentChild] = [], suspended: Bool = false, idleShellCount: Int = 0,
+        kind: AgentKind = .claudeCode, source: SessionSource = .sessionFile, profile: String? = nil,
+        stalled: Bool = false
     ) {
+        self.kind = kind
+        self.source = source
+        self.profile = profile
+        self.stalled = stalled
         self.suspended = suspended
         self.idleShellCount = min(max(idleShellCount, 0), backgroundShellCount)
         self.id = id
@@ -92,9 +133,19 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
         self.children = children
     }
 
-    /// The spec's "working" rule: busy, or at least one running child or background shell.
+    /// Busy, and not caught by the busy backstop.
+    public var isBusy: Bool { status == .busy && !stalled }
+
+    /// The spec's "working" rule: busy (not stalled), or at least one running child or background shell.
     public var isWorking: Bool {
-        status == .busy || !children.isEmpty || backgroundShellCount > 0
+        isBusy || !children.isEmpty || backgroundShellCount > 0
+    }
+
+    /// Live, but its state cannot be told: an unknown status (an unrecognized value, a Codex turn
+    /// open with no sign of life) or a stalled busy one, and not working through children or
+    /// shells. It holds the end action off without counting as work or keeping anything awake.
+    public var isUncertain: Bool {
+        !isWorking && (status == .unknown || (status == .busy && stalled))
     }
 
     /// Waiting for the user, and not working through children or shells.
@@ -108,7 +159,7 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
     /// Working in a way that may keep the Mac awake (both holds): busy, or running children, or an
     /// active background shell; and not suspended.
     public var countsForHolds: Bool {
-        !suspended && (status == .busy || !children.isEmpty || activeShellCount > 0)
+        !suspended && (isBusy || !children.isEmpty || activeShellCount > 0)
     }
 }
 
@@ -122,12 +173,18 @@ public struct Snapshot: Codable, Equatable, Sendable {
     /// The sessions folder could not be read (other than missing), or the process table came
     /// back empty while a session's activity depended on it: the scan is blind.
     public var scanFailed: Bool
+    /// The Claude Code folders scanned in this pass, default first (absolute paths), for doctor.
+    public var claudeRoots: [String]
 
-    public init(takenAt: Date, sessions: [AgentSession], unrecognizedSessionCount: Int = 0, scanFailed: Bool = false) {
+    public init(
+        takenAt: Date, sessions: [AgentSession], unrecognizedSessionCount: Int = 0, scanFailed: Bool = false,
+        claudeRoots: [String] = []
+    ) {
         self.takenAt = takenAt
         self.sessions = sessions
         self.unrecognizedSessionCount = unrecognizedSessionCount
         self.scanFailed = scanFailed
+        self.claudeRoots = claudeRoots
     }
 
     public static func empty(at date: Date) -> Snapshot {
@@ -143,16 +200,28 @@ public struct Snapshot: Codable, Equatable, Sendable {
         workingSessions.reduce(0) { $0 + 1 + $1.children.count }
     }
 
-    /// Live sessions whose state cannot be told: status `.unknown` and not working through
-    /// children or shells, plus unrecognized session files.
+    /// Live sessions whose state cannot be told (`AgentSession.isUncertain`), plus unrecognized
+    /// session files.
     public var uncertainCount: Int {
-        sessions.filter { $0.status == .unknown && !$0.isWorking }.count + unrecognizedSessionCount
+        sessions.filter(\.isUncertain).count + unrecognizedSessionCount
+    }
+
+    /// More than one tool among the sessions shown (working or waiting): rows carry their tool.
+    public var showsToolBadges: Bool {
+        Set((workingSessions + waitingSessions).map(\.kind)).count > 1
+    }
+
+    /// Sessions shown from more than one Claude Code folder: rows carry their profile.
+    public var showsProfiles: Bool {
+        Set((workingSessions + waitingSessions).compactMap(\.profile)).count > 1
     }
 
     public var summary: SnapshotSummary {
         SnapshotSummary(
             workingCount: workingSessions.count,
-            waiting: waitingSessions.map { WaitingSession(sessionID: $0.id, since: $0.since, countsForHolds: !$0.suspended) },
+            waiting: waitingSessions.map {
+                WaitingSession(sessionID: $0.id, since: $0.since, countsForHolds: !$0.suspended)
+            },
             uncertainCount: uncertainCount,
             scanFailed: scanFailed,
             holdWorkingCount: sessions.filter(\.countsForHolds).count

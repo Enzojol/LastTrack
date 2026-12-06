@@ -11,8 +11,15 @@ import Foundation
 /// {"cmd":"setKeepAwakeWhileWorking","on":false}    idle-sleep prevention while agents work
 /// {"cmd":"armShutdown"}                            grace from settings
 /// {"cmd":"armShutdown","grace":300}                seconds
+/// {"cmd":"armShutdown","action":"sleep"}           "shutdown" | "sleep"; also becomes the setting
 /// {"cmd":"disarmShutdown"}
 /// {"cmd":"cancelCountdown"}
+/// {"cmd":"startManualHold"}                        until turned off
+/// {"cmd":"startManualHold","seconds":7200}         60 to 86400
+/// {"cmd":"startManualHold","until":"2026-12-06T23:30:00Z"}   at most 24 h ahead
+/// {"cmd":"stopManualHold"}
+/// {"cmd":"config"}                                 read-only: every setting (`ConfigReport`)
+/// {"cmd":"setConfig","key":"grace","value":300}    one setting, validated (`ConfigAssignment`)
 /// {"cmd":"doctor"}
 /// {"cmd":"armShutdown","requireDryRun":true}       any switching request; see `requiringDryRun`
 /// {"cmd":"status","language":"fr"}                 any request; see `ControlWire.language(of:)`
@@ -21,16 +28,21 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
     case status
     case setLidAwake(on: Bool, scope: LidAwakeScope?)
     case setKeepAwakeWhileWorking(on: Bool)
-    case armShutdown(grace: TimeInterval?)
+    case armShutdown(grace: TimeInterval?, action: EndAction? = nil)
     case disarmShutdown
     case cancelCountdown
+    case startManualHold(ManualHoldSpan)
+    case stopManualHold
+    /// Read-only: the settings, answered with `ControlResponse.config`.
+    case config
+    case setConfig(ConfigAssignment)
     case doctor
     /// A switching request sent by `lasttrack --dry-run`: an instance that is not a dry run must
     /// refuse it. On the wire it is the inner request plus `"requireDryRun":true`; a missing field
     /// decodes as false (the plain request).
     case requiringDryRun(ControlRequest)
 
-    private enum CodingKeys: String, CodingKey { case cmd, on, scope, grace, requireDryRun }
+    private enum CodingKeys: String, CodingKey { case cmd, on, scope, grace, action, seconds, until, key, value, requireDryRun }
 
     /// The request as a dry-run CLI sends it: switching requests are wrapped, read-only ones are not.
     public func requiringDryRun() -> ControlRequest {
@@ -50,6 +62,24 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
 
     /// True for every request that changes a switch.
     public var isSwitching: Bool { unwrapped.userCommand != nil }
+
+    /// The request's `cmd`, for a log line or a reply; carries no value.
+    public var name: String {
+        switch unwrapped {
+        case .status: "status"
+        case .setLidAwake: "setLidAwake"
+        case .setKeepAwakeWhileWorking: "setKeepAwakeWhileWorking"
+        case .armShutdown: "armShutdown"
+        case .disarmShutdown: "disarmShutdown"
+        case .cancelCountdown: "cancelCountdown"
+        case .startManualHold: "startManualHold"
+        case .stopManualHold: "stopManualHold"
+        case .config: "config"
+        case .setConfig: "setConfig"
+        case .doctor: "doctor"
+        case .requiringDryRun: "requiringDryRun"
+        }
+    }
 
     public init(from decoder: any Decoder) throws {
         let plain = try Self.decodePlain(from: decoder)
@@ -75,9 +105,29 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
                 throw DecodingError.dataCorruptedError(
                     forKey: .grace, in: c, debugDescription: "grace out of range \(Settings.graceRange)")
             }
-            return .armShutdown(grace: grace)
+            return .armShutdown(grace: grace, action: try c.decodeIfPresent(EndAction.self, forKey: .action))
         case "disarmShutdown": return .disarmShutdown
         case "cancelCountdown": return .cancelCountdown
+        case "startManualHold":
+            if let seconds = try c.decodeIfPresent(TimeInterval.self, forKey: .seconds) {
+                guard ManualHoldSpan.durationRange.contains(seconds) else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .seconds, in: c, debugDescription: "seconds out of range \(ManualHoldSpan.durationRange)")
+                }
+                return .startManualHold(.duration(seconds))
+            }
+            if let until = try c.decodeIfPresent(Date.self, forKey: .until) { return .startManualHold(.until(until)) }
+            return .startManualHold(.untilTurnedOff)
+        case "stopManualHold": return .stopManualHold
+        case "config": return .config
+        case "setConfig":
+            let key = try c.decode(ConfigKey.self, forKey: .key)
+            let value = try c.decode(ConfigValue.self, forKey: .value)
+            do {
+                return .setConfig(try ConfigAssignment(key, value))
+            } catch {
+                throw DecodingError.dataCorruptedError(forKey: .value, in: c, debugDescription: "invalid value for \(key.rawValue)")
+            }
         case "doctor": return .doctor
         default:
             throw DecodingError.dataCorruptedError(forKey: .cmd, in: c, debugDescription: "unknown cmd \(cmd)")
@@ -95,11 +145,25 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
         case .setKeepAwakeWhileWorking(let on):
             try c.encode("setKeepAwakeWhileWorking", forKey: .cmd)
             try c.encode(on, forKey: .on)
-        case .armShutdown(let grace):
+        case .armShutdown(let grace, let action):
             try c.encode("armShutdown", forKey: .cmd)
             try c.encodeIfPresent(grace, forKey: .grace)
+            try c.encodeIfPresent(action, forKey: .action)
         case .disarmShutdown: try c.encode("disarmShutdown", forKey: .cmd)
         case .cancelCountdown: try c.encode("cancelCountdown", forKey: .cmd)
+        case .startManualHold(let span):
+            try c.encode("startManualHold", forKey: .cmd)
+            switch span {
+            case .duration(let seconds): try c.encode(seconds, forKey: .seconds)
+            case .until(let date): try c.encode(date, forKey: .until)
+            case .untilTurnedOff: break
+            }
+        case .stopManualHold: try c.encode("stopManualHold", forKey: .cmd)
+        case .config: try c.encode("config", forKey: .cmd)
+        case .setConfig(let assignment):
+            try c.encode("setConfig", forKey: .cmd)
+            try c.encode(assignment.key, forKey: .key)
+            try c.encode(assignment.value, forKey: .value)
         case .doctor: try c.encode("doctor", forKey: .cmd)
         case .requiringDryRun(let inner):
             try inner.unwrapped.encode(to: encoder)
@@ -110,12 +174,15 @@ public indirect enum ControlRequest: Codable, Equatable, Sendable {
     /// The policy command behind a request; nil for read-only requests.
     public var userCommand: UserCommand? {
         switch self {
-        case .status, .doctor: nil
+        case .status, .doctor, .config: nil
         case .setLidAwake(let on, let scope): .setLidAwake(on: on, scope: scope)
         case .setKeepAwakeWhileWorking(let on): .setKeepAwakeWhileWorking(on)
-        case .armShutdown(let grace): .armShutdown(grace: grace)
+        case .armShutdown(let grace, let action): .armShutdown(grace: grace, action: action)
         case .disarmShutdown: .disarmShutdown
         case .cancelCountdown: .cancelCountdown
+        case .startManualHold(let span): .startManualHold(span)
+        case .stopManualHold: .stopManualHold
+        case .setConfig(let assignment): .setConfig(assignment)
         case .requiringDryRun(let inner): inner.userCommand
         }
     }
@@ -151,7 +218,9 @@ public struct ControlFailure: Codable, Equatable, Sendable {
     }
 }
 
-/// One response line. Exactly one of `status`, `doctor`, `error` is non-null.
+/// One response line. Exactly one of `status`, `doctor`, `error` is non-null, except for the
+/// `config` request, whose reply carries `config` with all three null, and `setConfig`, whose reply
+/// carries the resulting `status` and `config`.
 ///
 /// ```
 /// {"doctor":null,"error":null,"ok":true,"status":{...StatusReport...}}
@@ -168,11 +237,14 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var automationConsent: AutomationConsent?
     /// Arm replies only: a sentence to relay to the owner (consent requested or refused).
     public var warning: String?
+    /// `config` and `setConfig` replies: every setting after the request.
+    public var config: ConfigReport?
 
     public init(
         ok: Bool, status: StatusReport? = nil, doctor: DoctorReport? = nil, error: ControlFailure? = nil,
-        automationConsent: AutomationConsent? = nil, warning: String? = nil
+        automationConsent: AutomationConsent? = nil, warning: String? = nil, config: ConfigReport? = nil
     ) {
+        self.config = config
         self.ok = ok
         self.status = status
         self.doctor = doctor
@@ -193,7 +265,11 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         ControlResponse(ok: false, error: ControlFailure(code: code, message: message))
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, status, doctor, error, automationConsent, warning }
+    public static func success(_ config: ConfigReport) -> ControlResponse {
+        ControlResponse(ok: true, config: config)
+    }
+
+    private enum CodingKeys: String, CodingKey { case ok, status, doctor, error, automationConsent, warning, config }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -203,6 +279,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         try c.encode(error, forKey: .error)
         try c.encodeIfPresent(automationConsent, forKey: .automationConsent)
         try c.encodeIfPresent(warning, forKey: .warning)
+        try c.encodeIfPresent(config, forKey: .config)
     }
 }
 
@@ -225,13 +302,24 @@ public struct DoctorReport: Codable, Equatable, Sendable {
     public var bootResetInstalled: Bool
     /// Free-form remarks, in the language the request asked for (English by default).
     public var notes: [String]
+    /// What the system says about notifications for the app; null when the app could not tell.
+    public var notificationAuthorization: NotificationAuthorization?
+    /// The Claude Code folders scanned (absolute paths), default first.
+    public var claudeRoots: [String]
+    /// The Mac asks for the password immediately after sleep or the screen saver; null when that
+    /// cannot be read without privilege.
+    public var passwordRequiredImmediately: Bool?
 
     public init(
         privilegeRule: PrivilegeStatus, appleEventPermission: AppleEventPermission,
         loginItem: LoginItemStatus, appVersion: String, cliVersion: String, macOSVersion: String,
         claudeVersion: String?, dryRun: Bool, ownsSleepDisabled: Bool, bootResetInstalled: Bool = false,
-        notes: [String] = []
+        notes: [String] = [], notificationAuthorization: NotificationAuthorization? = nil, claudeRoots: [String] = [],
+        passwordRequiredImmediately: Bool? = nil
     ) {
+        self.notificationAuthorization = notificationAuthorization
+        self.claudeRoots = claudeRoots
+        self.passwordRequiredImmediately = passwordRequiredImmediately
         self.bootResetInstalled = bootResetInstalled
         self.privilegeRule = privilegeRule
         self.appleEventPermission = appleEventPermission
@@ -248,6 +336,7 @@ public struct DoctorReport: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case privilegeRule, appleEventPermission, loginItem, appVersion, cliVersion, macOSVersion
         case claudeVersion, dryRun, ownsSleepDisabled, bootResetInstalled, notes
+        case notificationAuthorization, claudeRoots, passwordRequiredImmediately
     }
 
     public init(from decoder: any Decoder) throws {
@@ -264,6 +353,9 @@ public struct DoctorReport: Codable, Equatable, Sendable {
         // An older app does not send it.
         bootResetInstalled = try c.decodeIfPresent(Bool.self, forKey: .bootResetInstalled) ?? false
         notes = try c.decode([String].self, forKey: .notes)
+        notificationAuthorization = try c.decodeIfPresent(NotificationAuthorization.self, forKey: .notificationAuthorization)
+        claudeRoots = try c.decodeIfPresent([String].self, forKey: .claudeRoots) ?? []
+        passwordRequiredImmediately = try c.decodeIfPresent(Bool.self, forKey: .passwordRequiredImmediately)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -279,6 +371,9 @@ public struct DoctorReport: Codable, Equatable, Sendable {
         try c.encode(ownsSleepDisabled, forKey: .ownsSleepDisabled)
         try c.encode(bootResetInstalled, forKey: .bootResetInstalled)
         try c.encode(notes, forKey: .notes)
+        try c.encode(notificationAuthorization, forKey: .notificationAuthorization)
+        try c.encode(claudeRoots, forKey: .claudeRoots)
+        try c.encode(passwordRequiredImmediately, forKey: .passwordRequiredImmediately)
     }
 }
 

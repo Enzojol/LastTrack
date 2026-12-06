@@ -21,6 +21,19 @@ struct AppDependencies: Sendable {
     var settingsSuite: String?
     /// Writes the LaunchAgent for real; false only logs, as every other system action in dry run.
     var writesLaunchAgent: Bool
+    /// Agents beside Claude Code's (Codex, process-only, extra Claude folders), merged into each
+    /// scan by `AgentScanComposer` with the current `Settings.scanSettings`.
+    var agentProviders: [any AgentProviding] = []
+    /// The end action `sleep`.
+    var sleeper: any SystemSleeping = RecordingSystemSleep()
+    /// `Settings.keepDisplayOn`.
+    var displayHold: any DisplayHolding = RecordingDisplayHold()
+    /// `Settings.lockOnLidClose`. Tests inject a recorder; nothing but the owner ever runs the real one.
+    var screenLocker: any ScreenLocking = RecordingScreenLocker()
+    /// System notifications.
+    var notifier: any Notifying = RecordingNotifier(authorization: .unavailable)
+    /// A click on a session row.
+    var activator: any ApplicationActivating = RecordingApplicationActivator()
 
     /// Production wiring; `dryRun` swaps every system action for a log line.
     static func live(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppDependencies {
@@ -46,7 +59,13 @@ struct AppDependencies: Sendable {
             clock: SystemWallClock(),
             dryRun: dryRun,
             settingsSuite: settingsSuite(dryRun: dryRun, paths: paths),
-            writesLaunchAgent: !dryRun)
+            writesLaunchAgent: !dryRun,
+            agentProviders: [],
+            sleeper: PowerModule.sleeper(dryRun: dryRun, log: log),
+            displayHold: PowerModule.displayHold(dryRun: dryRun, log: log),
+            screenLocker: PowerModule.screenLocker(dryRun: dryRun, log: log),
+            notifier: dryRun ? LoggingNotifier(log: log) : SystemNotifier(),
+            activator: dryRun ? LoggingApplicationActivator(log: log) : SystemApplicationActivator())
     }
 
     /// The bundle the shutdown follow-up reopens: this one when it is an app bundle, else the

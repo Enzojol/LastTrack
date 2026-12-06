@@ -101,7 +101,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
     @Test func appNotRunningHasNullSwitches() throws {
         let report = StatusReport(app: .notRunning, snapshot: .empty(at: t0), now: t0)
         #expect(try line(report) == #"""
-            {"app":"notRunning","dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","idleSleep":null,"lidAwake":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"scanFailed":false,"sessionCount":0,"uncertainCount":0,"waitingCount":0,"waitingHoldSeconds":null}}
+            {"app":"notRunning","display":null,"dryRun":null,"generatedAt":"2026-12-06T02:32:20Z","idleSleep":null,"lidAwake":null,"manualHold":null,"power":null,"schema":1,"sessions":[],"shutdown":null,"waiting":[],"work":{"agentCount":0,"present":false,"scanFailed":false,"sessionCount":0,"uncertainCount":0,"waitingCount":0,"waitingHoldSeconds":null}}
             """# + "\n")
     }
 
@@ -124,18 +124,19 @@ func line<T: Encodable>(_ value: T) throws -> String {
             power: PowerReadings(onBattery: true, batteryPercent: nil, thermal: .fair, lidClosed: true, sleepDisabled: true),
             dryRun: false)
         let expected = #"""
-            {"app":"running","dryRun":false,"generatedAt":"2026-12-06T02:32:20Z",\#
+            {"app":"running","display":{"held":false,"setting":false},"dryRun":false,"generatedAt":"2026-12-06T02:32:20Z",\#
             "idleSleep":{"detail":"idle sleep prevented: agents at work","prevented":true,"setting":true,"state":"holding"},\#
-            "lidAwake":{"detail":"on","enabled":true,"problem":null,"scope":"agents","state":"holding"},\#
-            "power":{"batteryPercent":null,"batteryUnreadable":false,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
+            "lidAwake":{"capHours":12,"detail":"on","enabled":true,"problem":null,"scope":"agents","state":"holding"},\#
+            "manualHold":{"active":false,"detail":"off","endsAt":null,"secondsLeft":null},\#
+            "power":{"batteryPercent":null,"batteryUnreadable":false,"externalDisplayConnected":false,"lidClosed":true,"onBattery":true,"sleepDisabled":true,"thermal":"fair"},\#
             "schema":1,\#
             "sessions":[{"activeShells":0,"backgroundShells":0,"children":[\#
             {"elapsedSeconds":600,"id":"c1","kind":"agent","name":"probe","phase":null,"since":"2026-12-06T02:22:20Z"},\#
             {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
-            "cwd":"/Users/me/Code/LastTrack","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,\#
-            "since":"2026-12-06T01:28:20Z","status":"busy","suspended":false}],\#
-            "shutdown":{"detail":"armed, shuts down 2 min after the last agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
-            "waiting":[{"elapsedSeconds":120,"id":"s2","name":"gym-tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
+            "cwd":"/Users/me/Code/LastTrack","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,"profile":null,\#
+            "since":"2026-12-06T01:28:20Z","source":"sessionFile","status":"busy","suspended":false,"tool":"claudeCode"}],\#
+            "shutdown":{"detail":"armed, shuts down 2 min after the last agent","endAction":"shutdown","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
+            "waiting":[{"elapsedSeconds":120,"id":"s2","name":"gym-tracker","pid":3220,"profile":null,"since":"2026-12-06T02:30:20Z","tool":"claudeCode","waitingFor":"input needed"}],\#
             "work":{"agentCount":3,"present":true,"scanFailed":false,"sessionCount":1,"uncertainCount":0,"waitingCount":1,"waitingHoldSeconds":480}}
             """#
         #expect(try line(report) == expected + "\n")

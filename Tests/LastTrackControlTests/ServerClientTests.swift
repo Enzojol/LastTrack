@@ -292,7 +292,7 @@ import Testing
         let socket = TempSocket()
         let server = try startServer(on: socket) { request in
             try? await Task.sleep(for: .milliseconds(50))
-            guard case .armShutdown(let grace) = request else { return .failure(.badRequest, "unexpected") }
+            guard case .armShutdown(let grace, _) = request else { return .failure(.badRequest, "unexpected") }
             return .failure(.refused, "grace \(Int(grace ?? -1))")
         }
         defer { server.stop() }

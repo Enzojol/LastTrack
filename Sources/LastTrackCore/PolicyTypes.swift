@@ -15,6 +15,9 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
     case releasedBattery(percent: Int?)
     /// Released by the thermal guard.
     case releasedThermal
+    /// Released after holding continuously for `Settings.lidHoldCapHours`. It stays released while
+    /// the switch stays on; turning it on again (any `setLidAwake(on: true)`) starts a new count.
+    case releasedTimeLimit
 
     /// Stable identifier used in the status JSON.
     public var code: String {
@@ -25,6 +28,7 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
         case .holding: "holding"
         case .releasedBattery: "releasedBattery"
         case .releasedThermal: "releasedThermal"
+        case .releasedTimeLimit: "releasedTimeLimit"
         }
     }
 
@@ -127,13 +131,31 @@ public struct PolicyState: Codable, Equatable, Sendable {
     public var sleepDisabledReassertedAt: Date?
     /// Consecutive steps whose readings had `batteryUnreadable`; 0 once a reading succeeds.
     public var batteryUnreadableTicks: Int
+    /// The manual hold (F2), memory only: nil when none, cleared by the step that sees it end.
+    public var manualHold: ManualHold?
+    /// Start of the current continuous lid-closed hold, for `Settings.lidHoldCapHours`; nil while
+    /// not holding.
+    public var lidHoldSince: Date?
+    /// Last value sent with `.holdDisplayAssertion` (`Settings.keepDisplayOn`).
+    public var displayAssertionHeld: Bool
+    /// `PowerReadings.lidClosed` of the previous step, to see the lid close (`Settings.lockOnLidClose`);
+    /// nil before the first step, which never counts as a closing.
+    public var lidWasClosed: Bool?
+    /// What was already notified (`PolicyEffect.notify`).
+    public var notifications: NotificationMemory
 
     public init(
         lidAwake: LidAwakeState = .off, shutdown: ShutdownState = .disarmed,
         sleepDisabledRequested: Bool = false, idleAssertionHeld: Bool = false, lastWorkAt: Date? = nil,
         lastTickAt: Date? = nil, sleepDisabledReassertedAt: Date? = nil, batteryUnreadableTicks: Int = 0,
-        idleAwake: IdleAwakeState = .ready
+        idleAwake: IdleAwakeState = .ready, manualHold: ManualHold? = nil, lidHoldSince: Date? = nil,
+        displayAssertionHeld: Bool = false, lidWasClosed: Bool? = nil, notifications: NotificationMemory = NotificationMemory()
     ) {
+        self.manualHold = manualHold
+        self.lidHoldSince = lidHoldSince
+        self.displayAssertionHeld = displayAssertionHeld
+        self.lidWasClosed = lidWasClosed
+        self.notifications = notifications
         self.idleAwake = idleAwake
         self.sleepDisabledReassertedAt = sleepDisabledReassertedAt
         self.batteryUnreadableTicks = batteryUnreadableTicks
@@ -150,17 +172,27 @@ public struct PolicyState: Codable, Equatable, Sendable {
     public static let initial = PolicyState()
 }
 
-/// Commands from the popover or the control socket.
+/// Commands from the popover, the Settings window or the control socket.
 public enum UserCommand: Codable, Equatable, Sendable {
     /// On: `scope` nil keeps the current scope. Off: the scope goes back to `agents`.
     case setLidAwake(on: Bool, scope: LidAwakeScope?)
-    /// `grace` nil uses `Settings.grace`.
-    case armShutdown(grace: TimeInterval?)
+    /// Arms the end-action switch. `grace` nil uses `Settings.grace`. `action` nil uses
+    /// `Settings.endAction`; a given action also becomes that setting (saved), so the selector
+    /// beside the switch always shows what will happen.
+    case armShutdown(grace: TimeInterval?, action: EndAction? = nil)
     case disarmShutdown
     /// Ends a countdown and disarms.
     case cancelCountdown
     /// Correction D: hold the idle-sleep assertion while agents work (setting, persisted).
     case setKeepAwakeWhileWorking(Bool)
+    /// Starts (or replaces) the manual hold, resolved with `ManualHoldSpan.hold(startingAt:)` at the
+    /// step's `now`. A span out of range changes nothing.
+    case startManualHold(ManualHoldSpan)
+    case stopManualHold
+    /// One setting changed (Settings window, `lasttrack config set`, the end-action selector).
+    /// Saved like the switches. `endAction` is refused during a countdown (the selector is
+    /// locked; the app answers the control request with `Localization.endActionLocked`).
+    case setConfig(ConfigAssignment)
 }
 
 /// Everything one policy step looks at. No clock or I/O inside the policy: `now` is given.
@@ -196,6 +228,10 @@ public struct PolicyInput: Equatable, Sendable {
 }
 
 /// What the app must do after a step. The policy never touches the system itself.
+///
+/// Order within a step: settings and logs as they happen, then the lid hold, then the idle hold,
+/// then the display hold, then `lockScreen`, then the end action's effects (`countdownStarted`,
+/// `countdownStopped`, and at zero the releases followed by `shutdown` or `sleep`), then `notify`.
 public enum PolicyEffect: Equatable, Sendable {
     /// `sudo -n pmset -a disablesleep 1|0`. Emitted only when the requested value changes.
     case setSleepDisabled(Bool)
@@ -203,6 +239,17 @@ public enum PolicyEffect: Equatable, Sendable {
     case holdIdleAssertion(Bool)
     /// Run the shutdown tiers (dry-run aware).
     case shutdown
+    /// The end action `sleep` reached zero: put the Mac to sleep through the no-privilege path
+    /// (`SystemSleeping`). Emitted after the releases of every hold, like `shutdown`.
+    case sleep
+    /// IOPM `PreventUserIdleDisplaySleep` assertion (`DisplayHolding`, `Settings.keepDisplayOn`).
+    /// Emitted only when the held value changes.
+    case holdDisplayAssertion(Bool)
+    /// The lid just closed while this app's lid-closed hold is active, `Settings.lockOnLidClose` is
+    /// on and no external display is connected: lock the screen (`ScreenLocking`).
+    case lockScreen
+    /// Post a notification if the settings and the system allow it (`NotificationEvent.isEnabled`).
+    case notify(NotificationEvent)
     /// Persist these settings (after `setLidAwake` or `setKeepAwakeWhileWorking`).
     case saveSettings(Settings)
     /// Show the countdown panel and play the sound.
@@ -245,16 +292,18 @@ public enum WaitingHold {
         L10n.current.waitingHoldHeadline(sessions: max(1, waitingSessions), remaining: remaining(secondsLeft))
     }
 
-    /// "armed, holding 7 min more for waiting sessions, then shuts down after 2 min".
-    public static func shutdownDetail(grace: TimeInterval, secondsLeft: Int) -> String {
-        L10n.current.waitingHoldShutdownDetail(
-            remaining: remaining(secondsLeft), grace: ElapsedFormatter.duration(seconds: grace))
+    /// "armed, holding 7 min more for waiting sessions, then shuts down after 2 min" (or "sleeps").
+    public static func shutdownDetail(grace: TimeInterval, secondsLeft: Int, action: EndAction = .shutdown) -> String {
+        L10n.current.waitingHoldEndActionDetail(
+            remaining: remaining(secondsLeft), grace: ElapsedFormatter.duration(seconds: grace), action: action)
     }
 
-    /// The shutdown line while armed and held only by waiting sessions; nil in every other case.
-    public static func shutdownDetail(_ state: ShutdownState, agentCount: Int, secondsLeft: Int?) -> String? {
+    /// The end-action line while armed and held only by waiting sessions; nil in every other case.
+    public static func shutdownDetail(
+        _ state: ShutdownState, agentCount: Int, secondsLeft: Int?, action: EndAction = .shutdown
+    ) -> String? {
         guard let secondsLeft, let grace = holdingGrace(state, agentCount: agentCount, secondsLeft: secondsLeft) else { return nil }
-        return shutdownDetail(grace: grace, secondsLeft: secondsLeft)
+        return shutdownDetail(grace: grace, secondsLeft: secondsLeft, action: action)
     }
 
     /// The grace of an arming held only by waiting sessions; nil in every other case.
@@ -291,8 +340,11 @@ public enum ShutdownDisplay: Equatable, Sendable {
         }
     }
 
-    /// Line under the switch, in the current language.
-    public var detail: String { L10n.current.shutdownDetail(self) }
+    /// Line under the switch for the shutdown action, in the current language.
+    public var detail: String { detail(for: .shutdown) }
+
+    /// Line under the switch for `action`: "armed, sleeps 2 min after the last agent".
+    public func detail(for action: EndAction) -> String { L10n.current.endActionDetail(self, action: action) }
 
     public var switchIsOn: Bool { self != .disarmed }
 }

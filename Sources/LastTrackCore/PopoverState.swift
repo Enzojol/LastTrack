@@ -68,12 +68,29 @@ public struct PopoverState: Equatable, Sendable {
         public var idleShellCount: Int
         /// The session's own status: an idle or unknown one is working through its children or shells.
         public var status: SessionStatus
+        /// The process a click starts from to bring the owning application to the front
+        /// (`ApplicationActivating`).
+        public var pid: Int32
+        /// The project folder, for the row's tooltip; empty when unknown.
+        public var cwd: String
+        /// The tool, shown on the row when `PopoverState.showsToolBadges`.
+        public var kind: AgentKind
+        /// Watched by its process only: the row says so.
+        public var source: SessionSource
+        /// The Claude Code folder's name, shown when `PopoverState.showsProfiles`.
+        public var profile: String?
 
         public init(
             id: String, name: String, since: Date, children: [ChildRow] = [], hiddenChildCount: Int = 0,
             backgroundShellCount: Int = 0, suspended: Bool = false, idleShellCount: Int = 0,
-            status: SessionStatus = .busy
+            status: SessionStatus = .busy, pid: Int32 = 0, cwd: String = "", kind: AgentKind = .claudeCode,
+            source: SessionSource = .sessionFile, profile: String? = nil
         ) {
+            self.pid = pid
+            self.cwd = cwd
+            self.kind = kind
+            self.source = source
+            self.profile = profile
             self.status = status
             self.suspended = suspended
             self.idleShellCount = idleShellCount
@@ -141,11 +158,23 @@ public struct PopoverState: Equatable, Sendable {
         public var id: String
         public var name: String
         public var since: Date
+        /// As in `SessionRow`.
+        public var pid: Int32
+        public var cwd: String
+        public var kind: AgentKind
+        public var profile: String?
 
-        public init(id: String, name: String, since: Date) {
+        public init(
+            id: String, name: String, since: Date, pid: Int32 = 0, cwd: String = "", kind: AgentKind = .claudeCode,
+            profile: String? = nil
+        ) {
             self.id = id
             self.name = name
             self.since = since
+            self.pid = pid
+            self.cwd = cwd
+            self.kind = kind
+            self.profile = profile
         }
 
         /// "waiting for you"
@@ -185,6 +214,20 @@ public struct PopoverState: Equatable, Sendable {
     public var controlSocketUnavailable: Bool
     /// Armed and held only by waiting sessions: the grace, for `shutdownDetail`. Nil otherwise.
     public var waitingHoldGrace: TimeInterval?
+    /// `Settings.endAction`: the selector beside the switch, the switch's title and its lines.
+    public var endAction: EndAction
+    /// A countdown runs: the selector cannot move.
+    public var endActionLocked: Bool
+    /// The manual hold while active: its own lit legend with the time left. Nil otherwise.
+    public var manualHold: ManualHoldDisplay?
+    /// Notifications are off and the hint was not dismissed: one quiet line offers to turn them on.
+    public var showsNotificationHint: Bool
+    /// More than one tool among the rows: each row carries its tool.
+    public var showsToolBadges: Bool
+    /// Rows from more than one Claude Code folder: each row carries its profile.
+    public var showsProfiles: Bool
+    /// The display assertion is held (`Settings.keepDisplayOn`).
+    public var displayHeld: Bool
 
     /// The line shown when the control socket could not be opened.
     public static var controlSocketUnavailableLine: String { L10n.current.controlSocketUnavailable }
@@ -195,8 +238,18 @@ public struct PopoverState: Equatable, Sendable {
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingSleepSecondsLeft: Int? = nil,
         pendingSleepResetFailed: Bool = false, automationConsentIssue: AppleEventPermission? = nil,
         idleSleepPrevented: Bool = false, keepAwakeWhileWorking: Bool = true, sleepDisabledStuck: Bool = false,
-        controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil
+        controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil,
+        endAction: EndAction = .shutdown, endActionLocked: Bool = false, manualHold: ManualHoldDisplay? = nil,
+        showsNotificationHint: Bool = false, showsToolBadges: Bool = false, showsProfiles: Bool = false,
+        displayHeld: Bool = false
     ) {
+        self.endAction = endAction
+        self.endActionLocked = endActionLocked
+        self.manualHold = manualHold
+        self.showsNotificationHint = showsNotificationHint
+        self.showsToolBadges = showsToolBadges
+        self.showsProfiles = showsProfiles
+        self.displayHeld = displayHeld
         self.waitingHoldSeconds = waitingHoldSeconds
         self.waitingHoldGrace = waitingHoldGrace
         self.sleepDisabledStuck = sleepDisabledStuck
@@ -232,7 +285,7 @@ public struct PopoverState: Equatable, Sendable {
             agentCount: agentCount,
             sessions: snapshot.workingSessions.sorted(by: StatusReport.longestFirst).map(Self.row(for:)),
             waiting: snapshot.waitingSessions.sorted(by: StatusReport.longestFirst).map {
-                WaitingRow(id: $0.id, name: $0.name, since: $0.since)
+                WaitingRow(id: $0.id, name: $0.name, since: $0.since, pid: $0.pid, cwd: $0.cwd, kind: $0.kind, profile: $0.profile)
             },
             lidAwake: policy.lidAwake,
             lidAwakeScope: settings.lidAwakeScope,
@@ -251,7 +304,14 @@ public struct PopoverState: Equatable, Sendable {
                 privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: power.sleepDisabled),
             controlSocketUnavailable: controlSocketUnavailable,
             waitingHoldSeconds: waitingHoldSeconds,
-            waitingHoldGrace: WaitingHold.holdingGrace(policy.shutdown, agentCount: agentCount, secondsLeft: waitingHoldSeconds))
+            waitingHoldGrace: WaitingHold.holdingGrace(policy.shutdown, agentCount: agentCount, secondsLeft: waitingHoldSeconds),
+            endAction: settings.endAction,
+            endActionLocked: { if case .countdown = policy.shutdown { true } else { false } }(),
+            manualHold: ManualHoldDisplay(policy.manualHold, now: now),
+            showsNotificationHint: !settings.notificationsEnabled && !settings.notificationHintDismissed,
+            showsToolBadges: snapshot.showsToolBadges,
+            showsProfiles: snapshot.showsProfiles,
+            displayHeld: policy.displayAssertionHeld)
     }
 
     static func consentIssue(_ permission: AppleEventPermission) -> AppleEventPermission? {
@@ -298,7 +358,8 @@ public struct PopoverState: Equatable, Sendable {
             backgroundShellCount: session.backgroundShellCount,
             suspended: session.suspended,
             idleShellCount: session.idleShellCount,
-            status: session.status)
+            status: session.status, pid: session.pid, cwd: session.cwd, kind: session.kind, source: session.source,
+            profile: session.profile)
     }
 
     /// Status line at the top: "3 agents at work", "1 agent at work", "Nobody at work", or
@@ -319,11 +380,18 @@ public struct PopoverState: Equatable, Sendable {
     /// Set while armed and held only by waiting sessions (`WaitingHold.shutdownDetail`).
     public var waitingHoldShutdownDetail: String? {
         guard let grace = waitingHoldGrace, let left = waitingHoldSeconds else { return nil }
-        return WaitingHold.shutdownDetail(grace: grace, secondsLeft: left)
+        return WaitingHold.shutdownDetail(grace: grace, secondsLeft: left, action: endAction)
     }
 
-    /// Line under the shutdown switch: the waiting-hold variant when set, else the state's detail.
-    public var shutdownDetail: String { waitingHoldShutdownDetail ?? shutdown.detail }
+    /// Line under the end-action switch: the waiting-hold variant when set, else the state's
+    /// detail, worded for `endAction`.
+    public var shutdownDetail: String { waitingHoldShutdownDetail ?? shutdown.detail(for: endAction) }
+
+    /// The end-action switch's title: "Shut down when everyone is done" or "Sleep when everyone is done".
+    public var shutdownSwitchTitle: String { L10n.current.endActionSwitchTitle(endAction) }
+
+    /// Which countdown the panel shows while `countdownSecondsLeft` is set.
+    public var countdownKind: CountdownKind { .endAction(endAction) }
 
     public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
 

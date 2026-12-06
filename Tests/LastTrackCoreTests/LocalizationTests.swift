@@ -61,7 +61,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
         add("barAccessibility(\(symbol))", strings.barAccessibility(symbol: symbol, count: nil))
         add("barAccessibility(\(symbol), 3)", strings.barAccessibility(symbol: symbol, count: 3))
     }
-    let lidStates: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal]
+    let lidStates: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal, .releasedTimeLimit]
     for state in lidStates { add("lidAwakeDetail(\(state))", strings.lidAwakeDetail(state)) }
     for scope in [LidAwakeScope.agents, .always] { add("lidScope(\(scope))", strings.lidScope(scope)) }
     for problem in [SleepDisabledProblem.stuck, .releaseDidNotTake(retryIn: 30), .commandFailed(retryIn: 30)] {
@@ -86,6 +86,8 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
         .extraArguments(command: "status", extra: "x"), .alwaysOnlyWithOn, .awakeExpectsOnOff(got: "x"), .graceOnlyWithArm,
         .shutdownExpectsAction(got: "x"), .unknownCommand("x"), .graceRange(min: 0, max: 3600), .timeoutNotPositive,
         .missingValue(option: "--grace"), .unknownOption(command: "status", option: "-x"), .missingArgument(command: "awake"),
+        .actionOnlyWithArm, .actionExpects(got: "x"), .holdExpects(got: nil), .holdExpects(got: "x"), .holdDuration(got: "x"),
+        .holdClock(got: "x"), .configExpects(got: nil), .configExpects(got: "x"), .config(.unknownKey("x")),
     ]
     for problem in problems { add("usageProblem(\(problem))", strings.usageProblem(problem)) }
     add("warning", strings.warning("x"))
@@ -93,6 +95,71 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     add("ruleKept", strings.ruleKept("/x"))
     add("bootResetKept", strings.bootResetKept("/x"))
     add("adminWindowWillOpen", strings.adminWindowWillOpen(removing: "/x", and: "/y"))
+
+    // End action, manual hold, notifications, config (the contracts of features F1 to F11).
+    for action in EndAction.allCases {
+        add("endActionSwitchTitle(\(action))", strings.endActionSwitchTitle(action))
+        add("endActionSelectorLabel(\(action))", strings.endActionSelectorLabel(action))
+        add("endActionName(\(action))", strings.endActionName(action))
+        add("endActionArmedReminder(\(action))", strings.endActionArmedReminder(action))
+        add("waitingHoldEndActionDetail(\(action))", strings.waitingHoldEndActionDetail(remaining: "7 min", grace: "2 min", action: action))
+        for display in [ShutdownDisplay.disarmed, .waitingForAgent, .armed(grace: 120), .countdown(secondsLeft: 43)] {
+            add("endActionDetail(\(display), \(action))", strings.endActionDetail(display, action: action))
+        }
+        for reason in EndActionCancelReason.allCases {
+            let event = NotificationEvent.endActionCancelled(action: action, reason: reason)
+            add("notificationTitle(\(event))", strings.notificationTitle(event))
+            add("notificationBody(\(event))", strings.notificationBody(event, name: nil))
+        }
+    }
+    for flag in [false, true] { add("sleepCountdownSubtitle(\(flag))", strings.sleepCountdownSubtitle(dryRun: flag)) }
+    for remaining in [String?.some("1 h 59"), nil] {
+        add("manualHoldAccessibility(\(String(describing: remaining)))", strings.manualHoldAccessibility(remaining: remaining))
+        add("manualHoldDetail(\(String(describing: remaining)))", strings.manualHoldDetail(remaining: remaining))
+    }
+    for hours in ManualHoldSpan.presetHours { add("manualHoldForHours(\(hours))", strings.manualHoldForHours(hours)) }
+    for kind in AgentKind.allCases {
+        add("agentKindBadge(\(kind))", strings.agentKindBadge(kind))
+        add("agentKindName(\(kind))", strings.agentKindName(kind))
+    }
+    add("profileAccessibility", strings.profileAccessibility(".claude-work"))
+    let events: [NotificationEvent] = [
+        .allAgentsFinished, .lidHoldReleased(.battery(percent: 12)), .lidHoldReleased(.battery(percent: nil)),
+        .lidHoldReleased(.thermal), .lidHoldReleased(.timeLimit(hours: 12)),
+    ]
+    for event in events {
+        add("notificationTitle(\(event))", strings.notificationTitle(event))
+        add("notificationBody(\(event))", strings.notificationBody(event, name: nil))
+    }
+    let waiting = NotificationEvent.sessionWaiting(sessionID: "s1", name: "Gym tracker")
+    add("notificationTitle(waiting)", strings.notificationTitle(waiting))
+    add("notificationBody(waiting, named)", strings.notificationBody(waiting, name: "Gym tracker"))
+    add("notificationBody(waiting)", strings.notificationBody(waiting, name: nil))
+    for authorization in NotificationAuthorization.allCases {
+        add("notificationAuthorizationStatus(\(authorization))", strings.notificationAuthorizationStatus(authorization))
+    }
+    for section in ConfigSection.allCases { add("configSectionTitle(\(section))", strings.configSectionTitle(section)) }
+    for key in ConfigKey.allCases {
+        add("configTitle(\(key))", strings.configTitle(key))
+        if let help = strings.configHelp(key) { add("configHelp(\(key))", help) }
+        add("configValueText(\(key))", strings.configValueText(key, key.defaultValue))
+    }
+    add("configValueText(lidHoldCapHours, 0)", strings.configValueText(.lidHoldCapHours, .number(0)))
+    add("configValueText(customAgentNames)", strings.configValueText(.customAgentNames, .list(["aider", "goose"])))
+    for language in [Language?.none, .english, .french] {
+        add("languageChoiceName(\(String(describing: language)))", strings.languageChoiceName(language))
+    }
+    let configErrors: [ConfigError] = [
+        .unknownKey("x"), .expectsOnOff(key: .keepDisplayOn), .expectsNumber(key: .grace, min: 0, max: 3600),
+        .expectsChoice(key: .endAction, choices: ["shutdown", "sleep"]), .tooManyEntries(key: .extraClaudeRoots, max: 7),
+        .invalidEntry(key: .extraClaudeRoots, entry: "x"), .invalidEntry(key: .customAgentNames, entry: "x y"),
+    ]
+    for error in configErrors { add("configProblem(\(error))", strings.configProblem(error)) }
+    for flag in [false, true] { add("configListTitle(\(flag))", strings.configListTitle(running: flag)) }
+    add("notImplementedYet", strings.notImplementedYet("hold"))
+    for value in [Bool?.some(true), false, nil] {
+        add("passwordAfterSleep(\(String(describing: value)))", strings.passwordAfterSleep(value))
+    }
     return found
 }
 
@@ -136,6 +203,11 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
             "Claude Code", "macOS", "--version", "--help", "--json", "--grace", "--timeout", "--dry-run", "0  ok",
             // Words French shares with English.
             "USAGE", "OPTIONS", "App", "switches",
+            // Badges, help commands and language names that stay as typed.
+            "CLAUDE", "CODEX", "Codex", "--action", "English", "Français", "NOTIFICATIONS", "AGENTS", "Notifications",
+            "hold on|off", "hold until <HH:MM>", "config list [--json]",
+            // Durations, written the same way in both.
+            "2 min", "10 min", "12 h",
         ]
         let english = Dictionary(everyString(English()).map { ($0.label, $0.text) }, uniquingKeysWith: { first, _ in first })
         var untranslated: [String] = []

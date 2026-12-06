@@ -59,6 +59,22 @@ public enum Tunables {
     /// A session with more children than this shows `childrenShownWhenTruncated` and a "+ N more" row.
     public static let maxChildrenBeforeTruncation = 6
     public static let childrenShownWhenTruncated = 5
+
+    /// Busy backstop: a session that reports busy while its process tree used no CPU (less than
+    /// `shellActivityCPU` within `shellActivityWindow`) and its transcript did not grow for this
+    /// long is `AgentSession.stalled`: uncertain, it keeps nothing awake and holds the end action off.
+    public static let busyBackstopAge: TimeInterval = 30 * 60
+    /// A Codex rollout file that grew within this window is a sign of life for an open turn.
+    public static let codexRecentWriteAge: TimeInterval = 5 * 60
+    /// An agent watched only by its process (no file to read) is working while its process tree
+    /// uses CPU, and idle after this long without (it then holds nothing).
+    public static let processAgentQuietAge: TimeInterval = 10 * 60
+    /// A session waiting for the owner this long posts the "waiting for you" notification, once
+    /// per waiting stretch.
+    public static let waitingNotificationDelay: TimeInterval = 30
+    /// Claude Code folders scanned at most: the default one, the extra ones from the settings and
+    /// the ones found in a Claude process's `CLAUDE_CONFIG_DIR`, in that order.
+    public static let maxClaudeRoots = 8
 }
 
 /// The `--dry-run` launch flag or `LASTTRACK_DRY_RUN=1` turns every system action into a log line.

@@ -34,11 +34,15 @@ public struct PowerReadings: Codable, Equatable, Sendable {
     /// be read. Always false on a Mac without a battery. A hold is released after
     /// `Tunables.batteryUnreadableTicks` such readings in a row.
     public var batteryUnreadable: Bool
+    /// A display other than the built-in one is connected (read without privilege). With one, a
+    /// closing lid does not lock the screen (`Settings.lockOnLidClose`): the Mac is in use.
+    public var externalDisplayConnected: Bool
 
     public init(
         onBattery: Bool, batteryPercent: Int?, thermal: ThermalLevel, lidClosed: Bool,
-        sleepDisabled: Bool, batteryUnreadable: Bool = false
+        sleepDisabled: Bool, batteryUnreadable: Bool = false, externalDisplayConnected: Bool = false
     ) {
+        self.externalDisplayConnected = externalDisplayConnected
         self.onBattery = onBattery
         self.batteryPercent = batteryPercent
         self.thermal = thermal
@@ -48,10 +52,11 @@ public struct PowerReadings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case onBattery, batteryPercent, thermal, lidClosed, sleepDisabled, batteryUnreadable
+        case onBattery, batteryPercent, thermal, lidClosed, sleepDisabled, batteryUnreadable, externalDisplayConnected
     }
 
-    /// `batteryUnreadable` is optional on the wire: a report from an older app lacks it.
+    /// `batteryUnreadable` and `externalDisplayConnected` are optional on the wire: a report from
+    /// an older app lacks them.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         onBattery = try c.decode(Bool.self, forKey: .onBattery)
@@ -60,6 +65,7 @@ public struct PowerReadings: Codable, Equatable, Sendable {
         lidClosed = try c.decode(Bool.self, forKey: .lidClosed)
         sleepDisabled = try c.decode(Bool.self, forKey: .sleepDisabled)
         batteryUnreadable = try c.decodeIfPresent(Bool.self, forKey: .batteryUnreadable) ?? false
+        externalDisplayConnected = try c.decodeIfPresent(Bool.self, forKey: .externalDisplayConnected) ?? false
     }
 
     /// Safe neutral value before the first read: on AC, cool, lid open, sleep allowed.

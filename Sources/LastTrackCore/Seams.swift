@@ -58,6 +58,26 @@ public protocol ProcessInspecting: Sendable {
     func isStopped(pid: Int32) -> Bool
     /// User plus system CPU seconds the process has used so far (no root); nil when unreadable.
     func cpuTime(pid: Int32) -> TimeInterval?
+
+    // Same-user process information, no privilege, read on demand for a few processes only. Each
+    // has a default answering nil (unknown), so a fake that does not care need not implement it.
+
+    /// The full argument vector of one process (`KERN_PROCARGS2`); nil when unreadable.
+    func arguments(pid: Int32) -> [String]?
+    /// One variable of a process's environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); nil when unset
+    /// or unreadable. Only the named variable is kept, never the rest of the environment.
+    func environmentValue(_ name: String, pid: Int32) -> String?
+    /// When the process started (kernel start time); nil when unreadable.
+    func startTime(pid: Int32) -> Date?
+    /// The process's current directory; nil when unreadable.
+    func workingDirectory(pid: Int32) -> String?
+}
+
+extension ProcessInspecting {
+    public func arguments(pid: Int32) -> [String]? { nil }
+    public func environmentValue(_ name: String, pid: Int32) -> String? { nil }
+    public func startTime(pid: Int32) -> Date? { nil }
+    public func workingDirectory(pid: Int32) -> String? { nil }
 }
 
 /// Test double: answers from fixed sets.
@@ -68,12 +88,23 @@ public struct FakeProcessInspector: ProcessInspecting {
     public var stopped: Set<Int32>
     /// CPU seconds per pid; a pid missing here reads as unknown.
     public var cpu: [Int32: TimeInterval]
+    /// Argument vectors, environments, start times and working directories per pid; a pid missing
+    /// here reads as unknown.
+    public var argv: [Int32: [String]]
+    public var environment: [Int32: [String: String]]
+    public var startTimes: [Int32: Date]
+    public var workingDirectories: [Int32: String]
 
     /// `claude` defaults to `alive`.
     public init(
         alive: Set<Int32> = [], claude: Set<Int32>? = nil, processes: [ProcessEntry] = [], stopped: Set<Int32> = [],
-        cpu: [Int32: TimeInterval] = [:]
+        cpu: [Int32: TimeInterval] = [:], argv: [Int32: [String]] = [:], environment: [Int32: [String: String]] = [:],
+        startTimes: [Int32: Date] = [:], workingDirectories: [Int32: String] = [:]
     ) {
+        self.argv = argv
+        self.environment = environment
+        self.startTimes = startTimes
+        self.workingDirectories = workingDirectories
         self.alive = alive
         self.claude = claude ?? alive
         self.processes = processes
@@ -91,6 +122,10 @@ public struct FakeProcessInspector: ProcessInspecting {
     }
     public func isStopped(pid: Int32) -> Bool { alive.contains(pid) && stopped.contains(pid) }
     public func cpuTime(pid: Int32) -> TimeInterval? { cpu[pid] }
+    public func arguments(pid: Int32) -> [String]? { alive.contains(pid) ? argv[pid] : nil }
+    public func environmentValue(_ name: String, pid: Int32) -> String? { alive.contains(pid) ? environment[pid]?[name] : nil }
+    public func startTime(pid: Int32) -> Date? { alive.contains(pid) ? startTimes[pid] : nil }
+    public func workingDirectory(pid: Int32) -> String? { alive.contains(pid) ? workingDirectories[pid] : nil }
 }
 
 // MARK: Clock
@@ -301,4 +336,198 @@ public protocol HelperProcessControlling: Sendable {
     /// SIGTERM after the same check; true when a signal was sent.
     @discardableResult
     func terminate(_ helper: HelperProcess, named name: String) -> Bool
+}
+
+// MARK: End action: sleep
+
+/// Puts the Mac to sleep for the end action `sleep`, through the no-privilege path (`pmset
+/// sleepnow`, after the policy released every hold). No Automation consent, no sudo. Production
+/// and dry run live in LastTrackPower; tests use `RecordingSystemSleep`.
+public protocol SystemSleeping: Sendable {
+    func sleepNow() async -> ShutdownTierResult
+}
+
+/// Test double: counts the requests, answers `.loggedOnly`.
+public final class RecordingSystemSleep: SystemSleeping {
+    private let count = Locked(0)
+
+    public init() {}
+
+    public func sleepNow() async -> ShutdownTierResult {
+        count.withLock { $0 += 1 }
+        return ShutdownTierResult(tier: .sleepNow, outcome: .loggedOnly)
+    }
+
+    public var requests: Int { count.withLock { $0 } }
+}
+
+// MARK: Display
+
+/// Holds or releases the `PreventUserIdleDisplaySleep` assertion (`Settings.keepDisplayOn`). Needs no
+/// privilege and writes no power setting. Production and dry run live in LastTrackPower.
+public protocol DisplayHolding: Sendable {
+    func setDisplayHold(_ held: Bool) throws
+}
+
+/// Test double: remembers every call.
+public final class RecordingDisplayHold: DisplayHolding {
+    private let calls = Locked<[Bool]>([])
+
+    public init() {}
+
+    public func setDisplayHold(_ held: Bool) throws { calls.withLock { $0.append(held) } }
+    public var history: [Bool] { calls.withLock { $0 } }
+    public var isHeld: Bool { history.last ?? false }
+}
+
+// MARK: Screen lock
+
+public enum ScreenLockOutcome: Equatable, Sendable {
+    /// The login framework's immediate-lock call ran.
+    case locked
+    /// That call could not be resolved at run time: the display was put to sleep instead.
+    case displaySlept
+    /// Dry run or test: nothing happened.
+    case loggedOnly
+    case failed(String)
+}
+
+/// Locks the screen when the lid closes during this app's lid-closed hold (`PolicyEffect.lockScreen`).
+/// Production lives in LastTrackPower and is never called by a test or an agent: the real lock is
+/// one of the owner's manual checks. Dry run logs; tests use `RecordingScreenLocker`.
+public protocol ScreenLocking: Sendable {
+    func lockScreen() -> ScreenLockOutcome
+    /// Whether the Mac asks for the password immediately after sleep or the screen saver, when that
+    /// can be read without privilege; nil when it cannot be told. For doctor.
+    func passwordRequiredImmediately() -> Bool?
+}
+
+/// Test double: counts the locks.
+public final class RecordingScreenLocker: ScreenLocking {
+    private let count = Locked(0)
+    public let passwordAnswer: Bool?
+
+    public init(passwordRequiredImmediately: Bool? = nil) { passwordAnswer = passwordRequiredImmediately }
+
+    public func lockScreen() -> ScreenLockOutcome {
+        count.withLock { $0 += 1 }
+        return .loggedOnly
+    }
+
+    public func passwordRequiredImmediately() -> Bool? { passwordAnswer }
+    public var locks: Int { count.withLock { $0 } }
+}
+
+// MARK: Notifications
+
+/// The system notification centre. Production lives in LastTrackApp (UserNotifications); a dry run
+/// uses `LoggingNotifier`, tests `RecordingNotifier`.
+public protocol Notifying: Sendable {
+    /// The current permission, read without asking.
+    func authorization() async -> NotificationAuthorization
+    /// Asks for the permission. Called only from the Settings click that turns notifications on,
+    /// never from a tick, a control request or a test.
+    func requestAuthorization() async -> NotificationAuthorization
+    /// Posts one notification (the caller already checked `NotificationEvent.isEnabled`). Does
+    /// nothing when the permission is missing.
+    func post(_ event: NotificationEvent, text: NotificationText) async
+    /// Called on the main actor when the owner clicks a notification: the app opens the panel.
+    func setClickHandler(_ handler: @escaping @MainActor @Sendable () -> Void)
+}
+
+/// Dry run: every notification is one log line (event codes only, never a session name).
+public final class LoggingNotifier: Notifying {
+    public let log: any EventLogging
+
+    public init(log: any EventLogging) { self.log = log }
+
+    public func authorization() async -> NotificationAuthorization { .unavailable }
+
+    public func requestAuthorization() async -> NotificationAuthorization {
+        log.log("dry-run: notification permission request")
+        return .unavailable
+    }
+
+    public func post(_ event: NotificationEvent, text: NotificationText) async {
+        log.log("dry-run: notification \(event.logLine)")
+    }
+
+    public func setClickHandler(_ handler: @escaping @MainActor @Sendable () -> Void) {}
+}
+
+/// Test double: remembers what was posted and how often the permission was asked for.
+public final class RecordingNotifier: Notifying {
+    private struct State {
+        var authorization: NotificationAuthorization
+        var posted: [NotificationEvent] = []
+        var requests = 0
+        var handler: (@MainActor @Sendable () -> Void)?
+    }
+
+    private let state: Locked<State>
+
+    public init(authorization: NotificationAuthorization = .authorized) {
+        state = Locked(State(authorization: authorization))
+    }
+
+    public func authorization() async -> NotificationAuthorization { state.withLock { $0.authorization } }
+
+    public func requestAuthorization() async -> NotificationAuthorization {
+        state.withLock {
+            $0.requests += 1
+            return $0.authorization
+        }
+    }
+
+    public func post(_ event: NotificationEvent, text: NotificationText) async {
+        state.withLock {
+            if $0.authorization == .authorized { $0.posted.append(event) }
+        }
+    }
+
+    public func setClickHandler(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        state.withLock { $0.handler = handler }
+    }
+
+    public var posted: [NotificationEvent] { state.withLock { $0.posted } }
+    public var authorizationRequests: Int { state.withLock { $0.requests } }
+    /// Simulates a click on a notification.
+    @MainActor public func click() { state.withLock { $0.handler }?() }
+}
+
+// MARK: Bringing a session's app to the front
+
+/// Brings the application that owns a session to the front: walks up the parent processes from
+/// `pid` to the first regular application (a terminal, an editor) and activates it. Needs no
+/// permission; does nothing when there is none. Production lives in LastTrackApp (AppKit).
+public protocol ApplicationActivating: Sendable {
+    /// True when an application was activated.
+    @discardableResult
+    func activateApplication(owning pid: Int32) -> Bool
+}
+
+/// Dry run: logs the pid it would have started from.
+public struct LoggingApplicationActivator: ApplicationActivating {
+    public let log: any EventLogging
+
+    public init(log: any EventLogging) { self.log = log }
+
+    public func activateApplication(owning pid: Int32) -> Bool {
+        log.log("dry-run: activate the application owning pid \(pid)")
+        return false
+    }
+}
+
+/// Test double: remembers the pids.
+public final class RecordingApplicationActivator: ApplicationActivating {
+    private let pids = Locked<[Int32]>([])
+
+    public init() {}
+
+    public func activateApplication(owning pid: Int32) -> Bool {
+        pids.withLock { $0.append(pid) }
+        return true
+    }
+
+    public var activated: [Int32] { pids.withLock { $0 } }
 }

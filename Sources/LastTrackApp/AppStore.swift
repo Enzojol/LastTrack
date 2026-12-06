@@ -387,6 +387,18 @@ final class AppStore {
 
         case .log(let line):
             log.log(line)
+
+        case .sleep, .holdDisplayAssertion, .lockScreen, .notify:
+            // F1, F9, F10 and F4: the policy does not emit these yet; the app lane executes them
+            // through `dependencies.sleeper`, `displayHold`, `screenLocker` and `notifier`. A
+            // notification's text never goes to the log (it may name a session).
+            let name = switch effect {
+            case .sleep: "sleep"
+            case .holdDisplayAssertion: "display hold"
+            case .lockScreen: "lock screen"
+            default: "notify"
+            }
+            log.log("effect not handled yet: \(name)")
         }
     }
 
@@ -675,6 +687,14 @@ final class AppStore {
                 return .failure(.refused, text.dryRunRequiredReply)
             }
             return await respond(to: inner.unwrapped, language: language)
+        case .config, .startManualHold, .stopManualHold, .setConfig:
+            // F2 and F11: the app lane answers these (`ConfigReport`, the manual hold, the
+            // end-action lock during a countdown).
+            return .failure(.notImplemented, text.notImplementedYet(request.name))
+        case .armShutdown(_, .sleep?):
+            // F1: refused until the policy carries the action, so a request for sleep can never
+            // arm a shutdown.
+            return .failure(.notImplemented, text.notImplementedYet("shutdown arm --action sleep"))
         case .setLidAwake, .setKeepAwakeWhileWorking, .armShutdown, .disarmShutdown, .cancelCountdown:
             if case .setLidAwake(true, _) = request {
                 if privilege != .installed { await refreshPrivilege() }
