@@ -165,7 +165,7 @@ lasttrack agents --json | jq '.agentCount'
 lasttrack awake on                    # keep the Mac awake lid closed, while agents work
 lasttrack awake on --always           # ... or until you run: lasttrack awake off
 lasttrack awake idle off              # allow idle sleep again while agents work
-lasttrack shutdown arm --grace 300    # shut down 5 minutes after the last agent finishes
+lasttrack shutdown arm --grace 300    # 5 minutes after the last agent finishes, the saved action (shutdown unless changed)
 lasttrack shutdown arm --action sleep # arm, and sleep rather than shut down (the choice sticks)
 lasttrack shutdown disarm             # change your mind
 lasttrack hold for 2h                 # keep the Mac awake for two hours (24 h at most), agents or not

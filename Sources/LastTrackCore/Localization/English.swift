@@ -220,8 +220,8 @@ public struct English: Localization {
         ]),
         HelpEntry("awake idle on|off", ["prevent idle sleep while agents work (on by default,", "needs no permission)"]),
         HelpEntry("shutdown arm [--grace <seconds>] [--action shutdown|sleep]", [
-            "shut the Mac down when the last agent is done, or put it",
-            "to sleep (--action sleep, which also becomes the setting)",
+            "when the last agent is done, run the saved end action (shut",
+            "down unless changed); --action picks it and saves it",
         ]),
         HelpEntry("shutdown disarm", ["disarm the shutdown"]),
         HelpEntry("shutdown cancel", ["cancel a running countdown (and disarm)"]),
@@ -244,7 +244,10 @@ public struct English: Localization {
             "with the language.",
         ]),
         HelpEntry("--grace", ["time with no agent before the 60 s countdown (0 to 3600, default 120)."]),
-        HelpEntry("--action", ["what the switch does at zero: shutdown or sleep. It becomes the setting."]),
+        HelpEntry("--action", [
+            "what the switch does at zero: shutdown or sleep. It becomes the setting;",
+            "without it, the saved setting is used.",
+        ]),
         HelpEntry("--timeout", ["give up waiting after this many seconds (exit 1)."]),
         HelpEntry("--dry-run", [
             "talk to an instance started with \(LastTrackVersion.appExecutableName) --dry-run (its own socket), never",

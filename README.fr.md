@@ -154,7 +154,7 @@ lasttrack agents --json | jq '.agentCount'
 lasttrack awake on                    # garder le Mac éveillé capot fermé, pendant le travail
 lasttrack awake on --always           # ... ou jusqu'à : lasttrack awake off
 lasttrack awake idle off              # autoriser de nouveau la veille pendant le travail
-lasttrack shutdown arm --grace 300    # éteindre 5 minutes après la fin du dernier agent
+lasttrack shutdown arm --grace 300    # 5 minutes après la fin du dernier agent, l'action enregistrée (extinction sauf changement)
 lasttrack shutdown arm --action sleep # armer, et mettre en veille plutôt qu'éteindre (le choix reste)
 lasttrack shutdown disarm             # changer d'avis
 lasttrack hold for 2h                 # garder le Mac éveillé deux heures (24 h au plus), avec ou sans agent

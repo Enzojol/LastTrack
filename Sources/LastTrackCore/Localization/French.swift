@@ -243,8 +243,8 @@ public struct French: Localization {
             "agents (activé par défaut, sans autorisation)",
         ]),
         HelpEntry("shutdown arm [--grace <secondes>] [--action shutdown|sleep]", [
-            "éteindre le Mac quand le dernier agent a fini, ou le mettre",
-            "en veille (--action sleep, qui devient aussi le réglage)",
+            fr("quand le dernier agent a fini, lancer l’action de fin"),
+            fr("réglée (extinction par défaut) ; --action la choisit et la garde"),
         ]),
         HelpEntry("shutdown disarm", ["désarmer l’extinction"]),
         HelpEntry("shutdown cancel", ["annuler un compte à rebours en cours (et désarmer)"]),
@@ -267,7 +267,10 @@ public struct French: Localization {
             "textes ne changent pas avec la langue.",
         ]),
         HelpEntry("--grace", ["délai sans agent avant le compte à rebours de 60 s (0 à 3600, 120 par défaut)."]),
-        HelpEntry("--action", [fr("ce que fait l’interrupteur à zéro : shutdown ou sleep. Devient le réglage.")]),
+        HelpEntry("--action", [
+            fr("ce que fait l’interrupteur à zéro : shutdown ou sleep. Devient le réglage ;"),
+            "sans cette option, le réglage enregistré s’applique.",
+        ]),
         HelpEntry("--timeout", ["abandonne l’attente après ce nombre de secondes (sortie 1)."]),
         HelpEntry("--dry-run", [
             "parle à une instance lancée avec \(LastTrackVersion.appExecutableName) --dry-run (son propre socket),",

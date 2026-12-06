@@ -276,6 +276,28 @@ private func actions(_ effects: [PolicyEffect]) -> [PolicyEffect] {
         #expect(sim.times(of: .sleep) == [82_860])
     }
 
+    @Test func aPlainArmUsesTheSavedActionAndAnExplicitOneOverridesIt() {
+        // `--action` is saved: a plain arm later repeats it, so the skill always names the action.
+        var sim = Sim(Settings(grace: 0))
+        sim.work = busy
+        sim.step([.armShutdown(grace: nil, action: .sleep)])
+        sim.t += 2
+        sim.step([.disarmShutdown])
+        sim.t += 2
+        sim.step([.armShutdown(grace: nil)])
+        sim.work = nobody
+        sim.run(until: 100)
+        #expect(sim.times(of: .sleep).count == 1 && sim.times(of: .shutdown).isEmpty)
+
+        sim.work = busy
+        sim.t += 2
+        sim.step([.armShutdown(grace: nil, action: .shutdown)])
+        sim.work = nobody
+        sim.run(until: 300)
+        #expect(sim.times(of: .shutdown).count == 1 && sim.times(of: .sleep).count == 1)
+        #expect(sim.settings.endAction == .shutdown)
+    }
+
     @Test func armingWithAnActionSavesItAndTheCountdownKeepsIt() throws {
         var sim = Sim(Settings(grace: 0))
         sim.work = busy
