@@ -16,7 +16,7 @@ import Synchronization
 ///   path component of `cwd`. The transcript is read incrementally: only bytes appended since the
 ///   previous scan are read, and only short `ai-title` lines are parsed.
 /// - Agent-tool subagent (`<sessionId>/subagents/agent-<id>.meta.json`): running while its meta
-///   lacks `finished: true`.
+///   has neither `finished: true` nor `stoppedByUser: true` (the latter is removed on resume).
 /// - Workflow agent (`subagents/workflows/wf_<run>/`): running while the run has no
 ///   `<sessionId>/workflows/wf_<run>.json` summary and the journal has `started` without `result`
 ///   or `failed` for it (a `failed` ends that agent id only; see `JournalCacheEntry.apply`).
@@ -298,7 +298,7 @@ public final class SessionScanner: Sendable {
             let logStat = FileProbe.info(logPath)
             guard isActive(lastWrite: logStat?.modified ?? metaStat?.modified, session: session, now: now),
                   let meta = agentMeta(path: metaPath, info: metaStat, state: &state),
-                  !meta.finished
+                  !meta.isDone
             else { continue }
             children.append(AgentChild(
                 id: id,

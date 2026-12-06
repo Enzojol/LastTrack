@@ -64,3 +64,28 @@ private func running(_ lines: [String]) -> [String] {
 
     #expect(try #require(scanner.scan().session(pid: 45)).children.map(\.id) == ["r2"])
 }
+
+@Test func anAgentStoppedByTheUserIsNotListedUntilItIsResumed() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    let session = "55555555-0000-4000-8000-000000000005"
+    try home.write("sessions/46.json", #"{"pid":46,"sessionId":"\#(session)","cwd":"/w/s","status":"busy"}"#)
+    let meta = "projects/-w-s/\(session)/subagents/agent-s0000000000000001.meta.json"
+    try home.write(meta, #"{"agentType":"general-purpose","description":"stopped one","stoppedByUser":true}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [46]), clock: ManualWallClock(FixtureHome.now))
+
+    #expect(try #require(scanner.scan().session(pid: 46)).children.isEmpty)
+
+    // A resume rewrites the meta without the flag.
+    try home.write(meta, #"{"agentType":"general-purpose","description":"stopped one, resumed"}"#)
+
+    #expect(try #require(scanner.scan().session(pid: 46)).children.map(\.id) == ["s0000000000000001"])
+}
+
+@Test func stoppedByUserIsParsedAndCountsAsDone() throws {
+    let stopped = try #require(AgentMeta.parse(Data(#"{"stoppedByUser":true,"sweptByStop":true}"#.utf8)))
+    #expect(stopped.isDone)
+    #expect(!stopped.finished)
+    let swept = try #require(AgentMeta.parse(Data(#"{"sweptByStop":true}"#.utf8)))
+    #expect(!swept.isDone)
+}

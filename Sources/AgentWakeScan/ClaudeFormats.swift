@@ -53,6 +53,12 @@ struct AgentMeta: Equatable, Sendable {
     var workflowPhase: String?
     /// Only Agent-tool metas carry it; workflow metas never do.
     var finished: Bool
+    /// Written (only when true) once the user stopped the agent; dropped from the meta when the
+    /// agent is resumed. `sweptByStop` is ignored on purpose: nothing shows a resume clears it.
+    var stoppedByUser: Bool = false
+
+    /// The agent has ended: it finished, or the user stopped it.
+    var isDone: Bool { finished || stoppedByUser }
 
     static func parse(_ data: Data) -> AgentMeta? {
         guard let object = JSONValue.object(data) else { return nil }
@@ -60,7 +66,8 @@ struct AgentMeta: Equatable, Sendable {
             agentType: JSONValue.string(object["agentType"]),
             description: JSONValue.string(object["description"]),
             workflowPhase: JSONValue.string(object["workflowPhase"]),
-            finished: JSONValue.bool(object["finished"]) ?? false
+            finished: JSONValue.bool(object["finished"]) ?? false,
+            stoppedByUser: JSONValue.bool(object["stoppedByUser"]) ?? false
         )
     }
 }
