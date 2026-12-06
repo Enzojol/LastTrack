@@ -26,16 +26,16 @@ DOMAIN="gui/$(id -u)"
 if [[ "${1:-}" == "--rebuild" || ! -d "$BUILT" ]]; then
     "$ROOT/scripts/build-app.sh"
 fi
-[[ -x "$BUILT/Contents/MacOS/AgentWakeApp" ]] || { echo "build/AgentWake.app est incomplet" >&2; exit 1; }
-[[ -f "$SKILL_SRC/SKILL.md" ]] || { echo "skill introuvable : $SKILL_SRC" >&2; exit 1; }
+[[ -x "$BUILT/Contents/MacOS/AgentWakeApp" ]] || { echo "build/AgentWake.app is incomplete: run scripts/build-app.sh" >&2; exit 1; }
+[[ -f "$SKILL_SRC/SKILL.md" ]] || { echo "skill not found: $SKILL_SRC" >&2; exit 1; }
 
 # Refuse to replace a skill folder or CLI that is not ours.
 if [[ -e "$SKILL_LINK" && ! -L "$SKILL_LINK" ]]; then
-    echo "$SKILL_LINK existe déjà et n'est pas un lien : retirez-le d'abord" >&2
+    echo "$SKILL_LINK already exists and is not a link: remove it first" >&2
     exit 1
 fi
 if [[ -e "$CLI_LINK" && ! -L "$CLI_LINK" ]]; then
-    echo "$CLI_LINK existe déjà et n'est pas un lien : retirez-le d'abord" >&2
+    echo "$CLI_LINK already exists and is not a link: remove it first" >&2
     exit 1
 fi
 
@@ -47,7 +47,7 @@ for _ in $(seq 1 50); do
     sleep 0.2
 done
 if pgrep -x AgentWakeApp >/dev/null; then
-    echo "AgentWake ne s'est pas arrêté : quittez-le puis relancez l'installation" >&2
+    echo "AgentWake did not stop: quit it, then run the install again" >&2
     exit 1
 fi
 
@@ -92,7 +92,7 @@ ln -sfn "$APP/Contents/MacOS/agentwake" "$CLI_LINK"
 echo "cli      : $CLI_LINK"
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) echo "           (ajoutez $BIN_DIR à votre PATH pour taper simplement « agentwake »)" ;;
+    *) echo "           (add $BIN_DIR to your PATH to type just \"agentwake\")" ;;
 esac
 
 mkdir -p "$(dirname "$SKILL_LINK")"
@@ -101,4 +101,4 @@ echo "skill    : $SKILL_LINK"
 
 # RunAtLoad starts the app now.
 launchctl bootstrap "$DOMAIN" "$PLIST"
-echo "AgentWake est lancé. Il démarre toujours désarmé ; l'autorisation se donne depuis le menu."
+echo "AgentWake is running. It always starts disarmed; the administrator permission is granted from its menu."

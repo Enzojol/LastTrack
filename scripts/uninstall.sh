@@ -47,7 +47,7 @@ for _ in $(seq 1 50); do
     sleep 0.2
 done
 if pgrep -x AgentWakeApp >/dev/null; then
-    echo "AgentWake ne s'est pas arrêté : quittez-le puis relancez la désinstallation" >&2
+    echo "AgentWake did not stop: quit it, then run the uninstall again" >&2
     exit 1
 fi
 
@@ -58,12 +58,12 @@ if [[ -x "$APP/Contents/MacOS/AgentWakeApp" ]]; then
     "$APP/Contents/MacOS/AgentWakeApp" "${cleanup_args[@]}" || CLEANUP_OK=0
 else
     if [[ -n "$(owned_flags)" ]]; then
-        echo "L'app est absente mais AgentWake possède encore SleepDisabled = 1." >&2
-        echo "À faire à la main : sudo pmset -a disablesleep 0 ; rm \"$SUPPORT\"/sleep-disabled-owned*" >&2
+        echo "The app is gone but AgentWake still owns SleepDisabled = 1." >&2
+        echo "To do by hand: sudo pmset -a disablesleep 0 ; rm \"$SUPPORT\"/sleep-disabled-owned*" >&2
         CLEANUP_OK=0
     fi
     if [[ $KEEP_PRIVILEGE -eq 0 && -e "$BOOT_RESET" ]]; then
-        echo "L'app est absente : à retirer à la main : sudo rm $BOOT_RESET /etc/sudoers.d/agentwake" >&2
+        echo "The app is gone; remove by hand: sudo rm $BOOT_RESET /etc/sudoers.d/agentwake" >&2
         CLEANUP_OK=0
     fi
 fi
@@ -85,8 +85,8 @@ if [[ $PURGE -eq 1 ]]; then
 fi
 
 if [[ $CLEANUP_OK -eq 1 ]]; then
-    echo "AgentWake est désinstallé."
+    echo "AgentWake is uninstalled."
 else
-    echo "AgentWake est désinstallé, avec les avertissements ci-dessus." >&2
+    echo "AgentWake is uninstalled, with the warnings above." >&2
     exit 1
 fi
