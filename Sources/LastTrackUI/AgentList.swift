@@ -43,6 +43,7 @@ struct AgentList: View {
     static let rowPadding: CGFloat = 6
 
     @Environment(\.staticRender) private var staticRender
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var rowIDs: [String] {
         state.sessions.flatMap { [$0.id] + $0.children.map(\.id) } + state.waiting.map(\.id)
@@ -59,7 +60,6 @@ struct AgentList: View {
                 ViewThatFits(in: .vertical) {
                     content
                     ScrollView(.vertical) { content }
-                        .softBottomScrollEdge()
                 }
                 .frame(maxHeight: Self.maxHeight)
             }
@@ -68,7 +68,7 @@ struct AgentList: View {
         // rest of the panel and keeps the panel's spacing above and below.
         .padding(.horizontal, -Self.rowInset)
         .padding(.vertical, -Self.rowPadding)
-        .animation(.snappy, value: rowIDs)
+        .animation(reduceMotion ? nil : .snappy, value: rowIDs)
     }
 
     private var content: some View {
@@ -364,7 +364,7 @@ struct RowMarks: Equatable {
 
     init(kind: AgentKind, source: SessionSource, profile: String?, in state: PopoverState) {
         let strings = L10n.current
-        badge = state.showsToolBadges ? strings.agentKindBadge(kind) : nil
+        badge = state.showsToolBadges ? strings.agentKindMark(kind) : nil
         toolName = state.showsToolBadges ? strings.agentKindName(kind) : nil
         self.profile = state.showsProfiles ? profile : nil
         processOnly = source == .process
@@ -384,7 +384,7 @@ struct RowMarks: Equatable {
         processOnly ? [L10n.current.processOnlyNote] : []
     }
 
-    /// The one mark after the name. With both a tool and a folder it reads "CLAUDE · work" (the
+    /// The one mark after the name. With both a tool and a folder it reads "Claude · work" (the
     /// default folder adds nothing), so the session's name, the row's main information, keeps the
     /// room; a folder is the owner's own name and is cut to `maxMarkLength`.
     var shown: String? {
@@ -489,16 +489,5 @@ private struct OwnerAppClick: ViewModifier {
             .onHover { hovering = $0 && pid > 0 }
             .onTapGesture { if pid > 0 { onShowApp(pid) } }
             .help(tooltip)
-    }
-}
-
-private extension View {
-    /// The soft scroll edge exists from macOS 26; older systems keep the plain edge.
-    @ViewBuilder func softBottomScrollEdge() -> some View {
-        if #available(macOS 26, *) {
-            scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            self
-        }
     }
 }

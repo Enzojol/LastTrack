@@ -9,6 +9,8 @@ struct SwitchesSection: View {
     let model: PanelModel
     let actions: PopoverActions
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.switchesSection, dryRun: state.dryRun))
@@ -17,9 +19,11 @@ struct SwitchesSection: View {
                 onChange: { actions.setShutdownArmed($0) },
                 onRequestPermission: {},
                 onResetSleep: {},
-                onCancelPending: { actions.cancelCountdown() },
-                selector: model.selector,
-                onSelect: { actions.setEndAction($0) })
+                onCancelPending: { actions.cancelCountdown() })
+            // The choice spans the row and sits as far from the row above as from the one below.
+            EndActionSelector(
+                action: model.selector.action, locked: model.selector.locked, onChange: { actions.setEndAction($0) })
+                .padding(.top, Metrics.sectionSpacing)
             if let line = model.consentLine {
                 WarningLine(text: line)
                     .padding(.top, Metrics.sectionSpacing)
@@ -38,7 +42,7 @@ struct SwitchesSection: View {
                     .transition(.rowFade)
             }
         }
-        .animation(.snappy, value: model)
+        .animation(reduceMotion ? nil : .snappy, value: model)
     }
 }
 
@@ -71,22 +75,20 @@ private struct SwitchRow: View {
     let onRequestPermission: @MainActor () -> Void
     let onResetSleep: @MainActor () -> Void
     let onCancelPending: @MainActor () -> Void
-    /// The end-action switch only: its choice, on its own line under the detail.
-    var selector: PanelModel.Selector? = nil
-    var onSelect: @MainActor (EndAction) -> Void = { _ in }
+
+    /// The gap between a row's lines, and before its buttons.
+    private static let lineGap: CGFloat = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Self.lineGap) {
+            // Line one: the title, and the switch centred on it.
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.title)
-                        .font(.switchTitle)
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHidden(true)
-                    primaryLine
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(model.title)
+                    .font(.switchTitle)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
                 Toggle(model.title, isOn: Binding(get: { model.isOn }, set: { onChange($0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -94,15 +96,14 @@ private struct SwitchRow: View {
                     .accessibilityLabel(model.title)
                     .accessibilityValue(model.detail.text)
             }
-            if let selector {
-                EndActionSelector(action: selector.action, locked: selector.locked, onChange: onSelect)
-            }
+            // Line two: the state, across the row's full width.
+            stateLine
             actions
         }
     }
 
     /// The line under the title: the state mark, then the state in words, or the permission link.
-    private var primaryLine: some View {
+    private var stateLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             if model.indicator != .off {
                 StateMark(indicator: model.indicator, caution: model.caution)
@@ -123,6 +124,7 @@ private struct SwitchRow: View {
                     .accessibilityHint(L10n.current.permissionPromptHelp)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func stateText(_ text: String, caution: Bool) -> some View {

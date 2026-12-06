@@ -49,7 +49,7 @@ struct PanelHeader: View {
 
     @ViewBuilder private func badgeView(_ badge: PanelModel.Badge) -> some View {
         let capsule = BadgeCapsule(
-            symbol: badge.kind.symbol, text: badge.word, detail: badge.detail, caution: badge.caution)
+            symbol: badge.kind.symbol, text: badge.text, detail: badge.detail, caution: badge.caution)
         if badge.kind == .manualHold, let spoken = model.manualHoldAccessibility {
             // The switches already say what the other badges show; the manual hold has no switch,
             // so its badge speaks.
@@ -72,19 +72,6 @@ extension PanelModel.Badge.Kind {
         case .sleep: "moon.fill"
         case .manualHold: "cup.and.saucer.fill"
         case .dryRun: "testtube.2"
-        }
-    }
-}
-
-extension PanelModel.Badge {
-    /// The badge's word in sentence case: the sleep and dry-run badges take the words the app uses
-    /// for those states in running text, since the model's words for them are the selector's
-    /// capitals.
-    var word: String {
-        switch kind {
-        case .sleep: L10n.current.rowEndActionSleep
-        case .dryRun: L10n.current.rowDryRun
-        case .agents, .lidHold, .shutdown, .manualHold: text
         }
     }
 }

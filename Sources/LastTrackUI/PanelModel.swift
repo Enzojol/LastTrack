@@ -1,3 +1,4 @@
+import Foundation
 import LastTrackCore
 
 /// What the menu-bar panel shows for a `PopoverState`, decided in one place so every state has a
@@ -17,6 +18,7 @@ struct PanelModel: Equatable {
         }
 
         var kind: Kind
+        /// The word the badge draws, in sentence case.
         var text: String
         /// The state is on; only active badges show.
         var active: Bool
@@ -51,7 +53,7 @@ struct PanelModel: Equatable {
         case alert(String)
         /// The lid rule is missing: the line is a button that opens the administrator prompt.
         case permissionLink(String)
-        /// SleepDisabled stuck at 1: the warning, then "Restore sleep" and "reinstall permission".
+        /// SleepDisabled stuck at 1: the warning, then "Restore sleep" and "Reinstall permission".
         case stuck(String)
         /// A fired shutdown's follow-up will put the Mac to sleep: the line, then "Cancel".
         case pending(String)
@@ -120,7 +122,7 @@ struct PanelModel: Equatable {
         // "sleep" while that is the action.
         let endBadge = state.endAction == .shutdown
             ? Badge(kind: .shutdown, text: strings.rowShutdown, active: shutdownLit, caution: true)
-            : Badge(kind: .sleep, text: strings.endActionSelectorLabel(.sleep), active: shutdownLit, caution: true)
+            : Badge(kind: .sleep, text: strings.rowEndActionSleep, active: shutdownLit, caution: true)
         badges = [
             Badge(kind: .agents, text: strings.agentsSection, active: state.agentCount > 0, caution: false),
             Badge(kind: .lidHold, text: strings.rowLidClosed, active: state.lidAwake == .holding, caution: false),
@@ -128,13 +130,13 @@ struct PanelModel: Equatable {
         ]
         if let hold = state.manualHold {
             badges.append(Badge(
-                kind: .manualHold, text: strings.manualHoldLegend, active: true, caution: false, detail: hold.remaining))
+                kind: .manualHold, text: strings.manualHoldBadge, active: true, caution: false, detail: hold.remaining))
             manualHoldAccessibility = strings.manualHoldAccessibility(remaining: hold.remaining)
         } else {
             manualHoldAccessibility = nil
         }
         if state.dryRun {
-            badges.append(Badge(kind: .dryRun, text: strings.dryRunBadge, active: true, caution: true))
+            badges.append(Badge(kind: .dryRun, text: strings.rowDryRun, active: true, caution: true))
         }
         showsAgents = !state.isEmpty
         if showsAgents {
@@ -181,17 +183,25 @@ struct PanelModel: Equatable {
             title: strings.lidAwakeSwitchTitle, isOn: state.lidAwake.switchIsOn, indicator: lidIndicator,
             caution: false, detail: lidDetail)
 
-        consentLine = state.automationConsentLine
-        problemLine = state.controlSocketProblem
+        consentLine = state.automationConsentLine.map(Self.keepingProductName)
+        problemLine = state.controlSocketProblem.map(Self.keepingProductName)
         // With nobody listed, the manual hold is what prevents idle sleep: the line says so
         // rather than blaming agents.
         idleSleepLine = state.idleSleepLine.map { line in
-            state.manualHold != nil && state.isEmpty ? strings.manualHoldPreventsSleepLine : line
+            Self.keepingProductName(state.manualHold != nil && state.isEmpty ? strings.manualHoldPreventsSleepLine : line)
         }
         powerLine = state.power.summary
         selector = Selector(action: state.endAction, locked: state.endActionLocked)
         notificationHint = state.showsNotificationHint
-        uncertainLine = state.uncertainLine
-        displayHeldLine = state.displayHeldLine
+        uncertainLine = state.uncertainLine.map(Self.keepingProductName)
+        displayHeldLine = state.displayHeldLine.map(Self.keepingProductName)
+    }
+
+    /// The text with the product name's space made a no-break space, so a line never breaks inside
+    /// the name. The words themselves stay as the language tables write them.
+    static func keepingProductName(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: LastTrackVersion.appName,
+            with: LastTrackVersion.appName.replacingOccurrences(of: " ", with: "\u{00A0}"))
     }
 }

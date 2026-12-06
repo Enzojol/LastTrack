@@ -41,7 +41,7 @@ public struct English: Localization {
     public let menuAccessibility = "\(app) menu"
     public let nobodyAtWork = "Nobody at work"
     public let standbyCanSleep = "The Mac can sleep."
-    public let standbyInvite = "Start a coding agent and it plays here."
+    public let standbyInvite = "Start a coding agent and it shows up here."
 
     public func agentsAtWork(_ count: Int) -> String {
         "\(count) \(plural(count, "agent", "agents")) at work"
@@ -137,7 +137,7 @@ public struct English: Localization {
 
     public let stuckLine = "The Mac can’t sleep (SleepDisabled=1)"
     public let stuckResetAction = "Restore sleep"
-    public let stuckReinstallAction = "reinstall permission"
+    public let stuckReinstallAction = "Reinstall permission"
     public var stuckDoctorNote: String {
         "\(stuckLine): \(app) set it to 1, but the sudoers rule no longer answers to reset it to 0. Open \(app) and click “\(stuckResetAction)”."
     }
@@ -534,7 +534,7 @@ public struct English: Localization {
 
     // MARK: Manual hold
 
-    public let manualHoldLegend = "Keep awake"
+    public let manualHoldBadge = "Keep awake"
 
     public func manualHoldAccessibility(remaining: String?) -> String {
         remaining.map { "keep awake, \($0) left" } ?? "keep awake until turned off"
@@ -565,6 +565,14 @@ public struct English: Localization {
         case .claudeCode: "CLAUDE"
         case .codex: "CODEX"
         case .other: "OTHER"
+        }
+    }
+
+    public func agentKindMark(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claudeCode: "Claude"
+        case .codex: "Codex"
+        case .other: "Other"
         }
     }
 

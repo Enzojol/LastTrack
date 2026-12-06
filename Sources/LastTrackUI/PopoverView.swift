@@ -7,7 +7,7 @@ public struct PopoverActions: Sendable {
     public var setShutdownArmed: @MainActor @Sendable (Bool) -> Void
     /// Lid-awake switch moved.
     public var setLidAwake: @MainActor @Sendable (Bool) -> Void
-    /// Click on "permission needed" or "reinstall permission": run the install prompt.
+    /// Click on "permission needed" or "Reinstall permission": run the install prompt.
     public var requestPermission: @MainActor @Sendable () -> Void
     /// Click on "Restore sleep" (SleepDisabled stuck at 1): run the prompt that resets it.
     public var resetSleep: @MainActor @Sendable () -> Void

@@ -57,8 +57,8 @@ import Testing
     var model = PanelModel(state)
     #expect(model.lid.detail == .stuck(StuckAwake.line))
     #expect(model.consentLine == AutomationConsent.deniedWarning)
-    #expect(model.problemLine == PopoverState.controlSocketUnavailableLine)
-    #expect(model.badges.last == .init(kind: .dryRun, text: L10n.current.dryRunBadge, active: true, caution: true))
+    #expect(model.problemLine == PanelModel.keepingProductName(PopoverState.controlSocketUnavailableLine))
+    #expect(model.badges.last == .init(kind: .dryRun, text: L10n.current.rowDryRun, active: true, caution: true))
     #expect(model.idleSleepLine != nil)
 
     state = .sampleEmpty()
@@ -157,7 +157,7 @@ import Testing
     state.endAction = .sleep
     let model = PanelModel(state)
     #expect(model.shutdown.title == L10n.current.endActionSwitchTitle(.sleep))
-    #expect(model.badges[2].text == L10n.current.endActionSelectorLabel(.sleep))
+    #expect(model.badges[2].text == L10n.current.rowEndActionSleep)
     #expect(model.badges[2].kind == .sleep)
     #expect(model.shutdown.detail == .plain(state.shutdownDetail))
     #expect(model.selector == .init(action: .sleep, locked: false))
@@ -179,11 +179,11 @@ import Testing
     state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
     let model = PanelModel(state)
     let badge = model.badges.first { $0.kind == .manualHold }
-    #expect(badge?.text == L10n.current.manualHoldLegend)
+    #expect(badge?.text == L10n.current.manualHoldBadge)
     #expect(badge?.active == true)
     #expect(badge?.detail == "1 h 59")
     // Before the dry-run badge, which stays last.
-    #expect(model.badges.last?.text == L10n.current.dryRunBadge)
+    #expect(model.badges.last?.text == L10n.current.rowDryRun)
     #expect(model.manualHoldAccessibility == L10n.current.manualHoldAccessibility(remaining: "1 h 59"))
     // With nobody listed, the footer blames the hold, not agents, and the Mac cannot sleep.
     #expect(model.idleSleepLine == L10n.current.manualHoldPreventsSleepLine)
@@ -231,7 +231,7 @@ import Testing
 
     state.showsToolBadges = true
     marks = RowMarks(session: codex, in: state)
-    #expect(marks.badge == L10n.current.agentKindBadge(.codex))
+    #expect(marks.badge == L10n.current.agentKindMark(.codex))
     #expect(marks.spoken("billing, working for 1 min") == "billing, working for 1 min, \(L10n.current.agentKindName(.codex))")
     #expect(RowMarks(session: work, in: state).profile == nil)
 
@@ -247,7 +247,7 @@ import Testing
     var state = PopoverState.sampleEmpty()
     state.showsToolBadges = true
     state.showsProfiles = true
-    let badge = L10n.current.agentKindBadge(.claudeCode)
+    let badge = L10n.current.agentKindMark(.claudeCode)
     func mark(_ profile: String?) -> String? {
         RowMarks(session: PopoverState.SessionRow(id: "r", name: "Portfolio redesign", since: Date(), pid: 8, profile: profile), in: state).shown
     }
@@ -324,6 +324,29 @@ import Testing
 }
 
 @Test(arguments: Language.allCases)
+func theProductNameNeverBreaksAcrossLinesInAPanelSentence(language: Language) throws {
+    try Language.withLanguage(language) {
+        var state = PopoverState.sampleEmpty()
+        state.controlSocketUnavailable = true
+        let line = try #require(PanelModel(state).problemLine)
+        #expect(line.contains("Last\u{00A0}Track"))
+        #expect(!line.contains("Last Track"))
+    }
+}
+
+@Test(arguments: Language.allCases)
+func thePanelWritesToolMarksAsTheNamesAreWrittenWhileTheCommandLineKeepsCapitals(language: Language) throws {
+    try Language.withLanguage(language) {
+        let s = L10n.current
+        let marks = AgentKind.allCases.map { s.agentKindMark($0) }
+        #expect(marks == ["Claude", "Codex", language == .french ? "Autre" : "Other"])
+        for kind in AgentKind.allCases {
+            #expect(s.agentKindBadge(kind) == s.agentKindBadge(kind).uppercased(), "the command-line output is unchanged")
+        }
+    }
+}
+
+@Test(arguments: Language.allCases)
 func theBadgeWordsAreSentenceCaseAndTheManualHoldKeepsItsTime(language: Language) throws {
     try Language.withLanguage(language) {
         let s = L10n.current
@@ -332,8 +355,8 @@ func theBadgeWordsAreSentenceCaseAndTheManualHoldKeepsItsTime(language: Language
         state.shutdown = .armed(grace: 120)
         state.dryRun = true
         state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
-        let words = PanelModel(state).shownBadges.map(\.word)
-        #expect(words == [s.rowEndActionSleep, s.manualHoldLegend, s.rowDryRun])
+        let words = PanelModel(state).shownBadges.map(\.text)
+        #expect(words == [s.rowEndActionSleep, s.manualHoldBadge, s.rowDryRun])
         let hold = try #require(PanelModel(state).shownBadges.first { $0.kind == .manualHold })
         #expect(hold.detail == "1 h 59")
     }
