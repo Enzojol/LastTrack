@@ -712,7 +712,33 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
             }
         }
 
-        @Test func aSetThatTimesOutSaysTheRequestMayHaveBeenApplied() async throws {
+        @Test func anOlderAppThatDoesNotKnowTheRequestIsReplacedByTheFileForReadsOnly() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket) { _ in .failure(.badRequest, "Unknown command: config.") }
+        defer { server.stop() }
+        var configured = Settings.defaults
+        configured.grace = 300
+        let stored = configured
+
+        let list = Capture()
+        let code = await run(["config", "list", "--json"], makeEnvironment(socket: socket.path, capture: list, settings: { stored }))
+        #expect(code == 0)
+        let object = try json(list)
+        #expect(object["app"] as? String == "notRunning")
+        #expect((object["settings"] as? [String: Any])?["grace"] as? Int == 300)
+
+        let get = Capture()
+        #expect(await run(["config", "get", "grace"], makeEnvironment(socket: socket.path, capture: get, settings: { stored })) == 0)
+        #expect(get.out == "grace: 5 min\n")
+
+        // A change is never faked: the old app cannot apply it.
+        let set = Capture()
+        let refused = await run(["config", "set", "grace", "10"], makeEnvironment(socket: socket.path, capture: set))
+        #expect(refused == CLIExitCode.usage.rawValue)
+        #expect(set.out.isEmpty)
+    }
+
+    @Test func aSetThatTimesOutSaysTheRequestMayHaveBeenApplied() async throws {
             let socket = TempSocket()
             let server = try startServer(on: socket) { request in
                 if case .setConfig = request { try? await Task.sleep(for: .seconds(2)) }

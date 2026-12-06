@@ -69,7 +69,7 @@ A manual hold lives in the app's memory only: quitting or relaunching the app en
 | `extraClaudeRoots` | Claude Code folders used with `CLAUDE_CONFIG_DIR`, comma-separated absolute or `~/` paths (up to 7); an empty string clears the list |
 | `language` | `system`, `en` or `fr` |
 
-The lid-closed switch, its scope and the idle-sleep prevention keep their own commands (`awake ...`). A value that is not valid exits 2 before the app is contacted, with the rule on stderr. `config set` while a countdown runs refuses a change of `endAction` (exit 3). `config set` always needs the app; `list` and `get` do not.
+The lid-closed switch, its scope and the idle-sleep prevention keep their own commands (`awake ...`). A value that is not valid exits 2 before the app is contacted, with the rule on stderr. `config set` while a countdown runs refuses a change of `endAction` (exit 3). `config set` always needs the app; `list` and `get` do not. An app older than the client does not know `config`: `list` and `get` then read the settings file too (`app` is `notRunning`), while `set` exits 2.
 
 `config list --json`: `{"app":"running","schema":1,"settings":{"endAction":"shutdown","grace":120,...}}` with every key present (`app` is `notRunning` when read from the settings file). Numbers are numbers, switches booleans, lists arrays of strings.
 

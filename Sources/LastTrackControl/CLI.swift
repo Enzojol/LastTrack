@@ -228,9 +228,10 @@ private struct Runner {
 
     // MARK: Settings (`config`)
 
-    /// The app's settings when it answers, else the settings file marked `notRunning`. A reply
-    /// that is not a settings report (an app that does not know the request, a refusal) is
-    /// reported as it is and ends the command: only an absent app is replaced by the file.
+    /// The app's settings when it answers, else the settings file marked `notRunning`. The file
+    /// also stands in for an app older than this client, which answers a request it does not know
+    /// with `badRequest`. Any other reply that is not a settings report (an app that knows the
+    /// request but has not implemented it, a refusal) is reported as it is and ends the command.
     private enum SettingsOutcome {
         case report(ConfigReport)
         case failed(CLIExitCode)
@@ -240,6 +241,7 @@ private struct Runner {
         do {
             let response = try env.client.send(.config, language: replyLanguage(json: json), timeout: env.requestTimeout)
             if response.ok, let config = response.config { return .report(config) }
+            if response.error?.code == .badRequest { return .report(ConfigReport(app: .notRunning, settings: env.settings())) }
             return .failed(refuse(response))
         } catch ControlClientError.appUnreachable {
             return .report(ConfigReport(app: .notRunning, settings: env.settings()))
