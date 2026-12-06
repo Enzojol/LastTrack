@@ -452,3 +452,33 @@ private func pixels(of url: URL) throws -> Data {
     }
     #expect(Set(outputs).count == 3)
 }
+
+// MARK: Brand pages
+
+/// The README banner and the social card draw the display by hand in HTML; their legends and
+/// switch captions must be the words the app prints, or the pictures disagree with the screenshots.
+@Test func theBrandPagesUseTheAppsWords() throws {
+    let source = URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Assets/src", directoryHint: .isDirectory)
+    func matches(_ pattern: String, in text: String) throws -> [String] {
+        let regex = try Regex(pattern)
+        return text.matches(of: regex).compactMap { $0.output[1].substring.map(String.init) }
+    }
+    Language.withLanguage(.english) {
+        let s = L10n.current
+        let legends = [s.agentsSection, s.rowLidClosed, s.rowShutdown].map { $0.uppercased() }
+        for page in ["banner.html", "social.html"] {
+            guard let html = try? String(contentsOf: source.appending(path: page), encoding: .utf8),
+                  let found = try? matches(#"<span class="lg[^"]*">([^<]+)</span>"#, in: html)
+            else {
+                Issue.record("\(page) unreadable")
+                continue
+            }
+            #expect(found.map { $0.uppercased() } == legends, "\(page)")
+        }
+        let banner = (try? String(contentsOf: source.appending(path: "banner.html"), encoding: .utf8)) ?? ""
+        let captions = (try? matches(#"<small>([^<]+)</small>"#, in: banner)) ?? []
+        #expect(captions == [s.shutdownDetail(.armed(grace: 120)), s.lidAwakeDetail(.holding)])
+    }
+}

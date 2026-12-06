@@ -80,6 +80,7 @@ body { font: 600 16px/1.3 var(--lab); color: var(--ink); -webkit-font-smoothing:
 .row { display: grid; grid-template-columns: 10px 1fr auto; column-gap: 14px; align-items: center; padding: 12px 0; }
 .row + .row { border-top: 1px solid rgba(255, 255, 255, .09); box-shadow: 0 -1px 0 rgba(0, 0, 0, .6); }
 .row b { font: 600 18px/1.15 var(--lab); color: var(--print); letter-spacing: .01em; }
+.row small { display: block; margin-top: 3px; font: 500 14px/1.2 var(--lab); color: var(--print-2); letter-spacing: .01em; }
 .led { width: 9px; height: 9px; border-radius: 50%; background: #1a2523; box-shadow: inset 0 1px 1px #000, 0 1px 0 rgba(255, 255, 255, .12); }
 .led.on { background: var(--vfd-core); box-shadow: 0 0 0 1px rgba(91, 242, 212, .5), 0 0 8px 2px rgba(32, 226, 186, .75); }
 .led.am.on { background: var(--amber-hot); box-shadow: 0 0 0 1px rgba(255, 179, 64, .5), 0 0 8px 2px rgba(255, 150, 30, .75); }
