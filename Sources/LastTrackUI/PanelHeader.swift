@@ -11,11 +11,6 @@ struct PanelHeader: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var badges: [PanelModel.Badge] {
-        // The headline already counts the agents.
-        model.badges.filter { $0.active && $0.kind != .agents }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -41,9 +36,9 @@ struct PanelHeader: View {
                         .accessibilityHidden(true)
                 }
             }
-            if !badges.isEmpty {
+            if !model.shownBadges.isEmpty {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(badges, id: \.kind) { badge in
+                    ForEach(model.shownBadges, id: \.kind) { badge in
                         badgeView(badge)
                     }
                 }
@@ -54,7 +49,7 @@ struct PanelHeader: View {
 
     @ViewBuilder private func badgeView(_ badge: PanelModel.Badge) -> some View {
         let capsule = BadgeCapsule(
-            symbol: Self.symbol(badge.kind), text: Self.word(badge), detail: badge.detail, caution: badge.caution)
+            symbol: badge.kind.symbol, text: badge.word, detail: badge.detail, caution: badge.caution)
         if badge.kind == .manualHold, let spoken = model.manualHoldAccessibility {
             // The switches already say what the other badges show; the manual hold has no switch,
             // so its badge speaks.
@@ -65,9 +60,12 @@ struct PanelHeader: View {
             capsule.accessibilityHidden(true)
         }
     }
+}
 
-    static func symbol(_ kind: PanelModel.Badge.Kind) -> String {
-        switch kind {
+extension PanelModel.Badge.Kind {
+    /// The SF Symbol drawn before the badge's word.
+    var symbol: String {
+        switch self {
         case .agents: "person.2.fill"
         case .lidHold: "laptopcomputer"
         case .shutdown: "power"
@@ -76,15 +74,17 @@ struct PanelHeader: View {
         case .dryRun: "testtube.2"
         }
     }
+}
 
+extension PanelModel.Badge {
     /// The badge's word in sentence case: the sleep and dry-run badges take the words the app uses
     /// for those states in running text, since the model's words for them are the selector's
     /// capitals.
-    static func word(_ badge: PanelModel.Badge) -> String {
-        switch badge.kind {
+    var word: String {
+        switch kind {
         case .sleep: L10n.current.rowEndActionSleep
         case .dryRun: L10n.current.rowDryRun
-        case .agents, .lidHold, .shutdown, .manualHold: badge.text
+        case .agents, .lidHold, .shutdown, .manualHold: text
         }
     }
 }

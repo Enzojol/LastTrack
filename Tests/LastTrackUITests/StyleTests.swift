@@ -38,3 +38,41 @@ private let sourcesFolder = URL(filePath: #filePath)
         }
     }
 }
+
+private func resolved(_ color: NSColor, in name: NSAppearance.Name) throws -> (red: Double, green: Double, blue: Double) {
+    let appearance = try #require(NSAppearance(named: name))
+    var components: (Double, Double, Double) = (0, 0, 0)
+    appearance.performAsCurrentDrawingAppearance {
+        let rgb = color.usingColorSpace(.sRGB) ?? color
+        components = (rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
+    }
+    return (components.0, components.1, components.2)
+}
+
+@Test func theCautionOrangeIsDeeperInLightAndDeeperStillWithIncreasedContrast() {
+    #expect(Tone.cautionDarkening(dark: true, increasedContrast: false) == 0)
+    #expect(Tone.cautionDarkening(dark: true, increasedContrast: true) == 0)
+    let light = Tone.cautionDarkening(dark: false, increasedContrast: false)
+    let increased = Tone.cautionDarkening(dark: false, increasedContrast: true)
+    #expect(light > 0)
+    #expect(increased > light)
+}
+
+@Test func theCautionOrangeStaysOrangeInBothAppearances() throws {
+    let system = try resolved(.systemOrange, in: .darkAqua)
+    let dark = try resolved(Tone.cautionColor, in: .darkAqua)
+    let light = try resolved(Tone.cautionColor, in: .aqua)
+    // Dark keeps the system orange; Light is deeper, so small words stay readable on pale glass.
+    #expect(abs(dark.red - system.red) < 0.001 && abs(dark.green - system.green) < 0.001)
+    #expect(light.green < dark.green)
+    for tone in [dark, light] {
+        #expect(tone.red > tone.green && tone.green > tone.blue)
+    }
+}
+
+@Test func theQuietFillTurnsOpaqueWithReduceTransparency() throws {
+    let translucent = NSColor(Tone.quietFill(opaque: false)).usingColorSpace(.sRGB)
+    let opaque = NSColor(Tone.quietFill(opaque: true)).usingColorSpace(.sRGB)
+    #expect(try #require(opaque).alphaComponent == 1)
+    #expect(try #require(translucent).alphaComponent < 1)
+}

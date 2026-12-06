@@ -11,7 +11,10 @@ enum Tone {
     /// Caution: armed, a countdown, a session waiting for you, a warning, a permission needed.
     /// System orange, deepened in Light so small words stay readable on a pale backdrop, and more
     /// under Increase Contrast.
-    static let caution = Color(nsColor: NSColor(name: "LastTrack.caution") { appearance in
+    static let caution = Color(nsColor: cautionColor)
+
+    /// The caution colour as a dynamic `NSColor`, which resolves in the appearance it is drawn in.
+    static let cautionColor = NSColor(name: "LastTrack.caution") { appearance in
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let increased = appearance.bestMatch(from: [
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
@@ -20,9 +23,15 @@ enum Tone {
         appearance.performAsCurrentDrawingAppearance {
             orange = NSColor.systemOrange.usingColorSpace(.sRGB) ?? .systemOrange
         }
-        if dark { return orange }
-        return orange.blended(withFraction: increased ? 0.35 : 0.25, of: .black) ?? orange
-    })
+        let darkening = cautionDarkening(dark: dark, increasedContrast: increased)
+        return darkening == 0 ? orange : orange.blended(withFraction: darkening, of: .black) ?? orange
+    }
+
+    /// How much of black the caution orange takes: none in Dark, a quarter in Light and more
+    /// under Increase Contrast, so small orange words keep their contrast on a pale backdrop.
+    static func cautionDarkening(dark: Bool, increasedContrast: Bool) -> CGFloat {
+        dark ? 0 : (increasedContrast ? 0.35 : 0.25)
+    }
 
     /// Working: the small status mark of a session at work, never text.
     static let working = Color(nsColor: .systemGreen)

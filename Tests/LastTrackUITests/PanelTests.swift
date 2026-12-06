@@ -267,3 +267,75 @@ import Testing
     let tip = RowMarks.tooltip(name: "Audit", cwd: NSHomeDirectory() + "/Code/audit")
     #expect(tip == "Audit\n~/Code/audit")
 }
+
+
+// MARK: Badges
+
+@Test func onlyTheActiveBadgesShowAndNeverTheAgentsOne() {
+    // Nobody at work and nothing on: no badge at all.
+    #expect(PanelModel(.sampleEmpty()).shownBadges.isEmpty)
+
+    // The busy night has agents, the lid held and the shutdown armed: the headline says the agents.
+    let busy = PanelModel(.sampleBusyNight())
+    #expect(busy.badges.contains { $0.kind == .agents && $0.active })
+    #expect(busy.shownBadges.map(\.kind) == [.lidHold, .shutdown])
+    #expect(busy.shownBadges.allSatisfy { $0.active })
+
+    var lidOnly = PopoverState.sampleEmpty()
+    lidOnly.lidAwake = .holding
+    #expect(PanelModel(lidOnly).shownBadges.map(\.kind) == [.lidHold])
+
+    // The lid switch on but holding nothing yet is not a badge.
+    var ready = PopoverState.sampleEmpty()
+    ready.lidAwake = .ready
+    #expect(PanelModel(ready).shownBadges.isEmpty)
+}
+
+@Test func theEndActionBadgeNamesTheActionAndTheDryRunBadgeComesLast() {
+    var state = PopoverState.sampleEmpty()
+    state.shutdown = .armed(grace: 120)
+    #expect(PanelModel(state).shownBadges.map(\.kind) == [.shutdown])
+    state.endAction = .sleep
+    #expect(PanelModel(state).shownBadges.map(\.kind) == [.sleep])
+
+    // A pending follow-up counts as the end action being on.
+    state = .sampleEmpty()
+    state.pendingSleepSecondsLeft = 74
+    #expect(PanelModel(state).shownBadges.map(\.kind) == [.shutdown])
+
+    state = .sampleBusyNight()
+    state.manualHold = ManualHoldDisplay(endsAt: Date() + 600, secondsLeft: 600)
+    state.dryRun = true
+    #expect(PanelModel(state).shownBadges.map(\.kind) == [.lidHold, .shutdown, .manualHold, .dryRun])
+}
+
+@Test func everyBadgeHasItsSymbolAndCautionOnlyForTheEndActionAndTheDryRun() {
+    let symbols: [PanelModel.Badge.Kind: String] = [
+        .lidHold: "laptopcomputer", .shutdown: "power", .sleep: "moon.fill", .manualHold: "cup.and.saucer.fill",
+        .dryRun: "testtube.2",
+    ]
+    for (kind, symbol) in symbols { #expect(kind.symbol == symbol, "\(kind)") }
+
+    var state = PopoverState.sampleBusyNight()
+    state.manualHold = ManualHoldDisplay(endsAt: Date() + 600, secondsLeft: 600)
+    state.dryRun = true
+    let cautions = Dictionary(uniqueKeysWithValues: PanelModel(state).shownBadges.map { ($0.kind, $0.caution) })
+    #expect(cautions == [.lidHold: false, .shutdown: true, .manualHold: false, .dryRun: true])
+}
+
+@Test(arguments: Language.allCases)
+func theBadgeWordsAreSentenceCaseAndTheManualHoldKeepsItsTime(language: Language) throws {
+    try Language.withLanguage(language) {
+        let s = L10n.current
+        var state = PopoverState.sampleEmpty()
+        state.endAction = .sleep
+        state.shutdown = .armed(grace: 120)
+        state.dryRun = true
+        state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
+        let words = PanelModel(state).shownBadges.map(\.word)
+        #expect(words == [s.rowEndActionSleep, s.manualHoldLegend, s.rowDryRun])
+        let hold = try #require(PanelModel(state).shownBadges.first { $0.kind == .manualHold })
+        #expect(hold.detail == "1 h 59")
+    }
+}
+

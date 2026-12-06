@@ -81,6 +81,9 @@ struct PanelModel: Equatable {
     /// The part of the headline after " · " (the waiting hold), on its own smaller line.
     var subline: String?
     var badges: [Badge]
+    /// The badges the panel draws: the active ones, without the agents badge, which the headline
+    /// already says.
+    var shownBadges: [Badge] { badges.filter { $0.active && $0.kind != .agents } }
     /// Sessions are listed (at work, waiting, or of unknown state).
     var showsAgents: Bool
     /// The empty state while nobody is listed (nil otherwise): "the Mac can sleep" only when
