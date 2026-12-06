@@ -18,6 +18,9 @@
 #   COPYRIGHT_YEAR     year in NSHumanReadableCopyright (default 2026, fixed for repeatable builds)
 #   DEVELOPMENT_REGION CFBundleDevelopmentRegion (default en, the base language of the interface)
 #
+# The app icon is Assets/AppIcon.icns, committed; scripts/make-brand.sh redraws it. It goes to
+# Contents/Resources/AppIcon.icns and Info.plist names it with CFBundleIconFile.
+#
 # CFBundleLocalizations lists the languages of `Language` in Sources/LastTrackCore/Localization, so
 # that System Settings offers a per-app language. The strings themselves are Swift code, not
 # .lproj resources.
@@ -28,6 +31,9 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 cd "$ROOT"
+
+ICON_SOURCE="$ROOT/Assets/AppIcon.icns"
+[[ -f "$ICON_SOURCE" ]] || { echo "missing $ICON_SOURCE (scripts/make-brand.sh draws it)" >&2; exit 1; }
 
 VERSION="$(app_version)"
 BUNDLE_ID="$(bundle_identifier)"
@@ -54,7 +60,8 @@ swift build -c release --product "$CLI_NAME"
 BIN="$(swift build -c release --show-bin-path)"
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+cp "$ICON_SOURCE" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$BIN/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE"
 cp "$BIN/$CLI_NAME" "$APP_BUNDLE/Contents/MacOS/$CLI_NAME"
 
@@ -73,6 +80,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>${PRODUCT_NAME}</string>
     <key>CFBundleExecutable</key>
     <string>${APP_EXECUTABLE}</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

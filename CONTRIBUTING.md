@@ -77,7 +77,7 @@ The rules of the design: the policy is pure (no clock, no I/O); everything that 
 
 ## Adding a language
 
-Every string people see, in the app and in the client, lives in `Sources/LastTrackCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no resources). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
+Every string people see, in the app and in the client, lives in `Sources/LastTrackCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no string resources; its only resource is the icon). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
 
 To add a language:
 

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Last Track README banner, 1200 x 400</title>
+<link rel="stylesheet" href="brand.css">
+<style>
+  html, body { width: 1200px; height: 400px; overflow: hidden; }
+  .sheet { width: 1200px; height: 400px; }
+  .lockup { position: absolute; left: 34px; top: 66px; width: 660px; }
+  .lockup .mark { display: flex; align-items: center; gap: 6px; }
+  .lockup img.icon { width: 176px; height: 176px; display: block; }
+  .lockup img.word { width: 452px; display: block; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .8)); }
+  .lockup p { margin: 12px 0 0 26px; width: 590px; text-wrap: balance; font: 600 27px/1.32 var(--lab); letter-spacing: .005em; color: var(--ink);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, .7); }
+
+  .unit { position: absolute; left: 722px; top: 28px; width: 450px; }
+  .unit .vfd { height: 214px; padding: 16px 20px 0; }
+  .unit .top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .unit .hl { font: 900 31px/1 var(--dot); color: var(--vfd-core); text-shadow: 0 0 8px var(--vfd-glow); font-variation-settings: "ROND" 100, "wght" 900; margin: 12px 0 0; }
+  .unit .tracks { margin-top: 12px; border-top: 1px dotted rgba(91, 242, 212, .28); padding-top: 6px; }
+  .unit .trk { height: 36px; --nm: 21px; }
+  .unit .trk .tm { --sh: 22px; }
+  .unit .ctl { margin-top: 12px; }
+  .unit .row { padding: 10px 0 9px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="lockup">
+    <div class="mark">
+      <img class="icon" src="../../build/brand/icon-1024.svg" alt="">
+      <img class="word" src="../../docs/brand/wordmark-ink.svg" alt="Last Track">
+    </div>
+    <p>Keeps your Mac awake while coding agents work, and can shut it down after the last one finishes.</p>
+  </div>
+
+  <div class="unit">
+    <div class="vfd">
+      <div class="top">
+        <div class="legends"><span class="lg on">Awake</span><span class="lg on">Lid closed</span><span class="lg amb on">Auto off</span></div>
+        <div class="eq" data-bars="5,8,6,3,7"></div>
+      </div>
+      <div class="hl">3 agents at work</div>
+      <div class="tracks">
+        <div class="trk"><i class="gl play"></i><span class="nm">Refactor billing</span><span class="tm" data-t="1 h 04"></span></div>
+        <div class="trk"><i class="gl play"></i><span class="nm">Write docs</span><span class="tm" data-t="12 min"></span></div>
+        <div class="trk"><i class="gl play"></i><span class="nm">Fix flaky tests</span><span class="tm" data-t="4 min"></span></div>
+      </div>
+    </div>
+    <div class="ctl">
+      <div class="row"><i class="led am on"></i><b>Shut down when everyone is done</b><span class="sw"><span class="slot"><i class="kn"></i></span><span class="pr"><em>Off</em><em>On</em></span></span></div>
+      <div class="row"><i class="led on"></i><b>Stay awake with the lid closed</b><span class="sw"><span class="slot"><i class="kn"></i></span><span class="pr"><em>Off</em><em>On</em></span></span></div>
+    </div>
+  </div>
+</div>
+<script src="display.js"></script>
+</body>
+</html>

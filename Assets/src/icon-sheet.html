@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Last Track app icon at every size, on light and dark</title>
+<link rel="stylesheet" href="brand.css">
+<style>
+  html, body { width: 1180px; height: 1032px; overflow: hidden; background: #f4f4f6; }
+  .band { height: 516px; padding: 20px 28px 0; display: flex; align-items: flex-end; gap: 28px; position: relative; }
+  .band.light { background: #f4f4f6; color: #3a3f44; }
+  .band.dark { background: #1c1d20; color: #a3acb0; }
+  figure { display: grid; justify-items: center; gap: 10px; }
+  figcaption { font: 600 13px/1 var(--lab); letter-spacing: .06em; }
+  .tag { position: absolute; top: 14px; left: 28px; font: 600 13px/1 var(--lab); letter-spacing: .09em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div class="band light"><span class="tag">On light</span>
+  <figure><img src="../../build/brand/png/icon-16.png" width="16" height="16" alt=""><figcaption>16</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-32.png" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-64.png" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-128.png" width="128" height="128" alt=""><figcaption>128</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-256.png" width="256" height="256" alt=""><figcaption>256</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-512.png" width="512" height="512" alt=""><figcaption>512 (1024 drawn the same)</figcaption></figure>
+</div>
+<div class="band dark"><span class="tag">On dark</span>
+  <figure><img src="../../build/brand/png/icon-16.png" width="16" height="16" alt=""><figcaption>16</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-32.png" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-64.png" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-128.png" width="128" height="128" alt=""><figcaption>128</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-256.png" width="256" height="256" alt=""><figcaption>256</figcaption></figure>
+  <figure><img src="../../build/brand/png/icon-512.png" width="512" height="512" alt=""><figcaption>512 (1024 drawn the same)</figcaption></figure>
+</div>
+</body>
+</html>
