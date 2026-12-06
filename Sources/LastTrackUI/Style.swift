@@ -138,31 +138,6 @@ struct WarningLine: View {
     }
 }
 
-extension View {
-    /// A quiet rounded fill while the pointer is over the view; never in a static render.
-    func hoverFill(cornerRadius: CGFloat = Metrics.rowRadius) -> some View {
-        modifier(HoverFill(cornerRadius: cornerRadius))
-    }
-}
-
-private struct HoverFill: ViewModifier {
-    let cornerRadius: CGFloat
-
-    @State private var hovering = false
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                if hovering {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(Tone.quietFill(opaque: reduceTransparency))
-                }
-            }
-            .onHover { hovering = $0 }
-    }
-}
-
 /// A button that reads as a link inside a line of text: no bezel, the accent colour (orange for
 /// caution), and a trailing chevron when it opens something. Drawn by SwiftUI, so it also shows
 /// in static renders.

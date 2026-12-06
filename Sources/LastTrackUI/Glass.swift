@@ -19,13 +19,6 @@ extension View {
         modifier(GlassSurface(shape: shape, tint: tint))
     }
 
-    /// Lets the glass surfaces inside the view blend and draw in one pass on macOS 26
-    /// (`GlassEffectContainer`); `spacing` is how close two of them come before they merge.
-    /// A plain container before macOS 26 and in a static render.
-    func glassGroup(spacing: CGFloat? = nil) -> some View {
-        modifier(GlassGroup(spacing: spacing))
-    }
-
     /// Styles a button as glass on macOS 26 (`glass`, or `glassProminent` when `prominent`), as a
     /// bordered button before it and in a static render. `tint` colours a prominent button; its
     /// label draws white so the word stays readable on the colour. Keep prominence for the one
@@ -64,22 +57,6 @@ private struct GlassSurface<S: Shape>: ViewModifier {
             }
             if let tint { shape.fill(tint.opacity(Self.tintOpacity)) }
             shape.stroke(Tone.rim, lineWidth: 0.5)
-        }
-    }
-}
-
-private struct GlassGroup: ViewModifier {
-    let spacing: CGFloat?
-
-    @Environment(\.staticRender) private var staticRender
-
-    func body(content: Content) -> some View {
-        if staticRender {
-            content
-        } else if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
         }
     }
 }

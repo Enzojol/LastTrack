@@ -42,13 +42,6 @@ struct SwitchesSection: View {
     }
 }
 
-/// A hairline between two groups of a window's content.
-struct StripDivider: View {
-    var body: some View {
-        Divider().accessibilityHidden(true)
-    }
-}
-
 /// The small state mark before a switch's line: a filled dot while the switch does its job
 /// (orange on a caution row, green otherwise), a hollow circle while it is on and holds nothing.
 /// The line beside it says the same in words.

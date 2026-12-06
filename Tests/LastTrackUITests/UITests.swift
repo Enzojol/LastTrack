@@ -155,3 +155,91 @@ func theCountdownIsSpokenWithTheRightPlural(secondsLeft: Int, english: String, f
         #expect(CountdownPanelView.spokenCountdown(secondsLeft: 1, pending: true) == "Veille dans 1 seconde")
     }
 }
+
+// MARK: Review sets
+
+/// The decoded pixels of a PNG.
+func pixels(of url: URL) throws -> Data {
+    let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+    let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    return try #require(image.dataProvider?.data) as Data
+}
+
+func pixelHeight(of url: URL) throws -> Int {
+    let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+    let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    return try #require(properties[kCGImagePropertyPixelHeight] as? Int)
+}
+
+/// Bytes that differ by more than the rasterizer's noise (two levels); every byte when the sizes differ.
+func visiblyDifferentBytes(_ a: Data, _ b: Data) -> Int {
+    guard a.count == b.count else { return max(a.count, b.count) }
+    return zip(a, b).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 2 ? 1 : 0) }
+}
+
+@MainActor
+@Test func everyReviewCaseRendersInBothLanguagesAndAppearances() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-review-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let files = try await PreviewRenderer.renderReviewSet(to: folder, now: Date(timeIntervalSinceReferenceDate: 800_000_000))
+    // Per case: two languages, two appearances. Then per language the three countdown alerts, per
+    // appearance the frames of the busy panel and the controls probe, and one sheet of glyphs.
+    let perCase = PreviewRenderer.ReviewCase.allCases.count * Language.allCases.count * 2
+    let alerts = Language.allCases.count * 3
+    #expect(files.count == perCase + alerts + 2 + 1 + 2)
+    for file in files {
+        #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
+    }
+    // Light and dark differ (the backdrop and the panel), English and French differ (the words).
+    #expect(try pixels(of: folder.appending(path: "busy-en-light.png")) != pixels(of: folder.appending(path: "busy-en-dark.png")))
+    #expect(try pixels(of: folder.appending(path: "busy-en-dark.png")) != pixels(of: folder.appending(path: "busy-fr-dark.png")))
+}
+
+@MainActor
+@Test func theSameInstantRendersTheSameFrame() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-frames-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    let state = PreviewRenderer.state(for: .busy, now: start)
+    let a = folder.appending(path: "a.png"), b = folder.appending(path: "b.png"), c = folder.appending(path: "c.png")
+    try Language.withLanguage(.english) {
+        try PreviewRenderer.renderPNG(state, to: a, now: start + 0.6)
+        try PreviewRenderer.renderPNG(state, to: b, now: start + 0.6)
+        try PreviewRenderer.renderPNG(state, to: c, now: start + 1.1)
+    }
+    // Two renders of one instant have come out with a few hundred bytes one level apart (the
+    // rasterizer's own noise), never more: "the same frame" allows that, and nothing visible.
+    #expect(try visiblyDifferentBytes(pixels(of: a), pixels(of: b)) == 0)
+    #expect(try visiblyDifferentBytes(pixels(of: a), pixels(of: c)) > 0)  // the level bars moved
+}
+
+@MainActor
+@Test func theCountdownPanelHasEveryVariant() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-panel-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var outputs: [Data] = []
+    for (pending, simulation) in [(false, false), (true, false), (false, true)] {
+        let url = folder.appending(path: "\(pending)-\(simulation).png")
+        try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, pending: pending, simulation: simulation, to: url)
+        outputs.append(try pixels(of: url))
+    }
+    #expect(Set(outputs).count == 3)
+}
+
+@MainActor
+@Test func theReviewStatesHaveWhatTheyShow() {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    typealias Case = PreviewRenderer.ReviewCase
+    #expect(PreviewRenderer.state(for: .mixedTools, now: now).showsToolBadges)
+    #expect(Set(PreviewRenderer.state(for: .mixedTools, now: now).sessions.map(\.kind)) == Set(AgentKind.allCases))
+    #expect(PreviewRenderer.state(for: .profiles, now: now).showsProfiles)
+    #expect(PreviewRenderer.state(for: .manualHold, now: now).manualHold != nil)
+    #expect(PreviewRenderer.state(for: .capReleased, now: now).lidAwake == .releasedTimeLimit)
+    #expect(PreviewRenderer.state(for: .sleepSelected, now: now).endAction == .sleep)
+    // Only its own case shows the notification offer, so the older renders keep their look.
+    for reviewCase in Case.allCases {
+        #expect(PreviewRenderer.state(for: reviewCase, now: now).showsNotificationHint == (reviewCase == .notificationHint))
+    }
+}

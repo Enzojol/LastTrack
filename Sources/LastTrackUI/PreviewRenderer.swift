@@ -482,7 +482,6 @@ public enum PreviewRenderer {
     /// Draws `content` at `scale` in `colorScheme` and writes it as a PNG.
     @MainActor
     private static func write(_ content: some View, colorScheme: ColorScheme, to url: URL) throws {
-        Typeface.registerBundledFonts()
         let image = try OffscreenHost.image(of: content.environment(\.staticRender, true), colorScheme: colorScheme, scale: scale)
         guard
             let destination = CGImageDestinationCreateWithURL(

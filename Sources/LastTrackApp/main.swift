@@ -16,7 +16,6 @@ import Foundation
 //   --dry-run (or LASTTRACK_DRY_RUN=1)   every system action logs instead of acting
 // The language is settled first, so the preview and the cleanup speak it too (see `Language`).
 Language.bootstrap()
-Typeface.registerBundledFonts()
 let arguments = CommandLine.arguments
 
 // The off-screen renders draw in windows that are never shown; this keeps the process out of the
