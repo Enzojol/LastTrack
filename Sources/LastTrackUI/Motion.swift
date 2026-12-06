@@ -35,9 +35,10 @@ public enum MotionSchedule {
         return reduceMotion ? tickInterval : animatedInterval
     }
 
-    /// How often the menu-bar glyph may change pose: once a second while agents work (it has no
-    /// timer, it takes the pose of the current second whenever the store redraws it); nil, a still
-    /// glyph, otherwise and with Reduce Motion.
+    /// The step of the menu-bar glyph's poses while agents work: one pose per second of the clock.
+    /// It is not a timer: the glyph takes the pose of the current second only when the store
+    /// redraws it, which happens only when the published state changed. Nil, a still glyph, while
+    /// nobody works and with Reduce Motion.
     public static func menuBarInterval(_ state: PopoverState, reduceMotion: Bool) -> TimeInterval? {
         state.agentCount > 0 && !reduceMotion ? 1 : nil
     }

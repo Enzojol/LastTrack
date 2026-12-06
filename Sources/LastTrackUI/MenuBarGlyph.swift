@@ -26,7 +26,7 @@ public enum MenuBarGlyph: Equatable, Sendable {
     public static let stillLevels = [2, 4, 3]
 
     /// Priority as `BarItemState`: countdown, armed, lid held, working, waiting, idle. `frame`
-    /// picks the bars' pose while agents work (one per second, see `MotionSchedule`).
+    /// picks the bars' pose while agents work (see `BarLabel` for when a new pose is drawn).
     public init(state: PopoverState, frame: Int?) {
         let levels = frame.map(Self.levels(frame:)) ?? Self.stillLevels
         let content: Content = state.agentCount > 0 ? .bars(levels) : (state.waiting.isEmpty ? .flat : .pause)
@@ -160,10 +160,11 @@ public enum MenuBarGlyph: Equatable, Sendable {
 
 /// The menu-bar item label: the glyph, and the agent count in system text while agents work.
 ///
-/// No timer of its own: a menu-bar label is drawn from a `Text` and an `Image`, and it is redrawn
-/// when the store publishes a new state (its 2 s tick). While agents work, each redraw takes the
-/// bars' pose for the current second, so they move at most once a second and never while nobody
-/// works or with Reduce Motion.
+/// No timer of its own: a menu-bar label is drawn from a `Text` and an `Image`, and SwiftUI redraws
+/// it only when the store publishes a state that differs from the last one (on its 2 s tick, or
+/// after a switch changes). While agents work, each redraw takes the bars' pose for the current
+/// second, so the bars change no more often than the store publishes, can stay still for long
+/// stretches while nothing else changes, and never move while nobody works or with Reduce Motion.
 public struct BarLabel: View {
     public let state: PopoverState
 
