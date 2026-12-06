@@ -22,20 +22,43 @@ import Testing
         var count: Int? { value.withLock { $0 } }
     }
 
+    /// Delegates to a dry-run controller and runs `onWrite` inside the SleepDisabled write, to
+    /// land a cancel while tier 1 is still running.
+    private final class WriteHookPower: PowerControlling {
+        let base: DryRunPowerController
+        let onWrite: @Sendable () -> Void
+        init(base: DryRunPowerController, onWrite: @escaping @Sendable () -> Void) {
+            self.base = base
+            self.onWrite = onWrite
+        }
+        func readings() -> PowerReadings { base.readings() }
+        func privilegeStatus() -> PrivilegeStatus { base.privilegeStatus() }
+        func setSleepDisabled(_ disabled: Bool) throws -> SleepDisabledWrite {
+            defer { onWrite() }
+            return try base.setSleepDisabled(disabled)
+        }
+        func setIdleAssertion(_ held: Bool) throws { try base.setIdleAssertion(held) }
+        func reconcileAtLaunch(wantSleepDisabled: Bool) throws { try base.reconcileAtLaunch(wantSleepDisabled: wantSleepDisabled) }
+        func releaseForQuit() throws { try base.releaseForQuit() }
+        func installPrivilegeRule() throws { try base.installPrivilegeRule() }
+        func removePrivilegeRule() throws { try base.removePrivilegeRule() }
+    }
+
     private func rig(
         privilege: PrivilegeStatus, permission: AppleEventPermission = .granted,
-        results: [ExternalCommand: CommandResult] = [:], eventFailure: AppleEventSendError? = nil
+        results: [ExternalCommand: CommandResult] = [:], eventFailure: AppleEventSendError? = nil,
+        onWrite: @escaping @Sendable () -> Void = {}, onSpawn: @escaping @Sendable () -> Void = {}
     ) -> Rig {
         let clock = ManualWallClock(start)
         let log = MemoryEventLog()
         let power = DryRunPowerController(log: log, base: PowerReadings(onBattery: false, batteryPercent: nil, thermal: .nominal, lidClosed: false, sleepDisabled: true), privilege: privilege)
-        let runner = RecordingRunner(clock: clock, results: results)
+        let runner = RecordingRunner(clock: clock, results: results, onSpawn: onSpawn)
         let spawnedAtSend = Box()
         let events = FakeAppleEvents(clock: clock, failure: eventFailure, answer: permission) {
             spawnedAtSend.set(runner.spawned.count)
         }
         let executor = SystemShutdownExecutor(
-            power: power, log: log, fallbackDelay: 90, runner: runner, appleEvents: events,
+            power: WriteHookPower(base: power, onWrite: onWrite), log: log, fallbackDelay: 90, runner: runner, appleEvents: events,
             appPath: "/Users/me/Applications/AgentWake.app", logPath: "/Users/me/Library/Logs/AgentWake/agentwake.log")
         return Rig(executor: executor, runner: runner, events: events, power: power, spawnedAtSend: spawnedAtSend)
     }
@@ -46,7 +69,7 @@ import Testing
     func aDeliveredEventHandsTheFollowUpToAHelperSpawnedFirst(_ privilege: PrivilegeStatus) async {
         let r = rig(privilege: privilege)
 
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
 
         #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .fallbackHelper])
         #expect(results[0].outcome == .performed)
@@ -63,7 +86,7 @@ import Testing
     @Test func aFailedSendTerminatesTheHelperThenForcesWithTheRule() async {
         let r = rig(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
 
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
 
         #expect(r.runner.terminated == [4242])
         #expect(results[1].outcome == .failed("AppleEventSendError(code: -1743)"))
@@ -75,7 +98,7 @@ import Testing
     @Test func aFailedSendWithoutTheRuleSleeps() async {
         let r = rig(privilege: .missing, eventFailure: AppleEventSendError(code: -1743))
 
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
 
         #expect(r.runner.terminated == [4242])
         #expect(r.runner.commands == [PowerCommands.sleepNow])
@@ -88,7 +111,7 @@ import Testing
     func withoutAGrantedConsentTheEventIsNeverSent(_ permission: AppleEventPermission) async {
         let r = rig(privilege: .installed, permission: permission)
 
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
 
         #expect(r.events.sentAt.isEmpty)
         #expect(r.runner.spawned.isEmpty, "no helper when nothing was sent")
@@ -98,7 +121,7 @@ import Testing
 
     @Test func notSentAndNoRuleGoesStraightToSleep() async {
         let r = rig(privilege: .missing, permission: .denied)
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
         #expect(r.runner.commands == [PowerCommands.sleepNow])
         #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sudoShutdown, .sleepNow])
         #expect(results[2].outcome == .skipped("sudoers rule missing"))
@@ -106,7 +129,7 @@ import Testing
 
     @Test func aRefusedSudoShutdownFallsBackToSleepNow() async {
         let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sudoShutdown: sudoRefusal])
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
         #expect(results[2].outcome == .failed("exit 1"))
         #expect(results[3].outcome == .performed)
         #expect(r.runner.commands == [PowerCommands.sudoShutdown, PowerCommands.sleepNow])
@@ -114,9 +137,59 @@ import Testing
 
     @Test func aTimedOutSudoShutdownIsNeverRetried() async {
         let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sudoShutdown: .timeout])
-        let results = await r.executor.execute()
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
         #expect(r.runner.commands == [PowerCommands.sudoShutdown])
         #expect(results.last?.outcome == .skipped("sudo shutdown timed out"))
+    }
+
+    // MARK: Cancelled while the tiers run
+
+    @Test(arguments: [AppleEventPermission.granted, .denied])
+    func aCancelDuringTheResetStopsEveryTierAfterIt(_ permission: AppleEventPermission) async {
+        let cancellation = ShutdownCancellation()
+        let r = rig(privilege: .installed, permission: permission, onWrite: { cancellation.cancel() })
+
+        let results = await r.executor.execute(cancellation: cancellation)
+
+        #expect(r.runner.spawned.isEmpty, "no follow-up helper after a cancel")
+        #expect(r.events.sentAt.isEmpty, "no kAEShutDown after a cancel")
+        #expect(r.runner.commands.isEmpty, "no sudo shutdown and no sleepnow after a cancel")
+        #expect(results.delegatedHelperPID == nil)
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent])
+        #expect(results[1].outcome == .skipped("cancelled"))
+    }
+
+    @Test func aCancelWhileTheHelperIsSpawnedTerminatesItAndSendsNothing() async {
+        let cancellation = ShutdownCancellation()
+        let r = rig(privilege: .installed, onSpawn: { cancellation.cancel() })
+
+        let results = await r.executor.execute(cancellation: cancellation)
+
+        #expect(r.runner.spawned.count == 1)
+        #expect(r.runner.terminated == [4242])
+        #expect(r.events.sentAt.isEmpty)
+        #expect(r.runner.commands.isEmpty)
+        #expect(results.delegatedHelperPID == nil)
+        #expect(results.last == ShutdownTierResult(tier: .appleEvent, outcome: .skipped("cancelled")))
+    }
+
+    @Test func aCancelAfterAFailedSendForcesNothing() async {
+        let cancellation = ShutdownCancellation()
+        let r = rig(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
+        // The send fails; the cancel lands before the forced tiers would run.
+        let events = FakeAppleEvents(clock: r.runner.clock, failure: AppleEventSendError(code: -1743)) { cancellation.cancel() }
+        let executor = SystemShutdownExecutor(
+            power: r.power, log: MemoryEventLog(), fallbackDelay: 90, runner: r.runner, appleEvents: events,
+            appPath: "/A.app", logPath: "/l.log")
+
+        let results = await executor.execute(cancellation: cancellation)
+
+        #expect(r.runner.terminated == [4242])
+        #expect(r.runner.commands.isEmpty, "no sudo shutdown and no sleepnow after a cancel")
+        #expect(results.suffix(2) == [
+            ShutdownTierResult(tier: .sudoShutdown, outcome: .skipped("cancelled")),
+            ShutdownTierResult(tier: .sleepNow, outcome: .skipped("cancelled")),
+        ])
     }
 
     @Test func permissionProbeIsDelegated() {
@@ -148,7 +221,7 @@ import Testing
         let power = DryRunPowerController(log: log, privilege: privilege)
         let executor = DryRunShutdownExecutor(power: power, log: log, appPath: "/A.app", logPath: "/l.log")
 
-        let results = await executor.execute()
+        let results = await executor.execute(cancellation: ShutdownCancellation())
 
         #expect(results.map(\.tier) == [.resetSleepDisabled, .fallbackHelper, .appleEvent, .sudoShutdown, .sleepNow])
         #expect(results.delegatedHelperPID == nil)
@@ -173,7 +246,7 @@ import Testing
         let log = MemoryEventLog()
 
         let executor = PowerModule.shutdownExecutor(dryRun: true, power: rig.controller, log: log)
-        _ = await executor.execute()
+        _ = await executor.execute(cancellation: ShutdownCancellation())
 
         #expect(executor is DryRunShutdownExecutor)
         #expect(rig.runner.commands.isEmpty)

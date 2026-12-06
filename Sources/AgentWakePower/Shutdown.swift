@@ -3,7 +3,7 @@ import Foundation
 
 /// Real shutdown. Never exercised by tests or agents.
 ///
-/// `execute()` issues the tiers and returns at once; nothing that has to wait lives in the app,
+/// `execute(cancellation:)` issues the tiers and returns at once; nothing that has to wait lives in the app,
 /// because a graceful shutdown asks AgentWake itself to quit:
 /// 1. `.resetSleepDisabled`: `power.setSleepDisabled(false)` (the setting survives a reboot, and
 ///    `pmset sleepnow` obeys it). A failure is logged and reported; the next tiers still run.
@@ -17,6 +17,10 @@ import Foundation
 ///    the send throws, the helper is terminated and the event counts as not sent.
 /// 4. Not sent: `sudo -n /sbin/shutdown -h now` at once when the sudoers rule exists; if that fails,
 ///    or without the rule, `pmset sleepnow`. A timed-out sudo shutdown is never retried. No helper.
+///
+/// The cancellation is read after tier 1 (which can take 17 s when sudo hangs), after the helper is
+/// spawned and before the forced tiers: once it is set, the helper is terminated if it exists and
+/// nothing more is spawned, sent or run.
 public final class SystemShutdownExecutor: ShutdownExecuting {
     public let power: any PowerControlling
     public let log: any EventLogging
@@ -52,7 +56,7 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         PowerCommands.shutdownFallback(delay: fallbackDelay, appPath: appPath, logPath: logPath)
     }
 
-    public func execute() async -> [ShutdownTierResult] {
+    public func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
         var results: [ShutdownTierResult] = []
 
         log.log("shutdown tier resetSleepDisabled")
@@ -65,11 +69,13 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
             results.append(ShutdownTierResult(tier: .resetSleepDisabled, outcome: .failed("\(error)")))
         }
 
+        guard !cancellation.isCancelled else { return results + cancelledEvent() }
+
         let permission = appleEvents.permission()
         guard permission == .granted else {
             log.log("shutdown tier appleEvent not sent: Automation consent \(permission.rawValue)")
             results.append(ShutdownTierResult(tier: .appleEvent, outcome: .skipped("consent \(permission.rawValue)")))
-            return results + forcedTiers()
+            return results + forcedTiers(cancellation: cancellation)
         }
 
         log.log("shutdown tier fallbackHelper: spawn \(PowerCommands.shutdownFallbackProcessName) \(fallbackCommand.arguments.dropFirst(3).joined(separator: " "))")
@@ -80,6 +86,11 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
             log.log("shutdown: fallback helper not started: \(error)")
         }
 
+        guard !cancellation.isCancelled else {
+            if let helper { runner.terminateDetached(pid: helper) }
+            return results + cancelledEvent()
+        }
+
         log.log("shutdown tier appleEvent")
         do {
             try appleEvents.sendShutdown()
@@ -87,7 +98,7 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
             log.log("shutdown Apple event failed: \(error)")
             if let helper { runner.terminateDetached(pid: helper) }
             results.append(ShutdownTierResult(tier: .appleEvent, outcome: .failed("\(error)")))
-            return results + forcedTiers()
+            return results + forcedTiers(cancellation: cancellation)
         }
         results.append(ShutdownTierResult(tier: .appleEvent, outcome: .performed))
         if let helper {
@@ -99,8 +110,21 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         return results
     }
 
+    /// Cancelled before the event: nothing is sent and no forced tier runs.
+    private func cancelledEvent() -> [ShutdownTierResult] {
+        log.log("shutdown: cancelled, the remaining tiers are not run")
+        return [ShutdownTierResult(tier: .appleEvent, outcome: .skipped("cancelled"))]
+    }
+
     /// The event could not be sent: sudo shutdown with the rule, else (or if it fails) sleepnow.
-    private func forcedTiers() -> [ShutdownTierResult] {
+    private func forcedTiers(cancellation: ShutdownCancellation) -> [ShutdownTierResult] {
+        guard !cancellation.isCancelled else {
+            log.log("shutdown: cancelled, no forced shutdown")
+            return [
+                ShutdownTierResult(tier: .sudoShutdown, outcome: .skipped("cancelled")),
+                ShutdownTierResult(tier: .sleepNow, outcome: .skipped("cancelled")),
+            ]
+        }
         var results: [ShutdownTierResult] = []
         if power.privilegeStatus() == .installed {
             log.log("shutdown tier sudoShutdown")
@@ -149,7 +173,7 @@ public final class DryRunShutdownExecutor: ShutdownExecuting {
 
     public func appleEventPermission() -> AppleEventPermission { .unknown }
 
-    public func execute() async -> [ShutdownTierResult] {
+    public func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
         var results: [ShutdownTierResult] = []
         log.log("dry-run: shutdown tier resetSleepDisabled")
         do {
@@ -157,6 +181,10 @@ public final class DryRunShutdownExecutor: ShutdownExecuting {
             results.append(ShutdownTierResult(tier: .resetSleepDisabled, outcome: write.dryRun ? .loggedOnly : .performed))
         } catch {
             results.append(ShutdownTierResult(tier: .resetSleepDisabled, outcome: .failed("\(error)")))
+        }
+        guard !cancellation.isCancelled else {
+            log.log("dry-run: shutdown cancelled, the remaining tiers are not run")
+            return results + [ShutdownTierResult(tier: .appleEvent, outcome: .skipped("cancelled"))]
         }
 
         let helper = PowerCommands.shutdownFallback(delay: Tunables.shutdownFallbackDelay, appPath: appPath, logPath: logPath)

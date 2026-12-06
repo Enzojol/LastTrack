@@ -66,6 +66,9 @@ final class AppStore {
     /// Cleared by `cancelPendingShutdown`, by a wake, or once the pending state expires.
     @ObservationIgnored private(set) var shutdownIssued = false
     @ObservationIgnored private var shutdownTask: Task<Void, Never>?
+    /// Read by the executor between tiers; set by `cancelPendingShutdown`. Cancelling
+    /// `shutdownTask` alone does not reach the detached task the tiers run on.
+    @ObservationIgnored private var shutdownCancellation: ShutdownCancellation?
     /// A fired shutdown whose follow-up helper may still put the Mac to sleep; mirrored in the
     /// marker file. Set at fire time, or adopted at launch from a fresh marker.
     private(set) var pendingShutdown: ShutdownPending?
@@ -405,17 +408,29 @@ final class AppStore {
         pendingShutdown = pending
         writeMarker(pending)
         log.log(deps.dryRun ? "shutdown: running the tiers in dry run" : "shutdown: running the tiers")
+        let cancellation = ShutdownCancellation()
+        shutdownCancellation = cancellation
         shutdownTask = Task { [weak self] in
-            let results = await Task.detached { await deps.shutdown.execute() }.value
+            let results = await Task.detached { await deps.shutdown.execute(cancellation: cancellation) }.value
             let summary = results.map { "\($0.tier.rawValue)=\($0.outcome)" }.joined(separator: ", ")
             deps.log.log("shutdown: tiers done: \(summary)")
-            self?.tiersDone(results, firedAt: firedAt)
+            self?.tiersDone(results, firedAt: firedAt, cancellation: cancellation)
         }
     }
 
-    private func tiersDone(_ results: [ShutdownTierResult], firedAt: Date) {
-        guard !Task.isCancelled, pendingShutdown?.firedAt == firedAt else { return }
+    private func tiersDone(_ results: [ShutdownTierResult], firedAt: Date, cancellation: ShutdownCancellation) {
+        guard !cancellation.isCancelled, pendingShutdown?.firedAt == firedAt else {
+            // Cancelled while the tiers ran, after the event went out: nobody tracks this helper
+            // any more, so it is stopped here (checked by name and start time first).
+            if let pid = results.delegatedHelperPID {
+                let helper = HelperProcess(pid: pid, startTime: dependencies.helpers.startTime(pid: pid))
+                let signalled = dependencies.helpers.terminate(helper, named: PowerCommands.shutdownFallbackProcessName)
+                log.log("shutdown: follow-up helper \(pid) of a cancelled shutdown \(signalled ? "terminated" : "already gone")")
+            }
+            return
+        }
         shutdownTask = nil
+        shutdownCancellation = nil
         guard let pid = results.delegatedHelperPID else {
             // No follow-up exists. A dry run has nothing more to show; a real run keeps the
             // marker so that nothing is held before the Mac goes down.
@@ -440,6 +455,8 @@ final class AppStore {
             let signalled = dependencies.helpers.terminate(helper, named: PowerCommands.shutdownFallbackProcessName)
             log.log("shutdown: follow-up helper \(helper.pid) \(signalled ? "terminated" : "already gone")")
         }
+        shutdownCancellation?.cancel()
+        shutdownCancellation = nil
         shutdownTask?.cancel()
         shutdownTask = nil
         shutdownIssued = false

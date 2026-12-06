@@ -23,6 +23,8 @@ final class RecordingRunner: CommandRunning {
     let results: [ExternalCommand: CommandResult]
     /// Called after a successful `run`, e.g. to make the fake probe follow a pmset write.
     let onRun: @Sendable (ExternalCommand) -> Void
+    /// Called inside `spawnDetached`, before the pid is returned.
+    let onSpawn: @Sendable () -> Void
     /// A command that blocks: `run` signals `gateEntered`, then waits for `gateRelease`.
     let gate: ExternalCommand?
     let gateEntered = DispatchSemaphore(value: 0)
@@ -32,12 +34,14 @@ final class RecordingRunner: CommandRunning {
         clock: ManualWallClock = ManualWallClock(Date(timeIntervalSince1970: 0)),
         results: [ExternalCommand: CommandResult] = [:],
         gate: ExternalCommand? = nil,
-        onRun: @escaping @Sendable (ExternalCommand) -> Void = { _ in }
+        onRun: @escaping @Sendable (ExternalCommand) -> Void = { _ in },
+        onSpawn: @escaping @Sendable () -> Void = {}
     ) {
         self.clock = clock
         self.results = results
         self.gate = gate
         self.onRun = onRun
+        self.onSpawn = onSpawn
     }
 
     var calls: [Call] { state.withLock { $0.calls } }
@@ -58,7 +62,8 @@ final class RecordingRunner: CommandRunning {
     }
 
     func spawnDetached(_ command: ExternalCommand) throws -> Int32 {
-        state.withLock { state in
+        defer { onSpawn() }
+        return state.withLock { state in
             state.spawned.append(command)
             let pid = state.nextPID
             state.nextPID += 1

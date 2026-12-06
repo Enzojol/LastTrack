@@ -218,13 +218,26 @@ public struct ShutdownTierResult: Equatable, Sendable {
     }
 }
 
+/// Set by the app when the owner cancels, work comes back or a control request arrives while the
+/// tiers run on their detached task. The executor reads it between tiers, so a cancel during the
+/// SleepDisabled reset stops everything after it.
+public final class ShutdownCancellation: Sendable {
+    private let flag = Mutex(false)
+
+    public init() {}
+
+    public func cancel() { flag.withLock { $0 = true } }
+    public var isCancelled: Bool { flag.withLock { $0 } }
+}
+
 /// Executes the shutdown tiers. Only the dry-run implementation is ever exercised by tests.
 public protocol ShutdownExecuting: Sendable {
     /// Probes the Apple-event permission without prompting (`askUserIfNeeded` false).
     func appleEventPermission() -> AppleEventPermission
     /// Runs the tiers in order and returns what happened to each. Returns as soon as the tiers
     /// are issued: a follow-up that must wait is handed to a detached helper (`.delegated`).
-    func execute() async -> [ShutdownTierResult]
+    /// Once `cancellation` is set, no helper is spawned and no shutdown event or command is sent.
+    func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult]
 }
 
 /// Opens the macOS Automation consent dialog for the graceful shutdown event when it is needed.

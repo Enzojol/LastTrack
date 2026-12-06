@@ -694,7 +694,7 @@ private final class DelegatingExecutor: ShutdownExecuting {
     private let runs = Mutex(0)
     var runCount: Int { runs.withLock { $0 } }
     func appleEventPermission() -> AppleEventPermission { .granted }
-    func execute() async -> [ShutdownTierResult] {
+    func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
         runs.withLock { $0 += 1 }
         return [
             ShutdownTierResult(tier: .resetSleepDisabled, outcome: .performed),
@@ -808,6 +808,58 @@ func aCommandAfterTheFireCancelsTheFollowUp(_ command: UserCommand) async throws
     #expect(!h.store.shutdownIssued)
 }
 
+/// Holds tier 1 until released, then reports whether it saw the cancel and, like tiers whose
+/// event was already sent, hands the follow-up to helper 7777 anyway.
+private final class GatedExecutor: ShutdownExecuting {
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    private let sawCancel = Mutex<Bool?>(nil)
+    var sawCancelled: Bool? { sawCancel.withLock { $0 } }
+    func appleEventPermission() -> AppleEventPermission { .granted }
+    func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
+        entered.signal()
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                self.release.wait()
+                continuation.resume()
+            }
+        }
+        sawCancel.withLock { $0 = cancellation.isCancelled }
+        return [
+            ShutdownTierResult(tier: .resetSleepDisabled, outcome: .performed),
+            ShutdownTierResult(tier: .appleEvent, outcome: .performed),
+            ShutdownTierResult(tier: .fallbackHelper, outcome: .delegated(pid: 7777)),
+        ]
+    }
+}
+
+@MainActor
+@Test func aCancelDuringTheTiersReachesTheExecutorAndKillsALateHelper() async throws {
+    let executor = GatedExecutor()
+    let h = try Harness(dryRun: false, shutdown: executor)
+    defer { h.cleanUp() }
+    h.helpers.setRunning([7777])
+    await h.store.execute(.shutdown)
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global().async {
+            executor.entered.wait()
+            continuation.resume()
+        }
+    }
+
+    h.store.perform(.cancelCountdown)
+    executor.release.signal()
+    for _ in 0..<200 where h.helpers.terminated.isEmpty {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    #expect(executor.sawCancelled == true, "the executor reads the cancel before it spawns or sends")
+    #expect(h.helpers.terminated == [7777], "a helper reported after the cancel is terminated")
+    #expect(h.store.pendingShutdown == nil)
+    #expect(!h.store.shutdownIssued)
+    #expect(!FileManager.default.fileExists(atPath: h.store.dependencies.paths.shutdownPendingMarker.path(percentEncoded: false)))
+}
+
 @MainActor
 @Test func quittingLeavesTheHelperAlone() async throws {
     let h = try Harness(dryRun: false, shutdown: DelegatingExecutor())
@@ -893,7 +945,7 @@ private final class PermissionExecutor: ShutdownExecuting {
     init(_ permission: AppleEventPermission) { current = Mutex(permission) }
     func set(_ permission: AppleEventPermission) { current.withLock { $0 = permission } }
     func appleEventPermission() -> AppleEventPermission { current.withLock { $0 } }
-    func execute() async -> [ShutdownTierResult] { [] }
+    func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] { [] }
 }
 
 /// Stands for the consent dialog: blocks until released, counts its calls.
