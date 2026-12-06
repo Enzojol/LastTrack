@@ -38,22 +38,23 @@ public protocol Localization: Sendable {
     var quitMenuItem: String { get }
     /// "Cancel"
     var cancel: String { get }
-    /// Stamped section labels, upper case: "AT WORK", "WAITING", "SWITCHES".
+    /// Section names, written in capitals: "AT WORK", "WAITING", "SWITCHES". VoiceOver hears them as the
+    /// panel's headers and the command line prints them as titles.
     var agentsSection: String { get }
     var waitingSection: String { get }
     var switchesSection: String { get }
-    /// Stamp shown by a dry-run instance: "DRY RUN"
+    /// Name of a dry-run instance, written in capitals: "DRY RUN"
     var dryRunBadge: String { get }
-    /// VoiceOver label of a section label: "switches", "switches, dry run".
+    /// VoiceOver label of a section name: "switches", "switches, dry run".
     func sectionAccessibility(_ title: String, dryRun: Bool) -> String
     /// VoiceOver label of the footer menu: "Last Track menu"
     var menuAccessibility: String { get }
 
     /// Headline with nobody at work: "Nobody at work"
     var nobodyAtWork: String { get }
-    /// On the idle display, under the dashes, when nothing holds the Mac awake: "The Mac can sleep."
+    /// On the empty panel, when nothing holds the Mac awake: "The Mac can sleep."
     var standbyCanSleep: String { get }
-    /// On the idle display, under the dashes: "Start a coding agent and it plays here."
+    /// On the empty panel: "Start a coding agent and it plays here."
     var standbyInvite: String { get }
     /// "1 agent at work", "3 agents at work"
     func agentsAtWork(_ count: Int) -> String
@@ -147,7 +148,7 @@ public protocol Localization: Sendable {
 
     // MARK: Countdown panel
 
-    /// "SHUTTING DOWN", "GOING TO SLEEP" (upper case, stamped).
+    /// The alert's title: "Shutting down", "Going to sleep".
     func countdownTitle(pending: Bool) -> String
     /// VoiceOver: "Shutting down in 1 second", "Sleeping in 43 seconds".
     func countdownSpoken(secondsLeft: Int, pending: Bool) -> String
@@ -324,9 +325,9 @@ public protocol Localization: Sendable {
 
     // MARK: Manual hold
 
-    /// The display's legend while a manual hold runs: "Keep awake"
+    /// The word of the manual hold's badge while one runs: "Keep awake"
     var manualHoldLegend: String { get }
-    /// VoiceOver label of that legend: "keep awake, 1 h 59 left", "keep awake until turned off".
+    /// VoiceOver label of that badge: "keep awake, 1 h 59 left", "keep awake until turned off".
     func manualHoldAccessibility(remaining: String?) -> String
     /// Status and CLI: "on, 1 h 59 left", "on until turned off". `remaining` is "1 h 59", "12 min".
     func manualHoldDetail(remaining: String?) -> String
@@ -347,7 +348,7 @@ public protocol Localization: Sendable {
 
     // MARK: Agents and rows
 
-    /// A row's tool when several are present, in the display's manner: "CLAUDE", "CODEX", "OTHER".
+    /// A row's tool mark when several are present, written in capitals: "CLAUDE", "CODEX", "OTHER".
     func agentKindBadge(_ kind: AgentKind) -> String
     /// The tool in a sentence and for VoiceOver: "Claude Code", "Codex", "other agent".
     func agentKindName(_ kind: AgentKind) -> String
@@ -385,9 +386,10 @@ public protocol Localization: Sendable {
     var settingsMenuItem: String { get }
     /// "Last Track Settings"
     var settingsWindowTitle: String { get }
-    /// Stamped upper-case section labels: "WHEN EVERYONE IS DONE", "SLEEP AND POWER", ...
+    /// Section names of the Settings window, written in capitals: "WHEN EVERYONE IS DONE", "SLEEP AND
+    /// POWER", ... The window shows them in title case.
     func configSectionTitle(_ section: ConfigSection) -> String
-    /// The printed label of a setting: "Wait before the countdown".
+    /// The label of a setting: "Wait before the countdown".
     func configTitle(_ key: ConfigKey) -> String
     /// One line under the label; nil when the label says it all.
     func configHelp(_ key: ConfigKey) -> String?
@@ -418,12 +420,9 @@ public protocol Localization: Sendable {
 
     // MARK: Interface additions (the panel, the Settings window, the clock-time chooser)
 
-    /// On the display while live sessions cannot be judged: "1 session in an unknown state:
+    /// On the panel while live sessions cannot be judged: "1 session in an unknown state:
     /// keeps nothing awake, the shutdown waits", worded for the end action.
     func uncertainDisplayLine(_ count: Int, action: EndAction) -> String
-    /// VoiceOver names of the clock-time chooser's two adjustable fields: "Hour", "Minutes".
-    var clockHourAccessibility: String { get }
-    var clockMinuteAccessibility: String { get }
     /// Placeholder of the field that adds an entry to a list setting: "command name", "folder path".
     func configEntryPlaceholder(_ key: ConfigKey) -> String
     /// In the footer while a manual hold, not an agent, prevents idle sleep.

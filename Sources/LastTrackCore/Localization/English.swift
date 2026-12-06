@@ -756,9 +756,6 @@ public struct English: Localization {
         return "\(count) \(plural(count, "session", "sessions")) in an unknown state: \(plural(count, "keeps", "keep")) nothing awake, \(waits)"
     }
 
-    public let clockHourAccessibility = "Hour"
-    public let clockMinuteAccessibility = "Minutes"
-
     public func configEntryPlaceholder(_ key: ConfigKey) -> String {
         key == .extraClaudeRoots ? "folder path" : "command name"
     }

@@ -786,9 +786,6 @@ public struct French: Localization {
         return fr("\(count) \(plural(count, "session", "sessions")) à l’état inconnu : \(plural(count, "ne garde", "ne gardent")) rien éveillé, \(waits)")
     }
 
-    public let clockHourAccessibility = "Heure"
-    public let clockMinuteAccessibility = "Minutes"
-
     public func configEntryPlaceholder(_ key: ConfigKey) -> String {
         key == .extraClaudeRoots ? "chemin du dossier" : "nom de commande"
     }
