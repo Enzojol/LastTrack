@@ -128,7 +128,7 @@ struct PanelModel: Equatable {
         ]
         if let hold = state.manualHold {
             badges.append(Badge(
-                kind: .manualHold, text: strings.manualHoldLegend, active: true, caution: false, detail: hold.remaining))
+                kind: .manualHold, text: strings.manualHoldBadge, active: true, caution: false, detail: hold.remaining))
             manualHoldAccessibility = strings.manualHoldAccessibility(remaining: hold.remaining)
         } else {
             manualHoldAccessibility = nil

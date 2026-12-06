@@ -326,7 +326,7 @@ public protocol Localization: Sendable {
     // MARK: Manual hold
 
     /// The word of the manual hold's badge while one runs: "Keep awake"
-    var manualHoldLegend: String { get }
+    var manualHoldBadge: String { get }
     /// VoiceOver label of that badge: "keep awake, 1 h 59 left", "keep awake until turned off".
     func manualHoldAccessibility(remaining: String?) -> String
     /// Status and CLI: "on, 1 h 59 left", "on until turned off". `remaining` is "1 h 59", "12 min".

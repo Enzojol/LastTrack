@@ -562,7 +562,7 @@ public struct French: Localization {
 
     // MARK: Manual hold
 
-    public let manualHoldLegend = "Maintien éveillé"
+    public let manualHoldBadge = "Maintien éveillé"
 
     public func manualHoldAccessibility(remaining: String?) -> String {
         remaining.map { "maintien éveillé, encore \($0)" } ?? "maintien éveillé jusqu’à l’arrêt"

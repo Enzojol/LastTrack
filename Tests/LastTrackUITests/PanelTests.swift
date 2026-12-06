@@ -179,7 +179,7 @@ import Testing
     state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
     let model = PanelModel(state)
     let badge = model.badges.first { $0.kind == .manualHold }
-    #expect(badge?.text == L10n.current.manualHoldLegend)
+    #expect(badge?.text == L10n.current.manualHoldBadge)
     #expect(badge?.active == true)
     #expect(badge?.detail == "1 h 59")
     // Before the dry-run badge, which stays last.
@@ -333,7 +333,7 @@ func theBadgeWordsAreSentenceCaseAndTheManualHoldKeepsItsTime(language: Language
         state.dryRun = true
         state.manualHold = ManualHoldDisplay(endsAt: Date() + 7140, secondsLeft: 7140)
         let words = PanelModel(state).shownBadges.map(\.word)
-        #expect(words == [s.rowEndActionSleep, s.manualHoldLegend, s.rowDryRun])
+        #expect(words == [s.rowEndActionSleep, s.manualHoldBadge, s.rowDryRun])
         let hold = try #require(PanelModel(state).shownBadges.first { $0.kind == .manualHold })
         #expect(hold.detail == "1 h 59")
     }
