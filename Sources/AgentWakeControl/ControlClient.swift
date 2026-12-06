@@ -1,4 +1,5 @@
 import AgentWakeCore
+import Darwin
 import Foundation
 
 public enum ControlClientError: Error, Equatable, Sendable {
@@ -10,11 +11,8 @@ public enum ControlClientError: Error, Equatable, Sendable {
 
 /// One request, one response, over the control socket. Used by the CLI.
 ///
-/// Owner of AgentWakeControl must make `send` connect to `socketPath` (POSIX `socket`/`connect`,
-/// no shell), write `ControlWire.encodeLine(request)`, read one line back within `timeout` seconds,
-/// decode it with `ControlWire.decodeLine(ControlResponse.self, ...)`, and map failures:
-/// ENOENT / ECONNREFUSED -> `.appUnreachable` (fast, no retry), deadline -> `.timeout`,
-/// undecodable -> `.malformedResponse`. Blocking and synchronous on purpose: the CLI is a one-shot.
+/// Blocking and synchronous on purpose: the CLI is a one-shot. Connecting to a missing or dead
+/// socket fails at once (no retry), so "app not running" is cheap to detect.
 public struct ControlClient: Sendable {
     public let socketPath: URL
 
@@ -23,6 +21,58 @@ public struct ControlClient: Sendable {
     }
 
     public func send(_ request: ControlRequest, timeout: TimeInterval = 5) throws -> ControlResponse {
-        throw AgentWakeError.notImplemented("ControlClient.send")
+        let deadline = SocketSupport.deadline(after: timeout)
+        guard let (address, length) = SocketSupport.makeAddress(path: socketPath.path),
+              let fd = SocketSupport.makeSocket()
+        else { throw ControlClientError.appUnreachable }
+        defer { close(fd) }
+
+        try connect(fd, address: address, length: length, deadline: deadline)
+
+        let payload: Data
+        do { payload = try ControlWire.encodeLine(request) } catch { throw ControlClientError.malformedResponse }
+        guard SocketSupport.writeAll(fd: fd, data: payload, deadline: deadline) else {
+            // The server went away between accept and our write, or never read.
+            throw ContinuousClock.now >= deadline ? ControlClientError.timeout : ControlClientError.appUnreachable
+        }
+
+        let line: Data
+        switch SocketSupport.readLine(fd: fd, maxBytes: ControlWire.maxLineBytes, deadline: deadline) {
+        case .line(let data): line = data
+        case .endOfStream(let data) where !data.isEmpty: line = data
+        case .endOfStream, .tooLong, .failed: throw ControlClientError.malformedResponse
+        case .timeout: throw ControlClientError.timeout
+        }
+        do {
+            return try ControlWire.decodeLine(ControlResponse.self, from: line)
+        } catch {
+            throw ControlClientError.malformedResponse
+        }
+    }
+
+    private func connect(_ fd: Int32, address: sockaddr_un, length: socklen_t, deadline: ContinuousClock.Instant) throws {
+        // A full accept backlog answers EAGAIN on a non-blocking socket: retry until the deadline.
+        while true {
+            if SocketSupport.connect(fd: fd, address: address, length: length) == 0 { return }
+            switch errno {
+            case EAGAIN, EINTR:
+                if ContinuousClock.now >= deadline { throw ControlClientError.timeout }
+                usleep(10_000)
+            case EINPROGRESS:
+                switch SocketSupport.wait(fd: fd, events: Int16(POLLOUT), deadline: deadline) {
+                case .timeout: throw ControlClientError.timeout
+                case .failed: throw ControlClientError.appUnreachable
+                case .ready:
+                    var code: Int32 = 0
+                    var size = socklen_t(MemoryLayout<Int32>.size)
+                    getsockopt(fd, SOL_SOCKET, SO_ERROR, &code, &size)
+                    if code == 0 { return }
+                    throw ControlClientError.appUnreachable
+                }
+            default:
+                // ENOENT, ECONNREFUSED, ENOTSOCK, EACCES: nobody to talk to.
+                throw ControlClientError.appUnreachable
+            }
+        }
     }
 }

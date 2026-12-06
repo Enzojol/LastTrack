@@ -1,0 +1,457 @@
+@testable import AgentWakeControl
+import AgentWakeCore
+import Foundation
+import Synchronization
+import Testing
+
+@Suite struct CLITests {
+    // MARK: Without the app
+
+    @Test func statusWithoutAppScansLocallyAndSaysSo() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) })
+
+        let code = await offThePool { CLI.run(arguments: ["status"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.err.isEmpty)
+        #expect(capture.out.contains("app non lancée"))
+        #expect(capture.out.contains("12 agents au travail · 2 sessions"))
+        #expect(capture.out.contains("Application AgentWake pour Mac"))
+        #expect(!capture.out.contains("Extinction"))
+    }
+
+    @Test func statusJsonWithoutAppIsOneStableLine() async throws {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) })
+
+        let code = await offThePool { CLI.run(arguments: ["status", "--json"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.out.hasSuffix("}\n"))
+        #expect(capture.out.filter { $0 == "\n" }.count == 1)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+        #expect(object["app"] as? String == "notRunning")
+        #expect(object["schema"] as? Int == 1)
+        #expect(object["lidAwake"] is NSNull)
+        #expect(object["shutdown"] is NSNull)
+        #expect(object["power"] is NSNull)
+        #expect((object["work"] as? [String: Any])?["present"] as? Bool == true)
+        let report = try ControlWire.decodeLine(StatusReport.self, from: Data(capture.out.utf8))
+        #expect(report.app == .notRunning)
+        #expect(report.sessions.count == 2)
+    }
+
+    @Test func statusWithAppReportsTheAppsState() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket) { _ in .success(sampleReport(dryRun: true)) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture, snapshot: { Issue.record("must not scan"); return .empty(at: referenceDate) })
+
+        let code = await offThePool { CLI.run(arguments: ["status"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.out.contains("app en marche · simulation"))
+        #expect(capture.out.contains("Extinction   désarmé"))
+        #expect(capture.out.contains("Capot fermé  inactif"))
+        #expect(capture.out.contains("Énergie      Secteur · température normale"))
+    }
+
+    @Test func agentsJsonKeepsOnlySessionsAndWaiting() async throws {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) })
+
+        let code = await offThePool { CLI.run(arguments: ["agents", "--json"], environment: env) }
+
+        #expect(code == 0)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+        #expect(Set(object.keys) == ["schema", "app", "generatedAt", "agentCount", "sessions", "waiting"])
+        #expect(object["agentCount"] as? Int == 12)
+        #expect((object["sessions"] as? [[String: Any]])?.count == 2)
+        #expect((object["waiting"] as? [[String: Any]])?.count == 1)
+    }
+
+    @Test func agentsHumanOutputIsAlignedAndTruncates() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture, snapshot: { .sampleBusyNight(now: referenceDate) })
+
+        _ = await offThePool { CLI.run(arguments: ["agents"], environment: env) }
+
+        let expected = """
+            AU TRAVAIL
+              Application AgentWake pour Mac                     1 h 04
+                ↳ build:scan · Build                             1 h 01
+                ↳ build:policy · Build                           58 min
+                ↳ build:power · Build                            57 min
+                ↳ build:control · Build                          55 min
+                ↳ build:ui · Build                               52 min
+                ↳ + 4 autres
+              Refonte du portfolio · 1 commande en arrière-plan  12 min
+                ↳ audit des liens                                 4 min
+
+            EN ATTENTE
+              Gym tracker                                               3 min  attend une réponse
+
+            """
+        #expect(capture.out == expected)
+    }
+
+    @Test func agentsWhenNobodyWorks() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["agents"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.out == "Personne au travail.\n")
+    }
+
+    // MARK: Switches
+
+    @Test func awakeOnAlwaysSendsTheScopeAndPrintsTheResult() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let server = try startServer(on: socket, log: log) { _ in
+            .success(sampleReport(policy: PolicyState(lidAwake: .holding)))
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["awake", "on", "--always"], environment: env) }
+
+        #expect(code == 0)
+        #expect(log.requests == [.setLidAwake(on: true, scope: .always)])
+        #expect(capture.out == "Rester éveillé capot fermé : actif (pendant le travail des agents)\n")
+    }
+
+    @Test func awakeOffKeepsTheScope() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let server = try startServer(on: socket, log: log)
+        defer { server.stop() }
+        let env = makeEnvironment(socket: socket.path, capture: Capture())
+
+        let code = await offThePool { CLI.run(arguments: ["awake", "off"], environment: env) }
+
+        #expect(code == 0)
+        #expect(log.requests == [.setLidAwake(on: false, scope: nil)])
+    }
+
+    @Test func missingPermissionExitsThreeWithTheAppsMessage() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket) { _ in
+            .failure(.permissionMissing, "Autorisation requise : installe la règle depuis l'app.")
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["awake", "on"], environment: env) }
+
+        #expect(code == CLIExitCode.refused.rawValue)
+        #expect(capture.out.isEmpty)
+        #expect(capture.err == "agentwake : Autorisation requise : installe la règle depuis l'app.\n")
+    }
+
+    @Test func shutdownArmSendsGraceAndWarns() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let armed = PolicyState(shutdown: .armed(grace: 300, workSeen: true, idleSince: nil))
+        let server = try startServer(on: socket, log: log) { _ in .success(sampleReport(policy: armed)) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["shutdown", "arm", "--grace", "300"], environment: env) }
+
+        #expect(code == 0)
+        #expect(log.requests == [.armShutdown(grace: 300)])
+        #expect(capture.out.contains("armé, extinction 5 min après le dernier agent"))
+        #expect(capture.out.contains("Le Mac s'éteindra après le dernier agent"))
+    }
+
+    @Test func shutdownDisarmAndCancelMapToTheirRequests() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let server = try startServer(on: socket, log: log)
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let first = await offThePool { CLI.run(arguments: ["shutdown", "disarm"], environment: env) }
+        let second = await offThePool { CLI.run(arguments: ["shutdown", "cancel"], environment: env) }
+
+        #expect(first == 0 && second == 0)
+        #expect(log.requests == [.disarmShutdown, .cancelCountdown])
+        #expect(!capture.out.contains("s'éteindra"))
+    }
+
+    @Test func switchJsonIsTheResultingStatus() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket)
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["shutdown", "disarm", "--json"], environment: env) }
+
+        #expect(code == 0)
+        #expect(try ControlWire.decodeLine(StatusReport.self, from: Data(capture.out.utf8)).app == .running)
+    }
+
+    @Test func switchWithoutAppAndNothingInstalledExitsOne() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture, launchApp: { false })
+
+        let code = await offThePool { CLI.run(arguments: ["awake", "on"], environment: env) }
+
+        #expect(code == CLIExitCode.appUnreachable.rawValue)
+        #expect(capture.err.contains("n'est pas installée"))
+    }
+
+    @Test func switchStartsTheInstalledAppThenRetries() async throws {
+        let socket = TempSocket()
+        let log = RequestLog()
+        let serverBox = Mutex<ControlServer?>(nil)
+        let launches = Mutex(0)
+        let sleeps = Mutex(0)
+        let capture = Capture()
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture,
+            sleep: { _ in
+                // The app "comes up" on the second wait.
+                if sleeps.withLock({ $0 += 1; return $0 }) == 2 {
+                    let server = ControlServer(socketPath: socket.path) { request in log.add(request); return .success(sampleReport()) }
+                    try? server.start()
+                    serverBox.withLock { $0 = server }
+                }
+            },
+            launchApp: { launches.withLock { $0 += 1 }; return true })
+        defer { serverBox.withLock { $0 }?.stop() }
+
+        let code = await offThePool { CLI.run(arguments: ["shutdown", "disarm"], environment: env) }
+
+        #expect(code == 0)
+        #expect(launches.withLock { $0 } == 1)
+        #expect(log.requests == [.disarmShutdown])
+    }
+
+    @Test func appThatNeverComesUpGivesUpAfterTheAttempts() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let sleeps = Mutex(0)
+        let env = makeEnvironment(socket: socket.path, capture: capture, sleep: { _ in sleeps.withLock { $0 += 1 } }, launchApp: { true })
+
+        let code = await offThePool { CLI.run(arguments: ["awake", "on"], environment: env) }
+
+        #expect(code == 1)
+        #expect(sleeps.withLock { $0 } == 3)
+        #expect(capture.err.contains("ne répond pas"))
+    }
+
+    @Test func aHungAppIsReportedAsTimeoutNotLaunchedAgain() async throws {
+        let socket = TempSocket()
+        let server = try startServer(on: socket) { _ in
+            try? await Task.sleep(for: .seconds(2))
+            return .success(sampleReport())
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        var env = makeEnvironment(socket: socket.path, capture: capture, launchApp: { Issue.record("must not relaunch"); return true })
+        env.requestTimeout = 0.3
+
+        let code = await offThePool { [env] in CLI.run(arguments: ["awake", "on"], environment: env) }
+
+        #expect(code == 1)
+        #expect(capture.err.contains("délai dépassé"))
+    }
+
+    // MARK: Wait
+
+    @Test func waitReturnsOnceTheLocalScanIsQuiet() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let clock = ManualWallClock(referenceDate)
+        let polls = Mutex(0)
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture,
+            snapshot: {
+                let n = polls.withLock { $0 += 1; return $0 }
+                return n < 3 ? .sampleBusyNight(now: clock.now()) : .empty(at: clock.now())
+            },
+            now: { clock.now() }, sleep: { clock.advance(by: $0) })
+
+        let code = await offThePool { CLI.run(arguments: ["wait"], environment: env) }
+
+        #expect(code == 0)
+        #expect(polls.withLock { $0 } == 3)
+        #expect(capture.out == "Plus personne au travail.\n")
+    }
+
+    @Test func waitTimesOutWithExitOne() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let clock = ManualWallClock(referenceDate)
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture,
+            snapshot: { .sampleBusyNight(now: clock.now()) }, now: { clock.now() }, sleep: { clock.advance(by: $0) })
+
+        let code = await offThePool { CLI.run(arguments: ["wait", "--timeout", "10"], environment: env) }
+
+        #expect(code == 1)
+        #expect(capture.out.isEmpty)
+        #expect(capture.err.contains("délai dépassé"))
+        #expect(clock.now().timeIntervalSince(referenceDate) >= 10)
+    }
+
+    @Test func waitCountsAWaitingSessionOnlyWhilePatienceLasts() async {
+        let socket = TempSocket()
+        let waitingOnly = Snapshot(takenAt: referenceDate, sessions: [
+            AgentSession(id: "w", pid: 1, name: "w", status: .waiting, since: referenceDate - 30, cwd: "/")
+        ])
+        let capture = Capture()
+        let clock = ManualWallClock(referenceDate)
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture, snapshot: { waitingOnly }, now: { clock.now() },
+            sleep: { _ in clock.advance(by: 100) })
+
+        // Default patience is 600 s: 30 s in, so work is present until about 570 s later.
+        let code = await offThePool { CLI.run(arguments: ["wait"], environment: env) }
+
+        #expect(code == 0)
+        #expect(clock.now().timeIntervalSince(referenceDate) >= 570)
+    }
+
+    @Test func waitTrustsTheAppWhenItAnswers() async throws {
+        let socket = TempSocket()
+        let answers = Mutex(0)
+        let server = try startServer(on: socket) { _ in
+            let n = answers.withLock { $0 += 1; return $0 }
+            return .success(sampleReport(snapshot: n < 3 ? .sampleBusyNight(now: referenceDate) : .empty(at: referenceDate)))
+        }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(
+            socket: socket.path, capture: capture, snapshot: { Issue.record("must not scan"); return .empty(at: referenceDate) })
+
+        let code = await offThePool { CLI.run(arguments: ["wait", "--timeout", "30"], environment: env) }
+
+        #expect(code == 0)
+        #expect(answers.withLock { $0 } == 3)
+    }
+
+    // MARK: Doctor
+
+    @Test func doctorPrintsTheAppsReport() async throws {
+        let socket = TempSocket()
+        let doctor = DoctorReport(
+            privilegeRule: .missing, appleEventPermission: .wouldPrompt, loginItem: .disabled, appVersion: "0.1.0",
+            cliVersion: "0.1.0", macOSVersion: "26.6.1", claudeVersion: "2.1.337", dryRun: false, ownsSleepDisabled: false,
+            notes: ["Aucune règle sudoers."])
+        let server = try startServer(on: socket) { _ in .success(doctor) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["doctor"], environment: env) }
+
+        #expect(code == 0)
+        let expected = """
+            AgentWake · diagnostic
+
+              Règle sudoers            absente
+              Événement Apple          demandera une autorisation
+              Lancer au démarrage      désactivé
+              Veille bloquée par nous  non
+              Simulation               non
+              Version de l'app         0.1.0
+              Version du CLI           0.1.0
+              macOS                    26.6.1
+              Claude Code              2.1.337
+
+              - Aucune règle sudoers.
+
+            """
+        #expect(capture.out == expected)
+    }
+
+    @Test func doctorJsonIsTheDoctorReport() async throws {
+        let socket = TempSocket()
+        let doctor = DoctorReport(
+            privilegeRule: .installed, appleEventPermission: .granted, loginItem: .enabled, appVersion: "0.1.0",
+            cliVersion: "0.1.0", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: true, ownsSleepDisabled: true)
+        let server = try startServer(on: socket) { _ in .success(doctor) }
+        defer { server.stop() }
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["doctor", "--json"], environment: env) }
+
+        #expect(code == 0)
+        #expect(try ControlWire.decodeLine(DoctorReport.self, from: Data(capture.out.utf8)) == doctor)
+    }
+
+    @Test func doctorWithoutAppSaysWhatItKnowsAndExitsOne() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["doctor"], environment: env) }
+
+        #expect(code == 1)
+        #expect(capture.out.contains("Version du CLI  0.1.0"))
+        #expect(capture.out.contains("macOS           26.6.1"))
+        #expect(capture.err.contains("l'app n'est pas lancée"))
+    }
+
+    // MARK: Plumbing
+
+    @Test func usageErrorsExitTwoOnStderrOnly() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["shutdown", "now"], environment: env) }
+
+        #expect(code == CLIExitCode.usage.rawValue)
+        #expect(capture.out.isEmpty)
+        #expect(capture.err.hasPrefix("agentwake : « shutdown » attend arm, disarm ou cancel"))
+        #expect(capture.err.contains("usage :"))
+    }
+
+    @Test func helpDocumentsEveryCommandFlagAndExitCode() async {
+        let socket = TempSocket()
+        let capture = Capture()
+        let env = makeEnvironment(socket: socket.path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["--help"], environment: env) }
+
+        #expect(code == 0)
+        for needle in [
+            "status [--json]", "agents [--json]", "awake on|off [--always]", "shutdown arm [--grace", "shutdown disarm",
+            "shutdown cancel", "wait [--timeout", "doctor", "--version", "--json", "--grace", "--timeout",
+            "0  ok", "1  app injoignable", "2  usage", "3  refusé", "éteint vraiment le Mac",
+        ] {
+            #expect(capture.out.contains(needle), "help is missing \(needle)")
+        }
+        #expect(capture.err.isEmpty)
+    }
+
+    @Test func versionPrints() async {
+        let capture = Capture()
+        let env = makeEnvironment(socket: TempSocket().path, capture: capture)
+
+        let code = await offThePool { CLI.run(arguments: ["--version"], environment: env) }
+
+        #expect(code == 0)
+        #expect(capture.out == "agentwake \(AgentWakeVersion.current)\n")
+    }
+}
