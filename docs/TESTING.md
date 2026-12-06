@@ -33,9 +33,9 @@ The controls are named here by what they do; their on-screen labels come from th
 
    Run it a second time and cancel the dialog: the switch should stay on its authorization line and the log should say the prompt was cancelled. If the rule is installed but `sudo -n -l` still refuses, `/etc/sudoers` lacks `#includedir /private/etc/sudoers.d`.
 
-2. **Lid closed, on AC.** With an agent working and the switch on, check that `pmset -g | grep -i sleepdisabled` shows 1 and the menu-bar icon shows the held-awake symbol. Close the lid for a few minutes; the agent should keep going (Wi-Fi up, transcript still growing). Open the lid, turn the switch off, and the setting goes back to 0.
+2. **Lid closed, on AC.** With an agent working and the switch on, check that `pmset -g | grep -i sleepdisabled` prints `SleepDisabled 1` (it prints nothing when the setting is off) and the menu-bar icon shows the held-awake symbol. Close the lid for a few minutes; the agent should keep going (Wi-Fi up, transcript still growing). Open the lid, turn the switch off, and the line disappears.
 
-3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`defaults write com.agentwake.app batteryFloor -int 90` while the app is not running, then relaunch), the lid row should say the hold was cut because of the battery, and `SleepDisabled` should go back to 0. Set the floor back to 15 afterwards.
+3. **Lid closed, on battery.** Same as step 2, unplugged. Also check the guard: with the floor set high enough to trigger (`defaults write com.agentwake.app batteryFloor -int 90` while the app is not running, then relaunch), the lid row should say the hold was cut because of the battery, and the `SleepDisabled 1` line should disappear. Set the floor back to 15 afterwards.
 
 4. **Watchdog.** With `SleepDisabled` at 1 from the app, run `kill -9 $(pgrep -x AgentWakeApp)`. Within about 5 seconds, `pmset -g` should no longer show `SleepDisabled 1`, and no `~/Library/Application Support/AgentWake/sleep-disabled-owned.*` file should be left. launchd then restarts the app, disarmed.
 
