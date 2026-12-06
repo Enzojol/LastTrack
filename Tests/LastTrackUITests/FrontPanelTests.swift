@@ -399,6 +399,12 @@ func thePrintFaceDrawsEveryPrintedString(language: Language) throws {
 
 // MARK: Rendering
 
+/// Bytes that differ by more than the rasterizer's noise (two levels); every byte when the sizes differ.
+private func visiblyDifferentBytes(_ a: Data, _ b: Data) -> Int {
+    guard a.count == b.count else { return max(a.count, b.count) }
+    return zip(a, b).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 2 ? 1 : 0) }
+}
+
 private func pixels(of url: URL) throws -> Data {
     let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
     let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
@@ -431,16 +437,14 @@ private func pixels(of url: URL) throws -> Data {
     let state = PreviewRenderer.state(for: .busy, now: start)
     let a = folder.appending(path: "a.png"), b = folder.appending(path: "b.png"), c = folder.appending(path: "c.png")
     try Language.withLanguage(.english) {
-        // A first frame, thrown away: the first render in a process has once come out different
-        // from the next one at the same instant (fonts and caches still loading), which says
-        // nothing about the frames themselves.
-        try PreviewRenderer.renderPNG(state, to: c, now: start + 0.6)
         try PreviewRenderer.renderPNG(state, to: a, now: start + 0.6)
         try PreviewRenderer.renderPNG(state, to: b, now: start + 0.6)
         try PreviewRenderer.renderPNG(state, to: c, now: start + 1.1)
     }
-    #expect(try pixels(of: a) == pixels(of: b))
-    #expect(try pixels(of: a) != pixels(of: c))  // the level bars moved
+    // Two renders of one instant have come out with a few hundred bytes one level apart (the
+    // rasterizer's own noise), never more: "the same frame" allows that, and nothing visible.
+    #expect(try visiblyDifferentBytes(pixels(of: a), pixels(of: b)) == 0)
+    #expect(try visiblyDifferentBytes(pixels(of: a), pixels(of: c)) > 0)  // the level bars moved
 }
 
 @MainActor

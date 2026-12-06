@@ -83,7 +83,13 @@ Requests sent by `lasttrack --dry-run` carry `"requireDryRun": true`, which a re
 
 ## What is read, and what is stored
 
-Under `~/.claude` the app reads, read-only: `sessions/*.json` (never the `.key` files next to them), transcript title lines in `projects/*/<sessionId>.jsonl`, subagent metadata and workflow journals under `projects/*/<sessionId>/`, and timestamps and sizes of those files. It never opens `*.key` or `.credentials.json`. It also reads your own processes' pids, parent pids and CPU time, and the command line of processes under a live Claude Code session, only to recognise the marker of Claude Code's background-shell snapshots. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) lists every file and field.
+Under `~/.claude` the app reads, read-only: `sessions/*.json` (never the `.key` files next to them), transcript title lines in `projects/*/<sessionId>.jsonl`, subagent metadata and workflow journals under `projects/*/<sessionId>/`, and timestamps and sizes of those files. It never opens `*.key` or `.credentials.json`. It also reads your own processes' pids, parent pids and CPU time, and the command line of processes under a live Claude Code session, only to recognise the marker of Claude Code's background-shell snapshots. Beyond that:
+
+- From each live process named `claude` that no folder accounts for, one environment variable, `CLAUDE_CONFIG_DIR` (same-user process information; no other variable is kept), and then that folder under the same rules as `~/.claude`.
+- Under `~/.codex` (or `$CODEX_HOME`), only while a `codex` process runs: the plain `sessions/**/rollout-*.jsonl` files, for the session id, its folder and the start and end of each turn. Never `auth.json`, the history or the configuration.
+- For other agent tools, the process name, and for `node`, `bun`, `deno` and `python` processes the command line once, of which only a matched tool name is kept.
+
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) lists every file and field.
 
 Some of those files are JSON lines that also hold message text. The parser extracts the few fields it needs (a title, a timestamp, an id, a state) and drops the rest at once; lines longer than a small cap are not parsed for titles at all. Message contents are never stored, never logged and never sent anywhere.
 
@@ -112,11 +118,15 @@ finds nothing. The app starts local programs only, each by absolute path and wit
 
 Beyond the rule, the shutdown sends a standard Apple event to the login window. That needs the Automation permission, which macOS asks for once, at the moment you arm. The app probes the permission without prompting. The sequence is: reset `SleepDisabled`, start the detached follow-up helper, send the event. If an app refuses to quit because of unsaved work, the helper waits 90 seconds and, only if nobody touched the keyboard or mouse in the meantime, runs `pmset sleepnow` and reopens the app. It uses no `sudo` and never forces a power-off. The forced `sudo shutdown -h now` is used only when the event cannot be sent at all.
 
+## Notifications, sleep and the screen lock
+
+Notifications go through the system notification centre and are off until you turn them on in Settings; that click is the only time macOS is asked. They carry event names and, unless you hide them, session names, never message contents. The end action `sleep` and the display hold use no privilege: `pmset sleepnow` and an IOKit assertion. The lock on lid close resolves the login framework's immediate-lock call at run time and, if it is missing, puts the display to sleep with `pmset displaysleepnow`; it never scripts System Events or the login window.
+
 ## Known limits
 
 - The binary you build is ad hoc signed by default. It is not notarized and the hardened runtime is not enabled. `scripts/build-app.sh` can sign with a Developer ID, the hardened runtime and notarization when `CODESIGN_IDENTITY` and `NOTARIZE` are set, but that path has never been run. Build it yourself and read the code; no prebuilt binary has been published yet.
 - The assumption that `disablesleep` can outlive a reboot has not been tested on a real machine. If it cannot, the boot-reset daemon is harmless and unneeded.
-- Claude Code's file formats are not a contract. A forged or corrupted session file can make the app believe agents are working (it then keeps the Mac awake) or not working (an armed shutdown could start earlier than you expect). An attacker who can write those files already runs as you and has the rule's power directly.
+- Claude Code's and Codex's file formats are not a contract, and an agent watched by its process is judged by its CPU only. A forged or corrupted session file can make the app believe agents are working (it then keeps the Mac awake) or not working (an armed shutdown could start earlier than you expect). An attacker who can write those files already runs as you and has the rule's power directly.
 - The automated tests use fakes and dry-run mode. The real administrator prompt, the real lid test and the real shutdown are manual checks, listed in [docs/TESTING.md](docs/TESTING.md).
 
 ## Removing everything
