@@ -300,7 +300,7 @@ public protocol Localization: Sendable {
 
     /// The switch's title: "Shut down when everyone is done", "Sleep when everyone is done".
     func endActionSwitchTitle(_ action: EndAction) -> String
-    /// Printed at the selector's two positions, upper case and short: "SHUT DOWN", "SLEEP".
+    /// The end action as a short title, for the selector and the badge: "Shut Down", "Sleep".
     func endActionSelectorLabel(_ action: EndAction) -> String
     /// The action inside a sentence, in the CLI and the Settings window: "shut down", "sleep".
     func endActionName(_ action: EndAction) -> String

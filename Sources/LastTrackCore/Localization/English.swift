@@ -488,8 +488,8 @@ public struct English: Localization {
 
     public func endActionSelectorLabel(_ action: EndAction) -> String {
         switch action {
-        case .shutdown: "SHUT DOWN"
-        case .sleep: "SLEEP"
+        case .shutdown: "Shut Down"
+        case .sleep: "Sleep"
         }
     }
 
