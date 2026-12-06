@@ -323,6 +323,27 @@ private struct Harness {
     #expect(mode == 0o600)
 }
 
+@Test func fileLogRotatesWhileItRuns() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "aw-log-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appending(path: "agentwake.log")
+    let rotated = folder.appending(path: "agentwake.log.1")
+    let log = FileEventLog(url: url, maxBytes: 200)
+    defer { log.close() }
+    for index in 0..<10 { log.log("line \(index) with some padding to fill the file") }
+
+    #expect(FileManager.default.fileExists(atPath: rotated.path))
+    let size = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64)
+    #expect(size <= 200)
+
+    log.log("fresh line after the rotation")
+    let current = try String(contentsOf: url, encoding: .utf8)
+    let old = try String(contentsOf: rotated, encoding: .utf8)
+    #expect(current.contains("fresh line after the rotation"))
+    #expect(!old.contains("fresh line after the rotation"), "the old descriptor must not follow the renamed file")
+    #expect(old.contains("with some padding"))
+}
+
 // MARK: Dry run next to the real app
 
 /// A support folder short enough for a socket path (`sun_path` holds 104 bytes).
