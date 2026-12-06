@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Last Track : l'icône de l'app, le logotype, et un afficheur façon chaîne hi-fi qui liste trois agents au travail avec leurs durées" width="830">
+</p>
+
 # Last Track
 
 [English README](README.md)

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Last Track: the app icon, the wordmark, and a hi-fi style display listing three agents at work with their running times" width="830">
+</p>
+
 # Last Track
 
 [README in French](README.fr.md)
