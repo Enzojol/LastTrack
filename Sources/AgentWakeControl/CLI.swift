@@ -233,7 +233,9 @@ private struct Runner {
                     text += t.warning(warning) + "\n"
                 }
                 if json, case .armShutdown = request {
-                    return emit(.json(ArmReply(status: status, graceIgnored: graceNote != nil)))
+                    return emit(.json(ArmReply(
+                        status: status, graceIgnored: graceNote != nil, automationConsent: response.automationConsent
+                    )))
                 }
                 return emit(json ? .json(status) : .text(text))
             }
@@ -358,17 +360,21 @@ private struct Runner {
 }
 
 /// `agentwake shutdown arm --json`: the resulting status, plus `graceIgnored`, true when the Mac
-/// was already armed with another grace than the `--grace` given (the owner's grace is kept).
+/// was already armed with another grace than the `--grace` given (the owner's grace is kept), and
+/// `automationConsent` (`granted`, `requested`, `denied`, `unknown`) when the app reported it. The
+/// consent sentence itself is not in the JSON: it goes to stderr, for people.
 struct ArmReply: Encodable {
     var status: StatusReport
     var graceIgnored: Bool
+    var automationConsent: AutomationConsent?
 
-    private enum CodingKeys: String, CodingKey { case graceIgnored }
+    private enum CodingKeys: String, CodingKey { case graceIgnored, automationConsent }
 
     func encode(to encoder: any Encoder) throws {
         try status.encode(to: encoder)
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(graceIgnored, forKey: .graceIgnored)
+        try container.encodeIfPresent(automationConsent, forKey: .automationConsent)
     }
 }
 

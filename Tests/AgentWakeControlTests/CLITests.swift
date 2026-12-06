@@ -825,6 +825,38 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
     #expect(code == 0)
     #expect(capture.out.split(separator: "\n").count == 1)
     #expect(capture.err.contains(AutomationConsent.deniedWarning))
+    let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+    #expect(object["automationConsent"] as? String == "denied")
+    #expect(object["warning"] == nil)
+}
+
+@Test func withJSONTheConsentWarningOnStandardErrorFollowsTheLanguage() async throws {
+    let socket = TempSocket()
+    let server = try startServer(on: socket) { _ in armReply(.requested) }
+    defer { server.stop() }
+    let capture = Capture()
+    let env = makeEnvironment(socket: socket.path, capture: capture, language: .french)
+
+    let code = await offThePool { CLI.run(arguments: ["shutdown", "arm", "--json"], environment: env) }
+
+    #expect(code == 0)
+    #expect(capture.err.contains(fr("autorisation d’automatisation demandée : répondez à la fenêtre")))
+    let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+    #expect(object["automationConsent"] as? String == "requested")
+}
+
+@Test func anArmReplyWithoutAConsentHasNoConsentKey() async throws {
+    let socket = TempSocket()
+    let server = try startServer(on: socket) { _ in .success(sampleReport()) }
+    defer { server.stop() }
+    let capture = Capture()
+    let env = makeEnvironment(socket: socket.path, capture: capture)
+
+    _ = await offThePool { CLI.run(arguments: ["shutdown", "arm", "--json"], environment: env) }
+
+    let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
+    #expect(object["automationConsent"] == nil)
+    #expect(object["graceIgnored"] as? Bool == false)
 }
 
 @Test func theConsentFieldsTravelOnlyOnArmReplies() throws {

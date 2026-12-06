@@ -5,7 +5,7 @@ description: Read and drive AgentWake, a macOS menu-bar app that shows which Cla
 
 # AgentWake
 
-`agentwake` is a command-line client for the AgentWake menu-bar app. It reports which Claude Code sessions and subagents are working and flips the app's two switches. Run it through Bash. Text meant for people is in English or French, by the same language setting as the app; add `--json` for a stable one-line JSON you can parse, whose text fields (`detail`, `warning`, `notes`, ...) are always in English.
+`agentwake` is a command-line client for the AgentWake menu-bar app. It reports which Claude Code sessions and subagents are working and flips the app's two switches. Run it through Bash. Text meant for people is in English or French, by the same language setting as the app; add `--json` for a stable one-line JSON you can parse, whose text fields (`detail`, `problem`, `notes`, ...) are always in English. Messages on stderr are for people and are not a contract: a warning or note the CLI writes follows the language setting even with `--json`, while a refusal reason the app gives (exit 3) is in English with `--json`. Decide from the exit code and the JSON, not from stderr wording.
 
 ## The two rules
 
@@ -122,5 +122,5 @@ One line, keys always present, unknown values `null`:
 
 - "What is running?" run `agentwake status` and summarize; use `--json` if you need to compare numbers.
 - "Keep the Mac awake while this runs": `agentwake awake on`. If it exits 3, report that the privilege rule is missing.
-- "Shut the Mac down when everything is done" (explicitly asked): `agentwake shutdown arm`, then confirm with `agentwake status --json` that `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`agentwake shutdown disarm`). If the arm prints a warning (with `--json`, on stderr; the reply also has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, and `warning`), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down (or be forced off if the sudoers rule is installed).
+- "Shut the Mac down when everything is done" (explicitly asked): `agentwake shutdown arm`, then confirm with `agentwake status --json` that `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`agentwake shutdown disarm`). If the arm prints a warning (with `--json`, on stderr, in the user's language; the JSON has no `warning` key but has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, when the app reported one), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down (or be forced off if the sudoers rule is installed).
 - Before ending a long session where you armed it for the user: do nothing more. Do not disarm on your own.
