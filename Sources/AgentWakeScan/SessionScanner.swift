@@ -7,7 +7,8 @@ import Synchronization
 /// Rules (see the spec, "How working agents are found", and research/local-state.md):
 /// - Sessions: `sessions/*.json` only (never the sibling `.key` files). A file is kept only when
 ///   `processes.isClaude(pid:procStart:)` holds, which drops files left behind by a crash and pids
-///   reused by another program. A malformed file is skipped.
+///   reused by another program. A malformed file is skipped. Live files sharing a `sessionId` are
+///   merged into one session (see `merge`), their background shells summed.
 /// - Name: latest `ai-title` line of `projects/*/<sessionId>.jsonl`, else `name`, else the last
 ///   path component of `cwd`. The transcript is read incrementally: only bytes appended since the
 ///   previous scan are read, and only short `ai-title` lines are parsed.
@@ -75,8 +76,12 @@ public final class SessionScanner: Sendable {
             markers: ShellCounter.markers(claudeDirectory: claudeDirectoryPath)
         )
 
+        // Several live processes can share a sessionId (a resumed session still open elsewhere):
+        // one row each, merged so the busy one is never hidden behind an idle one.
+        let groups = Dictionary(grouping: files, by: \.file.sessionID)
         var sessions: [AgentSession] = []
-        for (file, fileStat) in files {
+        for (_, members) in groups.sorted(by: { $0.key < $1.key }) {
+            let (file, fileStat) = Self.merge(members)
             let transcript = locateTranscript(file, state: &state)
             let title = transcript.flatMap { latestTitle(path: $0, state: &state) }
             let sessionDirectory = transcript.map { String($0.dropLast(".jsonl".count)) }
@@ -101,15 +106,16 @@ public final class SessionScanner: Sendable {
                 cwd: file.cwd,
                 waitingFor: file.status == .waiting ? file.waitingFor : nil,
                 entrypoint: file.entrypoint,
-                backgroundShellCount: shells[file.pid] ?? 0,
+                backgroundShellCount: members.reduce(0) { $0 + (shells[$1.file.pid] ?? 0) },
                 children: children
             ))
         }
         return sessions.sorted { ($0.since, $0.pid) < ($1.since, $1.pid) }
     }
 
+    /// Every live session file, several per sessionId possibly.
     private func liveSessionFiles() -> [(file: SessionFile, stat: FileStat)] {
-        var byID: [String: (file: SessionFile, stat: FileStat)] = [:]
+        var live: [(file: SessionFile, stat: FileStat)] = []
         for entry in FileProbe.list(sessionsPath) where entry.hasSuffix(".json") {
             let path = Self.join(sessionsPath, entry)
             guard let info = FileProbe.info(path), info.isRegularFile,
@@ -117,13 +123,30 @@ public final class SessionScanner: Sendable {
                   let file = SessionFile.parse(data, fallbackPID: Int32(entry.dropLast(".json".count)))
             else { continue }
             guard processes.isClaude(pid: file.pid, procStart: file.procStart) else { continue }
-            if let existing = byID[file.sessionID],
-               (existing.file.statusUpdatedAt ?? .distantPast) >= (file.statusUpdatedAt ?? .distantPast) {
-                continue
-            }
-            byID[file.sessionID] = (file, info)
+            live.append((file, info))
         }
-        return byID.values.sorted { $0.file.pid < $1.file.pid }
+        return live.sorted { $0.file.pid < $1.file.pid }
+    }
+
+    /// One file standing for the group: the most active member (busy > waiting > idle > unknown,
+    /// then the newest status) gives status, waitingFor, pid, entrypoint, name and `since`; the
+    /// process start is the group's earliest, so a child written since any member started is kept.
+    static func merge(_ members: [(file: SessionFile, stat: FileStat)]) -> (file: SessionFile, stat: FileStat) {
+        func rank(_ status: SessionStatus) -> Int {
+            switch status {
+            case .busy: 3
+            case .waiting: 2
+            case .idle: 1
+            case .unknown: 0
+            }
+        }
+        guard var chosen = members.max(by: { a, b in
+            (rank(a.file.status), a.file.statusUpdatedAt ?? .distantPast, b.file.pid)
+                < (rank(b.file.status), b.file.statusUpdatedAt ?? .distantPast, a.file.pid)
+        }) else { preconditionFailure("a group is never empty") }
+        guard members.count > 1 else { return chosen }
+        chosen.file.startedAt = members.compactMap(\.file.startedAt).min()
+        return chosen
     }
 
     // MARK: Transcript and title

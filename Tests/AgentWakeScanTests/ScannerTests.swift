@@ -269,13 +269,55 @@ import Testing
     #expect(session43.children.first { $0.id == "x2" }?.since == FixtureHome.now.addingTimeInterval(-FixtureHome.defaultAge))
 }
 
-@Test func duplicateSessionIDKeepsTheNewestFile() throws {
+@Test func filesSharingASessionIDMergeIntoOneBusyRow() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    // The older process is busy; a newer one on the same session is idle.
+    try home.write("sessions/50.json", #"{"pid":50,"sessionId":"dup","cwd":"/w/a","status":"busy","statusUpdatedAt":1796520000000}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"idle","statusUpdatedAt":1796525000000}"#)
+    let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [50, 51]), clock: ManualWallClock(FixtureHome.now))
+
+    let snapshot = scanner.scan()
+    #expect(snapshot.sessions.count == 1)
+    let session = try #require(snapshot.sessions.first)
+    #expect(session.id == "dup")
+    #expect(session.pid == 50)
+    #expect(session.status == .busy)
+    #expect(session.isWorking)
+    #expect(snapshot.summary.workingCount == 1)
+}
+
+@Test func aShellUnderTheLosingProcessIsCounted() throws {
     let home = try FixtureHome.empty()
     defer { home.remove() }
     try home.write("sessions/50.json", #"{"pid":50,"sessionId":"dup","cwd":"/w/a","status":"idle","statusUpdatedAt":1796520000000}"#)
-    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"busy","statusUpdatedAt":1796525000000}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"waiting","statusUpdatedAt":1796525000000}"#)
+    let processes = FakeProcessInspector(alive: [50, 51], processes: [
+        ProcessEntry(pid: 50, parentPID: 1, commandLine: "claude"),
+        ProcessEntry(pid: 51, parentPID: 1, commandLine: "claude"),
+        ProcessEntry(pid: 6000, parentPID: 50, commandLine: "/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'make'"),
+    ])
+    let scanner = SessionScanner(paths: home.paths, processes: processes, clock: ManualWallClock(FixtureHome.now))
+
+    let session = try #require(scanner.scan().sessions.first)
+    #expect(session.pid == 51, "waiting outranks idle")
+    #expect(session.backgroundShellCount == 1)
+    #expect(session.isWorking)
+}
+
+@Test func aChildWrittenBetweenTheTwoStartsIsStillListed() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    let startA = FixtureHome.now.addingTimeInterval(-3600).timeIntervalSince1970 * 1000
+    let startB = FixtureHome.now.addingTimeInterval(-60).timeIntervalSince1970 * 1000
+    try home.write("sessions/50.json", #"{"pid":50,"sessionId":"dup","cwd":"/w/a","status":"busy","statusUpdatedAt":\#(Int(startA)),"startedAt":\#(Int(startA))}"#)
+    try home.write("sessions/51.json", #"{"pid":51,"sessionId":"dup","cwd":"/w/a","status":"idle","statusUpdatedAt":\#(Int(startB)),"startedAt":\#(Int(startB))}"#)
+    // Last written 10 min ago: after A started, before B did.
+    let subagents = "projects/-w-a/dup/subagents/"
+    try home.write(subagents + "agent-c0000000000000001.meta.json", #"{"agentType":"general","description":"probe"}"#, age: 600)
+    try home.write(subagents + "agent-c0000000000000001.jsonl", #"{"timestamp":"2026-12-06T02:40:00Z"}"# + "\n", age: 600)
     let scanner = SessionScanner(paths: home.paths, processes: FakeProcessInspector(alive: [50, 51]), clock: ManualWallClock(FixtureHome.now))
 
-    let sessions = scanner.scan().sessions
-    #expect(sessions.map(\.pid) == [51])
+    let session = try #require(scanner.scan().sessions.first)
+    #expect(session.children.map(\.id) == ["c0000000000000001"])
 }
