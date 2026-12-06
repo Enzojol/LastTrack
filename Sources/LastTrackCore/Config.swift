@@ -222,6 +222,12 @@ public enum ConfigValueKind: Equatable, Sendable {
     /// Folder paths, at most `max`.
     case folders(max: Int)
 
+    /// A duration in whole seconds (what `config set` takes; the window shows minutes).
+    public var isSeconds: Bool {
+        if case .seconds = self { return true }
+        return false
+    }
+
     /// Stable word for `config list --json`: "bool", "integer", "seconds", "choice", "list".
     public var code: String {
         switch self {

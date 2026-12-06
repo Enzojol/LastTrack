@@ -366,3 +366,16 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     #expect(french.hasPrefix("Durée maximale de 12\u{00A0}h atteinte") || french.hasPrefix("Durée maximale de 12 h atteinte"))
     #expect(french.hasSuffix("le Mac peut se mettre en veille capot fermé."))
 }
+
+@Test func theWindowHelpNamesNoUnitAndTheCommandLineErrorSaysSeconds() {
+    for language in Language.allCases {
+        let strings = language.strings
+        for key in [ConfigKey.grace, .waitingPatience] {
+            let help = strings.configHelp(key) ?? ""
+            #expect(!help.contains("second") && !help.contains("seconde"), "\(language) \(key): the window shows minutes")
+        }
+    }
+    #expect(Language.english.strings.configProblem(.expectsNumber(key: .grace, min: 0, max: 3600)).contains("seconds"))
+    #expect(Language.french.strings.configProblem(.expectsNumber(key: .grace, min: 0, max: 3600)).contains("secondes"))
+    #expect(!Language.english.strings.configProblem(.expectsNumber(key: .batteryFloor, min: 5, max: 50)).contains("seconds"))
+}

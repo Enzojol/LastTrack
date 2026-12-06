@@ -670,9 +670,9 @@ public struct English: Localization {
 
     public func configHelp(_ key: ConfigKey) -> String? {
         switch key {
-        case .grace: "Time with no agent at work before the 60 s countdown starts, in seconds."
+        case .grace: "Time with no agent at work before the 60 s countdown starts."
         case .batteryFloor: "On battery under this charge, nothing is kept awake (percent)."
-        case .waitingPatience: "How long a session waiting for you still counts as work, in seconds."
+        case .waitingPatience: "How long a session waiting for you still counts as work."
         case .lidHoldCapHours: "A lid-closed hold ends after this many hours (0: no limit)."
         case .keepDisplayOn: "Only while the lid is open."
         case .lockOnLidClose: "While the lid-closed hold is on and no external display is connected."
@@ -715,6 +715,8 @@ public struct English: Localization {
         return switch error {
         case .unknownKey(let key): "Unknown setting: \(key). The list: \(cli) config list."
         case .expectsOnOff(let key): "“\(key.rawValue)” expects on or off."
+        case .expectsNumber(let key, let min, let max) where key.kind.isSeconds:
+            "“\(key.rawValue)” expects a whole number of seconds from \(number(min)) to \(number(max))."
         case .expectsNumber(let key, let min, let max):
             "“\(key.rawValue)” expects a whole number from \(number(min)) to \(number(max))."
         case .expectsChoice(let key, let choices): "“\(key.rawValue)” expects one of: \(choices.joined(separator: ", "))."

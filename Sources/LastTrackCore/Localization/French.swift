@@ -699,9 +699,9 @@ public struct French: Localization {
 
     public func configHelp(_ key: ConfigKey) -> String? {
         switch key {
-        case .grace: "Temps sans agent au travail avant le compte à rebours de 60 s, en secondes."
+        case .grace: "Temps sans agent au travail avant le compte à rebours de 60 s."
         case .batteryFloor: "Sur batterie sous cette charge, rien n’est maintenu éveillé (pourcentage)."
-        case .waitingPatience: "Durée pendant laquelle une session qui attend votre réponse compte encore comme du travail, en secondes."
+        case .waitingPatience: "Durée pendant laquelle une session qui attend votre réponse compte encore comme du travail."
         case .lidHoldCapHours: fr("Le maintien capot fermé s’arrête après ce nombre d’heures (0 : sans limite).")
         case .keepDisplayOn: "Seulement capot ouvert."
         case .lockOnLidClose: "Quand le maintien capot fermé est actif et qu’aucun écran externe n’est branché."
@@ -744,6 +744,8 @@ public struct French: Localization {
         let text = switch error {
         case .unknownKey(let key): "Réglage inconnu : \(key). La liste : \(cli) config list."
         case .expectsOnOff(let key): "« \(key.rawValue) » attend on ou off."
+        case .expectsNumber(let key, let min, let max) where key.kind.isSeconds:
+            "« \(key.rawValue) » attend un nombre entier de secondes de \(number(min)) à \(number(max))."
         case .expectsNumber(let key, let min, let max):
             "« \(key.rawValue) » attend un nombre entier de \(number(min)) à \(number(max))."
         case .expectsChoice(let key, let choices): "« \(key.rawValue) » attend l’un de ces mots : \(choices.joined(separator: ", "))."
