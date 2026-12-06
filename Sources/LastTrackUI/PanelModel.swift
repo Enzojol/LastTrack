@@ -51,7 +51,7 @@ struct PanelModel: Equatable {
         case alert(String)
         /// The lid rule is missing: the line is a button that opens the administrator prompt.
         case permissionLink(String)
-        /// SleepDisabled stuck at 1: the warning, then "Restore sleep" and "reinstall permission".
+        /// SleepDisabled stuck at 1: the warning, then "Restore sleep" and "Reinstall permission".
         case stuck(String)
         /// A fired shutdown's follow-up will put the Mac to sleep: the line, then "Cancel".
         case pending(String)

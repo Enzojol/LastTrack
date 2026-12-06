@@ -155,7 +155,7 @@ public struct French: Localization {
 
     public let stuckLine = "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)"
     public let stuckResetAction = "Remettre la veille"
-    public let stuckReinstallAction = "réinstaller l’autorisation"
+    public let stuckReinstallAction = "Réinstaller l’autorisation"
     public var stuckDoctorNote: String {
         fr("\(stuckLine) : \(app) l’a mis à 1, mais la règle sudoers ne répond plus pour le remettre à 0. Ouvrez \(app) et cliquez sur « \(stuckResetAction) ».")
     }

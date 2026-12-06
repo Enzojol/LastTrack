@@ -87,7 +87,7 @@ public protocol Localization: Sendable {
     func powerAccessibility(_ summary: String) -> String
     /// VoiceOver label of the menu-bar item: "Last Track, 3 agents, shutdown armed"
     func barAccessibility(symbol: BarSymbol, count: Int?) -> String
-    /// Tooltip of "permission needed" and "reinstall permission":
+    /// Tooltip of "permission needed" and "Reinstall permission":
     /// "Opens the administrator prompt that grants the permission"
     var permissionPromptHelp: String { get }
     /// Tooltip of "Restore sleep": "Opens the administrator prompt that resets SleepDisabled to 0"
@@ -112,7 +112,7 @@ public protocol Localization: Sendable {
     var stuckLine: String { get }
     /// Its main button: "Restore sleep"
     var stuckResetAction: String { get }
-    /// Its second choice: "reinstall permission"
+    /// Its second choice: "Reinstall permission"
     var stuckReinstallAction: String { get }
     /// The same, in doctor, with what to do.
     var stuckDoctorNote: String { get }

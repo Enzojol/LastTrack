@@ -137,7 +137,7 @@ public struct English: Localization {
 
     public let stuckLine = "The Mac can’t sleep (SleepDisabled=1)"
     public let stuckResetAction = "Restore sleep"
-    public let stuckReinstallAction = "reinstall permission"
+    public let stuckReinstallAction = "Reinstall permission"
     public var stuckDoctorNote: String {
         "\(stuckLine): \(app) set it to 1, but the sudoers rule no longer answers to reset it to 0. Open \(app) and click “\(stuckResetAction)”."
     }
