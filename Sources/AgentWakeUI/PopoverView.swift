@@ -60,21 +60,38 @@ public struct PopoverView: View {
     }
 
     public var body: some View {
-        // Stub.
-        VStack(alignment: .leading) {
-            Text(state.headline)
-            Text(state.shutdown.detail)
-            Text(state.lidAwake.detail)
+        VStack(alignment: .leading, spacing: 0) {
+            StatusHeader(state: state)
+                .padding(.bottom, state.isEmpty ? 14 : 12)
+
+            if !state.isEmpty {
+                AgentList(state: state)
+                    .padding(.bottom, 14)
+            }
+
+            SectionLabel(title: Wording.switchesSection, stamp: state.dryRun ? Wording.dryRunBadge : nil)
+                .padding(.bottom, 4)
+            SwitchesSection(state: state, actions: actions)
+
+            Rectangle().fill(Palette.hairline).frame(height: 1)
+                .padding(.top, 10)
+            FooterBar(state: state, actions: actions)
+                .padding(.top, 9)
         }
-        .padding()
+        .padding(.horizontal, 16)
+        .padding(.top, 15)
+        .padding(.bottom, 11)
         .frame(width: 320)
+        .background(Backdrop())
+        .preferredColorScheme(.dark)
+        .tint(Palette.amber)
     }
 }
 
 /// The menu-bar item label.
 ///
-/// Owner of AgentWakeUI must draw a template SF Symbol distinct per `state.symbol` and, when
-/// `state.count` is set, the count next to it in monospaced digits.
+/// A template SF Symbol, distinct per `state.symbol`, and the count next to it in monospaced
+/// digits while agents work.
 public struct BarLabel: View {
     public let state: BarItemState
 
@@ -82,19 +99,50 @@ public struct BarLabel: View {
         self.state = state
     }
 
+    private var symbolName: String {
+        switch state.symbol {
+        case .idle: "moon.zzz"
+        case .working: "bolt.fill"
+        case .shutdownArmed: "power"
+        case .heldAwake: "eye.fill"
+        }
+    }
+
+    private var spoken: String {
+        let meaning: String
+        switch state.symbol {
+        case .idle: meaning = "personne au travail"
+        case .working: meaning = "agents au travail"
+        case .shutdownArmed: meaning = "extinction armée"
+        case .heldAwake: meaning = "reste éveillé capot fermé"
+        }
+        guard let count = state.count else { return "AgentWake, \(meaning)" }
+        return "AgentWake, \(count) \(count == 1 ? "agent" : "agents"), \(meaning)"
+    }
+
     public var body: some View {
-        // Stub.
-        Text(state.count.map(String.init) ?? "AW")
+        HStack(spacing: 3) {
+            Image(systemName: symbolName)
+            if let count = state.count {
+                Text(String(count))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 }
 
 /// Content of the floating countdown panel (the window itself belongs to AgentWakeApp).
 ///
-/// Owner of AgentWakeUI must show the seconds left very large, a large `Wording.cancel` button
-/// calling `onCancel`, in the same look as the popover.
+/// The seconds left, very large, and a large `Wording.cancel` button calling `onCancel`, in the
+/// same look as the popover.
 public struct CountdownPanelView: View {
     public let secondsLeft: Int
     public let onCancel: @MainActor @Sendable () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pressed = false
 
     public init(secondsLeft: Int, onCancel: @escaping @MainActor @Sendable () -> Void) {
         self.secondsLeft = secondsLeft
@@ -102,11 +150,61 @@ public struct CountdownPanelView: View {
     }
 
     public var body: some View {
-        // Stub.
-        VStack {
-            Text("\(secondsLeft) s")
-            Button(Wording.cancel) { onCancel() }
+        VStack(spacing: 0) {
+            Text("EXTINCTION DU MAC")
+                .font(.system(size: 11, weight: .bold))
+                .tracking(1.8)
+                .foregroundStyle(Palette.tertiary)
+                .padding(.bottom, 14)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(String(secondsLeft))
+                    .font(.system(size: 104, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Palette.amber)
+                    .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: secondsLeft)
+                Text("s")
+                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Extinction dans \(secondsLeft) secondes")
+
+            Text("Tous les agents ont fini.")
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.secondary)
+                .padding(.top, 2)
+                .padding(.bottom, 22)
+
+            Button(action: { onCancel() }) {
+                Text(Wording.cancel)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Palette.onAmber)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(Capsule().fill(Palette.amber))
+            }
+            .buttonStyle(PressableStyle(reduceMotion: reduceMotion))
+            .keyboardShortcut(.defaultAction)
+            .accessibilityLabel("Annuler l'extinction")
         }
-        .padding()
+        .padding(.horizontal, 28)
+        .padding(.vertical, 26)
+        .frame(width: 320)
+        .background(Backdrop())
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// Sinks slightly and dims while pressed.
+struct PressableStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
