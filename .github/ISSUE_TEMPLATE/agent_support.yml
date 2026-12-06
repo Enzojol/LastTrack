@@ -1,0 +1,53 @@
+name: Agent support request
+description: Ask for support for another coding agent
+labels: ["agent-support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Today only Claude Code is supported; Codex is next on the roadmap. The app finds agents without hooks where it can, so the most useful thing you can give is facts about what the agent writes to disk or exposes locally. **Do not paste conversation contents, tokens or credentials.** File names, key names and folder layouts are enough.
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and version
+      description: Name, and the output of its version command.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: How do you run it
+      multiple: true
+      options:
+        - Terminal CLI
+        - Desktop app
+        - Editor extension
+        - Cloud or background agents
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: state
+    attributes:
+      label: Where it keeps its state
+      description: Folders and file names for sessions, and the names of the fields that say whether a turn is running or finished (names only, no values that are private).
+    validations:
+      required: true
+  - type: textarea
+    id: signals
+    attributes:
+      label: Other signals
+      description: Does it have hooks, a local server, a status command with JSON output, or a documented way to read session state from outside? Link the documentation.
+  - type: textarea
+    id: subagents
+    attributes:
+      label: Subagents and background work
+      description: Does it run subagents or background commands, and how would an outside observer tell that they are still running?
+  - type: checkboxes
+    id: test
+    attributes:
+      label: Testing
+      options:
+        - label: I can test a build against a real installation of this agent.
+        - label: I did not paste conversation contents or credentials.
+          required: true

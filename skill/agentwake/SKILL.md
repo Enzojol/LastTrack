@@ -1,11 +1,11 @@
 ---
 name: agentwake
-description: Read and drive AgentWake, the owner's menu-bar app that shows which Claude Code agents are working and holds two switches (shut the Mac down when every agent is done; keep it awake with the lid closed). Use when the user asks who or what is running right now, to keep the Mac awake lid closed for a long task, to turn the Mac off once the agents finish, to wait until all agents are idle, or to check that AgentWake is set up. Never arm the shutdown switch unless the user asked for it.
+description: Read and drive AgentWake, a macOS menu-bar app that shows which Claude Code agents are working and holds two switches (shut the Mac down when every agent is done; keep it awake with the lid closed). Use when the user asks who or what is running right now, to keep the Mac awake lid closed for a long task, to turn the Mac off once the agents finish, to wait until all agents are idle, or to check that AgentWake is set up. Never arm the shutdown switch unless the user asked for it.
 ---
 
 # AgentWake
 
-`agentwake` is a command-line client for the AgentWake menu-bar app. It reports which Claude Code sessions and subagents are working and flips the app's two switches. Run it through Bash. Output is French for people; add `--json` for a stable one-line JSON you can parse.
+`agentwake` is a command-line client for the AgentWake menu-bar app. It reports which Claude Code sessions and subagents are working and flips the app's two switches. Run it through Bash. Text meant for people follows the app's language; add `--json` for a stable one-line JSON you can parse.
 
 ## The two rules
 
@@ -38,11 +38,11 @@ Everything counts the session that calls it: `wait`, `work.present`, `agentCount
 
 `--json` also works on `awake`, `shutdown` and `doctor`. A switch command answers with the resulting status (same shape as `status`).
 
-Arming a Mac that is already armed keeps the grace already set: when `--grace` differs, the CLI prints "déjà armé (délai 2 min), --grace 10 ignoré" (with `--json`: on stderr, and the reply has `"graceIgnored": true`) and exits 0; tell the user, do not disarm and re-arm on your own.
+Arming a Mac that is already armed keeps the grace already set: when `--grace` differs, the CLI says it is already armed and that the new `--grace` was ignored (with `--json`: on stderr, and the reply has `"graceIgnored": true`) and exits 0; tell the user, do not disarm and re-arm on your own.
 
 ## Dry run (testing without touching the real Mac)
 
-To try a switch without any real effect, use a dry-run instance, never the installed app. Start one with `AgentWakeApp --dry-run` (it gets its own socket and runs next to the installed app), then add `--dry-run` to every command: `agentwake --dry-run shutdown arm --grace 10`, `agentwake --dry-run status --json` (shows `"dryRun": true`). What it would have done is written to `~/Library/Logs/AgentWake/agentwake-dry-run.log` (in the `AGENTWAKE_SUPPORT_DIR` folder when that is set), never to the installed app's `agentwake.log`. If that instance was started with `AGENTWAKE_SUPPORT_DIR=<folder>`, pass the same variable to `agentwake`. A dry-run command never reaches or starts the installed app: with no dry-run instance running it exits 1 ("aucune instance dry-run lancée"). If a plain `agentwake` command prints a warning that a simulation answered, nothing changed for real; tell the user.
+To try a switch without any real effect, use a dry-run instance, never the installed app. Start one with `AgentWakeApp --dry-run` (it gets its own socket and runs next to the installed app), then add `--dry-run` to every command: `agentwake --dry-run shutdown arm --grace 10`, `agentwake --dry-run status --json` (shows `"dryRun": true`). What it would have done is written to `~/Library/Logs/AgentWake/agentwake-dry-run.log` (in the `AGENTWAKE_SUPPORT_DIR` folder when that is set), never to the installed app's `agentwake.log`. If that instance was started with `AGENTWAKE_SUPPORT_DIR=<folder>`, pass the same variable to `agentwake`. A dry-run command never reaches or starts the installed app: with no dry-run instance running it exits 1 and says that no dry-run instance is running. If a plain `agentwake` command prints a warning that a simulation answered, nothing changed for real; tell the user.
 
 ## Exit codes
 
@@ -51,10 +51,10 @@ To try a switch without any real effect, use a dry-run instance, never the insta
 | 0 | ok |
 | 1 | app unreachable (switch commands, `doctor`), or `wait` timed out |
 | 2 | usage mistake (message and usage on stderr) |
-| 3 | refused, for example `awake on` while the privilege rule is not installed. The reason is on stderr in French. Tell the user: the rule is installed from the app's popover (one administrator prompt); do not try to work around it |
-| 4 | a switch command timed out, and the request may have been applied ("la requête a peut-être été appliquée" on stderr). The switch state read afterwards is on stdout (with `--json`, the status JSON), or stderr says "état inconnu". Do not resend blindly: check `agentwake status --json` first |
+| 3 | refused, for example `awake on` while the privilege rule is not installed. The reason is on stderr. Tell the user: the rule is installed from the app's popover (one administrator prompt); do not try to work around it |
+| 4 | a switch command timed out, and the request may have been applied (a message on stderr says the request may have been applied). The switch state read afterwards is on stdout (with `--json`, the status JSON), or stderr says the state is unknown. Do not resend blindly: check `agentwake status --json` first |
 
-On failure stdout stays empty and the reason is on stderr, with two exceptions: `doctor` without `--json`, when the app is unreachable, prints a partial offline report on stdout ("diagnostic (app injoignable)": CLI and macOS versions only) and exits 1, while `doctor --json` prints nothing on stdout then; and exit 4 prints the switch state read after the timeout.
+On failure stdout stays empty and the reason is on stderr, with two exceptions: `doctor` without `--json`, when the app is unreachable, prints a partial offline report on stdout (CLI and macOS versions only) and exits 1, while `doctor --json` prints nothing on stdout then; and exit 4 prints the switch state read after the timeout.
 
 ## `status --json`
 
@@ -68,33 +68,33 @@ One line, keys always present, unknown values `null`:
   "dryRun": false,
   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1,
            "uncertainCount": 0, "scanFailed": false, "waitingHoldSeconds": null},
-  "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "actif", "problem": null},
+  "lidAwake": {"enabled": true, "scope": "agents", "state": "holding", "detail": "<text>", "problem": null},
   "idleSleep": {"setting": true, "state": "holding", "prevented": true,
-                "detail": "veille automatique empêchée : agents au travail"},
-  "shutdown": {"state": "armed", "detail": "armé, extinction 2 min après le dernier agent",
+                "detail": "<text>"},
+  "shutdown": {"state": "armed", "detail": "<text>",
                "graceSeconds": 120, "secondsLeft": null, "pendingFallback": null},
   "power": {"onBattery": false, "batteryPercent": 82, "thermal": "nominal",
             "lidClosed": false, "sleepDisabled": true, "batteryUnreadable": false},
   "sessions": [
-    {"id": "…", "pid": 11773, "name": "Application AgentWake", "status": "busy",
-     "since": "2026-12-06T00:55:00Z", "elapsedSeconds": 3840, "cwd": "/Users/…/AgentWake",
+    {"id": "…", "pid": 11773, "name": "my-project", "status": "busy",
+     "since": "2026-12-06T00:55:00Z", "elapsedSeconds": 3840, "cwd": "/path/to/my-project",
      "backgroundShells": 0, "activeShells": 0, "idleShells": 0, "suspended": false,
      "children": [{"id": "a0000000000000001", "name": "build:scan", "kind": "workflow",
                    "phase": "Build", "since": "2026-12-06T01:00:00Z", "elapsedSeconds": 3600}]}
   ],
-  "waiting": [{"id": "…", "pid": 3220, "name": "Gym tracker", "since": "…", "elapsedSeconds": 120,
+  "waiting": [{"id": "…", "pid": 3220, "name": "other-project", "since": "…", "elapsedSeconds": 120,
                "waitingFor": "input needed"}]
 }
 ```
 
 - `app`: `running` or `notRunning`. When `notRunning`, `dryRun`, `lidAwake`, `idleSleep`, `shutdown` and `power` are `null` and only the agents are real.
 - `work.present` is the answer to "is anything still working": true when a session is busy or has running subagents or background shells, or when a session started waiting for the user less than 10 minutes ago. `agentCount` = working sessions + their running subagents. `uncertainCount` counts live Claude Code sessions whose state cannot be told (unknown status, or a session file in a format AgentWake does not know); `scanFailed` is true when the sessions could not be read. Either one holds the shutdown off (it never starts the grace period) without counting as work, so `present` can be false while the shutdown still waits.
-- `work.waitingHoldSeconds`: seconds until the last waiting session stops counting as work, `null` when none counts. With no agent at work it explains a `present: true`: the human status then reads "Personne au travail · 1 session en attente (encore 7 min)", and an armed shutdown "armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min".
-- `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`. It controls SleepDisabled only. `problem` (French, else `null`) says SleepDisabled is not what the switch asks: a failing write (retried after 2, 4, 8 ... up to 60 s) or a release that did not take. Relay it.
+- `work.waitingHoldSeconds`: seconds until the last waiting session stops counting as work, `null` when none counts. With no agent at work it explains a `present: true`: the status text then says that nobody is working and how long the waiting session still counts, and an armed shutdown says that it is waiting for that to end before its grace period starts.
+- `lidAwake.state`: `off`, `needsPermission`, `ready` (on, no agent, nothing held), `holding`, `releasedBattery`, `releasedThermal`. `scope`: `agents` or `always`. It controls SleepDisabled only. `problem` (text for people, else `null`) says SleepDisabled is not what the switch asks: a failing write (retried after 2, 4, 8 ... up to 60 s) or a release that did not take. Relay it.
 - `idleSleep`: idle-sleep prevention while agents work. `setting` is the user's choice (`awake idle on|off`), `prevented` is true while the Mac is being kept from idle sleep right now. `state`: `off` (setting off), `ready` (no work), `holding`, `releasedBattery` (on battery under the floor, or a battery that cannot be read), `releasedThermal`.
 - `power.batteryUnreadable`: a battery exists but its charge could not be read; after a few such readings both holds are released.
 - `shutdown.state`: `disarmed`, `waitingForAgent` (armed, no work seen yet), `armed`, `countdown` (`secondsLeft` is set). `graceSeconds` is set while armed or counting.
-- `shutdown.pendingFallback`: `{"pid": …, "firedAt": "…"}` right after a shutdown fired, while a helper may still put the Mac to sleep if an app refused the shutdown (`detail` then reads "veille dans N s si le Mac est encore allumé"). `agentwake shutdown cancel` stops it. Otherwise `null`.
+- `shutdown.pendingFallback`: `{"pid": …, "firedAt": "…"}` right after a shutdown fired, while a helper may still put the Mac to sleep if an app refused the shutdown (`detail` then says the Mac will sleep in N seconds if it is still on). `agentwake shutdown cancel` stops it. Otherwise `null`.
 - `power.thermal`: `nominal`, `fair`, `serious`, `critical`.
 - `sessions` are working sessions only, longest-running first; `children` likewise. A child `kind` is `agent` (Agent-tool subagent) or `workflow`. `phase` is `null` for plain subagents.
 - `backgroundShells` = `activeShells` + `idleShells`. An idle shell (almost no CPU for 30 minutes, in a session that is not busy, such as a dev server) keeps the session listed and holds the shutdown off, but keeps nothing awake.
@@ -122,5 +122,5 @@ One line, keys always present, unknown values `null`:
 
 - "What is running?" run `agentwake status` and summarize; use `--json` if you need to compare numbers.
 - "Keep the Mac awake while this runs": `agentwake awake on`. If it exits 3, report that the privilege rule is missing.
-- "Shut the Mac down when everything is done" (explicitly asked): `agentwake shutdown arm`, then confirm with `agentwake status --json` that `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`agentwake shutdown disarm`). If the arm prints a line starting with "Attention :" (with `--json`, on stderr; the reply also has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, and `warning`), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down (or be forced off if the sudoers rule is installed).
+- "Shut the Mac down when everything is done" (explicitly asked): `agentwake shutdown arm`, then confirm with `agentwake status --json` that `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`agentwake shutdown disarm`). If the arm prints a warning (with `--json`, on stderr; the reply also has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, and `warning`), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down (or be forced off if the sudoers rule is installed).
 - Before ending a long session where you armed it for the user: do nothing more. Do not disarm on your own.
