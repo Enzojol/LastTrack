@@ -113,7 +113,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
                     AgentChild(id: "c2", name: "build:ui", kind: .workflow, phase: "Build", since: t0 - 60),
                     AgentChild(id: "c1", name: "probe", kind: .agent, since: t0 - 600),
                 ]),
-            AgentSession(id: "s2", pid: 3220, name: "Gym tracker", status: .waiting, since: t0 - 120, cwd: "/Users/me/Code/Gym tracker", waitingFor: "input needed"),
+            AgentSession(id: "s2", pid: 3220, name: "gym-tracker", status: .waiting, since: t0 - 120, cwd: "/Users/me/Code/gym-tracker", waitingFor: "input needed"),
             AgentSession(id: "s3", pid: 4000, name: "Idle", status: .idle, since: t0 - 5, cwd: "/tmp"),
         ])
         let report = StatusReport(
@@ -135,7 +135,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
             "cwd":"/Users/me/Code/AgentWake","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,\#
             "since":"2026-12-06T01:28:20Z","status":"busy","suspended":false}],\#
             "shutdown":{"detail":"armed, shuts down 2 min after the last agent","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
-            "waiting":[{"elapsedSeconds":120,"id":"s2","name":"Gym tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
+            "waiting":[{"elapsedSeconds":120,"id":"s2","name":"gym-tracker","pid":3220,"since":"2026-12-06T02:30:20Z","waitingFor":"input needed"}],\#
             "work":{"agentCount":3,"present":true,"scanFailed":false,"sessionCount":1,"uncertainCount":0,"waitingCount":1,"waitingHoldSeconds":480}}
             """#
         #expect(try line(report) == expected + "\n")
