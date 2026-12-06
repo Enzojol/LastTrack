@@ -39,6 +39,21 @@ final class AppStore {
     @ObservationIgnored private let countdown: any CountdownPresenting
     @ObservationIgnored private let launchAgent: LaunchAgentFile
     @ObservationIgnored var onQuit: @MainActor () -> Void = {}
+    /// "Settings…" in the panel menu, and "Turn On" in the notification hint.
+    @ObservationIgnored var onOpenSettings: @MainActor () -> Void = {}
+    /// "Until a Time…" in the panel menu's "Keep Awake".
+    @ObservationIgnored var onChooseClockTime: @MainActor () -> Void = {}
+    /// A click on a notification.
+    @ObservationIgnored var onOpenPanel: @MainActor () -> Void = {}
+    /// What macOS says about notifications, read without asking (and once asked, from the Settings
+    /// click only). A refusal seen in this run is kept even if a later read says "not asked".
+    private(set) var notificationAuthorization: NotificationAuthorization = .notDetermined
+    @ObservationIgnored private var notificationRefusedThisRun = false
+    /// Bumped when the interface language changes, so the windows redraw their words.
+    private(set) var languageRevision = 0
+    /// "Not Now" in the notification hint: applied to the settings at the start of the next tick,
+    /// so a tick in progress cannot save over it.
+    @ObservationIgnored private(set) var hintDismissPending = false
 
     @ObservationIgnored private var server: ControlServer?
     /// Set when the control socket could not be opened for another reason than a running
@@ -164,6 +179,8 @@ final class AppStore {
         }
 
         started = true
+        dependencies.notifier.setClickHandler { [weak self] in self?.onOpenPanel() }
+        Task { await refreshNotificationAuthorization() }
         watchActivity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiatedAllowingIdleSystemSleep], reason: "Last Track watch")
         timerTask = Task { [weak self] in
@@ -303,6 +320,13 @@ final class AppStore {
 
         armDueRetry(now: now)
 
+        if hintDismissPending {
+            hintDismissPending = false
+            settings.notificationHintDismissed = true
+            settings.save(to: defaults)
+            log.log("notifications: hint dismissed")
+        }
+
         let commands = pendingCommands
         pendingCommands = []
         // The requests whose commands this step applies are answered once it is done.
@@ -388,8 +412,10 @@ final class AppStore {
                 retry.lastFailureAt = .distantPast
                 writeRetry = retry
             }
+            let languageChanged = new.language != settings.language
             settings = new
             new.save(to: defaults)
+            if languageChanged { applyLanguage() }
 
         case .countdownStarted, .countdownStopped:
             // The panel follows the policy state after the effects; see `syncCountdown`.
@@ -398,18 +424,97 @@ final class AppStore {
         case .log(let line):
             log.log(line)
 
-        case .sleep, .holdDisplayAssertion, .lockScreen, .notify:
-            // F1, F9, F10 and F4: the policy does not emit these yet; the app lane executes them
-            // through `dependencies.sleeper`, `displayHold`, `screenLocker` and `notifier`. A
-            // notification's text never goes to the log (it may name a session).
-            let name = switch effect {
-            case .sleep: "sleep"
-            case .holdDisplayAssertion: "display hold"
-            case .lockScreen: "lock screen"
-            default: "notify"
+        case .sleep:
+            // The policy released every hold just before this; the sleep path needs no privilege.
+            countdown.hide()
+            log.log(deps.dryRun ? "end action: sleep (dry run)" : "end action: sleep")
+            let sleeper = deps.sleeper
+            Task.detached {
+                let result = await sleeper.sleepNow()
+                deps.log.log("end action: sleep \(result.tier.rawValue)=\(result.outcome)")
             }
-            log.log("effect not handled yet: \(name)")
+
+        case .holdDisplayAssertion(let held):
+            let result = await Task.detached { Result { try deps.displayHold.setDisplayHold(held) } }.value
+            if case .failure(let error) = result {
+                policy.displayAssertionHeld = !held
+                logFailure("display assertion \(held ? "hold" : "release") failed: \(error)")
+            }
+
+        case .lockScreen:
+            let locker = deps.screenLocker
+            let outcome = await Task.detached { locker.lockScreen() }.value
+            log.log("lid closed: lock screen \(outcome)")
+
+        case .notify(let event):
+            await notify(event)
         }
+    }
+
+    /// Posts a notification decided by the policy, if its switch and the master switch are on. The
+    /// session name is filled from the current snapshot here (the policy never sees names) and left
+    /// out when names are hidden. The log gets the event code only, never the text.
+    func notify(_ event: NotificationEvent) async {
+        guard event.isEnabled(in: settings) else {
+            log.log("notification off: \(event.logLine)")
+            return
+        }
+        let named = event.named(from: snapshot)
+        let text = named.text(hideSessionNames: settings.notificationsHideNames)
+        log.log("notification: \(event.logLine)")
+        await dependencies.notifier.post(named, text: text)
+    }
+
+    // MARK: Notifications permission and the hint
+
+    /// Reads the permission without asking.
+    func refreshNotificationAuthorization() async {
+        let fresh = await dependencies.notifier.authorization()
+        updateNotificationAuthorization(fresh)
+    }
+
+    private func updateNotificationAuthorization(_ fresh: NotificationAuthorization) {
+        let shown = notificationRefusedThisRun && fresh == .notDetermined ? .denied : fresh
+        if shown != notificationAuthorization {
+            log.log("notifications: permission \(notificationAuthorization.rawValue) -> \(shown.rawValue)")
+        }
+        notificationAuthorization = shown
+    }
+
+    /// The master switch in Settings. Turning it on is the one moment macOS is asked; whatever it
+    /// answers, the setting follows the owner's choice and the window says plainly when macOS
+    /// refuses.
+    func setNotifications(_ on: Bool) async {
+        if on {
+            let answer = await dependencies.notifier.requestAuthorization()
+            if answer == .denied { notificationRefusedThisRun = true }
+            updateNotificationAuthorization(answer)
+        }
+        // A boolean always validates.
+        perform(.setConfig(try! ConfigAssignment(.notifications, .bool(on))))
+    }
+
+    /// "Not Now" in the panel's notification hint.
+    func dismissNotificationHint() {
+        guard !settings.notificationHintDismissed else { return }
+        hintDismissPending = true
+        popover.showsNotificationHint = false
+        kick()
+    }
+
+    // MARK: Language
+
+    /// Sets the process language from the settings (the environment variable still wins) and
+    /// redraws. Only the live app does it: tests share one process language.
+    private func applyLanguage() {
+        guard dependencies.appliesLanguage else { return }
+        let preferred = UserDefaults.standard.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages
+        let language = Language.resolve(
+            environment: ProcessInfo.processInfo.environment, preference: settings.language?.rawValue,
+            preferredLanguages: preferred)
+        Language.setProcessLanguage(language)
+        languageRevision += 1
+        log.log("language: \(language.rawValue)")
     }
 
     // MARK: Fired shutdown
@@ -596,7 +701,9 @@ final class AppStore {
 
     private func syncCountdown() {
         if case .countdown(_, let endsAt) = policy.shutdown {
-            countdown.show(endsAt: endsAt) { [weak self] in self?.perform(.cancelCountdown) }
+            countdown.show(
+                endsAt: endsAt, kind: .endAction(settings.endAction), sound: settings.countdownSound
+            ) { [weak self] in self?.perform(.cancelCountdown) }
         } else if let pending = pendingShutdown, pending.helper != nil, !stopped {
             countdown.showPending(sleepAt: pending.sleepAt) { [weak self] in self?.perform(.cancelCountdown) }
         } else if countdown.isVisible {
@@ -608,8 +715,43 @@ final class AppStore {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
             launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            automationPermission: automationPermission, privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
+            // The end action `sleep` needs no Automation consent: nothing to warn about.
+            automationPermission: settings.endAction == .sleep ? .unknown : automationPermission,
+            privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
             controlSocketUnavailable: controlSocketUnavailable)
+        if hintDismissPending { popover.showsNotificationHint = false }
+    }
+
+    /// A countdown runs: the end action cannot change.
+    var endActionLocked: Bool {
+        if case .countdown = policy.shutdown { return true }
+        return false
+    }
+
+    /// Whether arming with `action` (nil: the setting) would use the graceful shutdown, which is the
+    /// only end action that may need the Automation consent.
+    private func armingShutsDown(_ action: EndAction?) -> Bool {
+        (action ?? settings.endAction) == .shutdown
+    }
+
+    /// What the Settings window draws.
+    var settingsState: SettingsState {
+        SettingsState(settings: settings, notificationAuthorization: notificationAuthorization, endActionLocked: endActionLocked)
+    }
+
+    var settingsActions: SettingsActions {
+        SettingsActions(
+            apply: { [weak self] assignment in self?.applyFromWindow(assignment) },
+            setNotifications: { [weak self] on in Task { await self?.setNotifications(on) } })
+    }
+
+    /// A setting from the Settings window or the selector: the end action stays put during a countdown.
+    func applyFromWindow(_ assignment: ConfigAssignment) {
+        if assignment.key == .endAction, endActionLocked, assignment.value != ConfigKey.endAction.value(in: settings) {
+            log.log("settings: end action change refused during the countdown")
+            return
+        }
+        perform(.setConfig(assignment))
     }
 
     /// `StuckAwake`: our 1 that sudo no longer lets us reset.
@@ -626,7 +768,7 @@ final class AppStore {
         cancelPendingShutdown(reason: "user command")
         pendingCommands.append(command)
         kick()
-        if case .armShutdown = command {
+        if case .armShutdown(_, let action) = command, armingShutsDown(action) {
             Task { _ = await askAutomationConsentIfNeeded() }
         }
     }
@@ -697,15 +839,16 @@ final class AppStore {
                 return .failure(.refused, text.dryRunRequiredReply)
             }
             return await respond(to: inner.unwrapped, language: language)
-        case .config, .startManualHold, .stopManualHold, .setConfig:
-            // F2 and F11: the app lane answers these (`ConfigReport`, the manual hold, the
-            // end-action lock during a countdown).
-            return .failure(.notImplemented, text.notImplementedYet(request.name))
-        case .armShutdown(_, .sleep?):
-            // F1: refused until the policy carries the action, so a request for sleep can never
-            // arm a shutdown.
-            return .failure(.notImplemented, text.notImplementedYet("shutdown arm --action sleep"))
-        case .setLidAwake, .setKeepAwakeWhileWorking, .armShutdown, .disarmShutdown, .cancelCountdown:
+        case .config:
+            return .success(ConfigReport(app: .running, settings: settings))
+        case .setConfig(let assignment)
+            where assignment.key == .endAction && endActionLocked
+            && assignment.value != ConfigKey.endAction.value(in: settings):
+            return .failure(.refused, text.endActionLocked)
+        case .armShutdown(_, let action?) where endActionLocked && action != settings.endAction:
+            return .failure(.refused, text.endActionLocked)
+        case .setLidAwake, .setKeepAwakeWhileWorking, .armShutdown, .disarmShutdown, .cancelCountdown,
+             .startManualHold, .stopManualHold, .setConfig:
             if case .setLidAwake(true, _) = request {
                 if privilege != .installed { await refreshPrivilege() }
                 guard privilege == .installed else {
@@ -719,7 +862,8 @@ final class AppStore {
             cancelPendingShutdown(reason: "control request")
             // The consent check only probes (its dialog runs detached and is never awaited), and
             // runs alongside the tick rather than before it.
-            let consentCheck: Task<AutomationConsent, Never>? = if case .armShutdown = command {
+            let consentCheck: Task<AutomationConsent, Never>? = if case .armShutdown(_, let action) = command,
+                armingShutsDown(action) {
                 Task { await askAutomationConsentIfNeeded() }
             } else {
                 nil
@@ -735,6 +879,7 @@ final class AppStore {
             var response = ControlResponse.success(statusReport(language: language))
             response.automationConsent = consent
             response.warning = Language.withLanguage(language) { consent?.warning }
+            if case .setConfig = command { response.config = ConfigReport(app: .running, settings: settings) }
             return response
         }
     }
@@ -763,9 +908,11 @@ final class AppStore {
                 claude: ClaudeVersion.newest(in: deps.paths.claudeSessions),
                 owns: !deps.paths.existingOwnershipFlags().isEmpty,
                 sleepDisabled: deps.power.readings().sleepDisabled,
-                bootReset: BootResetDaemon.isInstalled
+                bootReset: BootResetDaemon.isInstalled,
+                password: deps.screenLocker.passwordRequiredImmediately()
             )
         }.value
+        await refreshNotificationAuthorization()
         updatePrivilege(probed.privilege, at: deps.clock.now())
 
         let t = language.strings
@@ -798,6 +945,9 @@ final class AppStore {
         case .denied: notes.append(t.consentDeniedNote)
         default: break
         }
+        if settings.lockOnLidClose, probed.password == false {
+            notes.append(t.lockWithoutPasswordNote)
+        }
         let running = Bundle.main.bundleURL.standardizedFileURL.path(percentEncoded: false)
         let installed = InstalledApp.bundle(home: deps.paths.home).standardizedFileURL.path(percentEncoded: false)
         if running.trimmingCharacters(in: ["/"]) != installed.trimmingCharacters(in: ["/"]) {
@@ -812,7 +962,10 @@ final class AppStore {
             appVersion: LastTrackVersion.current, cliVersion: LastTrackVersion.current,
             macOSVersion: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
             claudeVersion: probed.claude, dryRun: deps.dryRun, ownsSleepDisabled: probed.owns,
-            bootResetInstalled: probed.bootReset, notes: notes)
+            bootResetInstalled: probed.bootReset, notes: notes, notificationAuthorization: notificationAuthorization,
+            claudeRoots: snapshot.claudeRoots.isEmpty
+                ? [deps.paths.claudeDirectory.path(percentEncoded: false)] : snapshot.claudeRoots,
+            passwordRequiredImmediately: probed.password)
     }
 
     // MARK: Popover actions
@@ -885,7 +1038,21 @@ final class AppStore {
             setLaunchAtLogin: { [weak self] on in self?.setLaunchAtLogin(on) },
             setKeepAwakeWhileWorking: { [weak self] on in self?.perform(.setKeepAwakeWhileWorking(on)) },
             resetSleep: { [weak self] in Task { await self?.resetSleepDisabled() } },
-            quit: { [weak self] in self?.onQuit() })
+            quit: { [weak self] in self?.onQuit() },
+            setEndAction: { [weak self] action in self?.applyFromWindow(.endAction(action)) },
+            startManualHold: { [weak self] span in self?.perform(.startManualHold(span)) },
+            stopManualHold: { [weak self] in self?.perform(.stopManualHold) },
+            chooseManualHoldTime: { [weak self] in self?.onChooseClockTime() },
+            openSettings: { [weak self] in self?.onOpenSettings() },
+            dismissNotificationHint: { [weak self] in self?.dismissNotificationHint() },
+            showSessionApp: { [weak self] pid in self?.showSessionApp(pid) })
+    }
+
+    /// A click on a session row.
+    func showSessionApp(_ pid: Int32) {
+        guard pid > 0 else { return }
+        let activated = dependencies.activator.activateApplication(owning: pid)
+        if !activated { log.log("rows: no application found above pid \(pid)") }
     }
 }
 

@@ -11,6 +11,7 @@ struct LastTrackMenuBarApp: App {
     var body: some Scene {
         MenuBarExtra {
             PopoverView(state: delegate.store.popover, actions: delegate.store.actions)
+                .id(delegate.store.languageRevision)
         } label: {
             BarLabel(state: delegate.store.popover)
         }
@@ -24,10 +25,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = AppStore(
         dependencies: .live(dryRun: DryRun.isRequested()), countdown: CountdownPanelController(dryRun: DryRun.isRequested()))
     private var signalSources: [any DispatchSourceSignal] = []
+    private let settingsWindow = PlateWindow()
+    private let clockWindow = PlateWindow()
     private var wakeObserver: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.onQuit = { NSApp.terminate(nil) }
+        store.onOpenSettings = { [weak self] in self?.openSettings() }
+        store.onChooseClockTime = { [weak self] in self?.chooseClockTime() }
+        store.onOpenPanel = { PanelOpener.open() }
         switch store.start() {
         case .started:
             installSignalHandlers()
@@ -40,6 +46,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .anotherInstanceRunning:
             // Leave immediately: the other copy owns the socket and anything it holds.
             exit(0)
+        }
+    }
+
+    private func openSettings() {
+        let store = store
+        Task { await store.refreshNotificationAuthorization() }
+        settingsWindow.show(
+            title: L10n.current.settingsWindowTitle, size: NSSize(width: SettingsView.width, height: 680), resizable: true
+        ) {
+            SettingsRoot(store: store)
+        }
+    }
+
+    private func chooseClockTime() {
+        let store = store
+        let window = clockWindow
+        window.show(title: L10n.current.manualHoldClockPrompt, size: NSSize(width: ClockChooserView.width, height: 0)) {
+            ClockChooserView(
+                initial: Date().addingTimeInterval(3600), topInset: SettingsView.titleBand,
+                onStart: { span in
+                    store.perform(.startManualHold(span))
+                    window.close()
+                },
+                onCancel: { window.close() })
         }
     }
 

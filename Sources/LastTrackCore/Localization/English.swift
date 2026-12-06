@@ -734,4 +734,21 @@ public struct English: Localization {
 
     public let lockWithoutPasswordNote =
         "“Lock the screen when the lid closes” is on, but macOS waits before asking for the password after sleep. To ask at once: System Settings > Lock Screen."
+
+    // MARK: Interface additions
+
+    public func uncertainDisplayLine(_ count: Int, action: EndAction) -> String {
+        let waits = action == .sleep ? "sleep waits" : "the shutdown waits"
+        return "\(count) \(plural(count, "session", "sessions")) in an unknown state: \(plural(count, "keeps", "keep")) nothing awake, \(waits)"
+    }
+
+    public let clockHourAccessibility = "Hour"
+    public let clockMinuteAccessibility = "Minutes"
+
+    public func configEntryPlaceholder(_ key: ConfigKey) -> String {
+        key == .extraClaudeRoots ? "folder path" : "command name"
+    }
+
+    public let manualHoldPreventsSleepLine = "automatic sleep prevented: kept awake by hand"
+    public let showOwnerAppHint = "Brings the app that runs this session to the front"
 }

@@ -7,6 +7,7 @@ struct DisplayPanel: View {
     let state: PopoverState
     let model: PanelModel
     let now: Date
+    var onShowApp: @MainActor @Sendable (Int32) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -52,15 +53,37 @@ struct DisplayPanel: View {
             }
 
             LegendRow(items: model.legends)
+            if let hold = model.manualHoldAccessibility {
+                // The legends are silent for VoiceOver (the switches say the same); the manual hold
+                // has no switch, so its legend speaks.
+                Color.clear.frame(height: 0.5)
+                    .accessibilityElement()
+                    .accessibilityLabel(hold)
+            }
 
             DottedRule(color: Palette.vfd.opacity(0.28))
                 .padding(.top, 11)
                 .padding(.bottom, 5)
 
             if model.showsTracks {
-                AgentList(state: state, now: now)
+                AgentList(state: state, now: now, onShowApp: onShowApp)
             } else {
                 IdleWindow(standby: model.standby)
+            }
+
+            if let uncertain = model.uncertainLine {
+                DottedRule(color: Palette.vfd.opacity(0.16))
+                    .padding(.top, 8)
+                    .padding(.bottom, 7)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    DisplayText(text: "?", size: 13, weight: 700, color: Palette.vfdDim, blur: 4)
+                        .frame(width: 16)
+                    DisplayText(text: uncertain, size: 12.5, weight: 600, color: Palette.vfdDim, blur: 4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(uncertain)
             }
         }
         .padding(.horizontal, 12)
@@ -117,7 +140,7 @@ struct LegendRow: View {
         TransientClock(running: running) { now in
             FlowLayout(spacing: 5, lineSpacing: 5) {
                 ForEach(items, id: \.text) { item in
-                    Legend(text: item.text, light: light(item, now: now), tube: item.amber ? .amber : .green)
+                    Legend(text: item.text, light: light(item, now: now), tube: item.amber ? .amber : .green, detail: item.detail)
                 }
             }
         }

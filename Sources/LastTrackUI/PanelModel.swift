@@ -8,6 +8,15 @@ struct PanelModel: Equatable {
         var text: String
         var lit: Bool
         var amber: Bool
+        /// Printed after the word inside the frame, as it is (the manual hold's time left).
+        var detail: String? = nil
+    }
+
+    /// The two-position selector beside the end-action switch.
+    struct Selector: Equatable {
+        var action: EndAction
+        /// A countdown runs: the selector cannot move.
+        var locked: Bool
     }
 
     enum Lamp: Equatable {
@@ -77,6 +86,15 @@ struct PanelModel: Equatable {
     var powerLine: String
     /// Dry run: VoiceOver hears it with the switches header, the display lights a legend.
     var dryRun: Bool
+    var selector: Selector
+    /// The manual hold's legend, for VoiceOver: "keep awake, 1 h 59 left"; nil without a hold.
+    var manualHoldAccessibility: String?
+    /// The one quiet line on the plate offering to turn notifications on.
+    var notificationHint: Bool
+    /// At the bottom of the display: live sessions whose state cannot be told.
+    var uncertainLine: String?
+    /// In the footer while the display is kept on.
+    var displayHeldLine: String?
 
     init(_ state: PopoverState) {
         let strings = L10n.current
@@ -85,11 +103,20 @@ struct PanelModel: Equatable {
         subline = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
 
         let shutdownLit = state.shutdown.switchIsOn || state.pendingSleepSecondsLeft != nil
+        // The third legend names the end action: the shutdown's own word, or the selector's
+        // "sleep" while that is the action.
+        let endLegend = state.endAction == .shutdown ? strings.rowShutdown : strings.endActionSelectorLabel(.sleep)
         legends = [
             LegendItem(text: strings.agentsSection, lit: state.agentCount > 0, amber: false),
             LegendItem(text: strings.rowLidClosed, lit: state.lidAwake == .holding, amber: false),
-            LegendItem(text: strings.rowShutdown, lit: shutdownLit, amber: true),
+            LegendItem(text: endLegend, lit: shutdownLit, amber: true),
         ]
+        if let hold = state.manualHold {
+            legends.append(LegendItem(text: strings.manualHoldLegend, lit: true, amber: false, detail: hold.remaining))
+            manualHoldAccessibility = strings.manualHoldAccessibility(remaining: hold.remaining)
+        } else {
+            manualHoldAccessibility = nil
+        }
         if state.dryRun {
             legends.append(LegendItem(text: strings.dryRunBadge, lit: true, amber: true))
         }
@@ -101,6 +128,7 @@ struct PanelModel: Equatable {
             // another process blocks idle sleep, or a shutdown or its follow-up is on its way.
             let heldOrEnding = state.lidAwake == .holding || state.sleepDisabledStuck || state.idleSleepPrevented
                 || state.countdownSecondsLeft != nil || state.pendingSleepSecondsLeft != nil
+                || state.manualHold != nil || state.displayHeld
             standby = Standby(canSleep: heldOrEnding ? nil : strings.standbyCanSleep, invite: strings.standbyInvite)
         }
         dryRun = state.dryRun
@@ -118,7 +146,7 @@ struct PanelModel: Equatable {
         case .waitingForAgent, .armed, .countdown: .lit
         }
         shutdown = SwitchModel(
-            title: strings.shutdownSwitchTitle, isOn: state.shutdown.switchIsOn, lamp: shutdownLamp, amberLamp: true,
+            title: state.shutdownSwitchTitle, isOn: state.shutdown.switchIsOn, lamp: shutdownLamp, amberLamp: true,
             detail: shutdownDetail)
 
         let lidLamp: Lamp = switch state.lidAwake {
@@ -139,7 +167,15 @@ struct PanelModel: Equatable {
 
         consentLine = state.automationConsentLine
         problemLine = state.controlSocketProblem
-        idleSleepLine = state.idleSleepLine
+        // With nobody listed, the manual hold is what prevents idle sleep: the line says so
+        // rather than blaming agents.
+        idleSleepLine = state.idleSleepLine.map { line in
+            state.manualHold != nil && state.isEmpty ? strings.manualHoldPreventsSleepLine : line
+        }
         powerLine = state.power.summary
+        selector = Selector(action: state.endAction, locked: state.endActionLocked)
+        notificationHint = state.showsNotificationHint
+        uncertainLine = state.uncertainLine
+        displayHeldLine = state.displayHeldLine
     }
 }

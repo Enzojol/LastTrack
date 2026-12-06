@@ -19,6 +19,20 @@ public struct PopoverActions: Sendable {
     public var setKeepAwakeWhileWorking: @MainActor @Sendable (Bool) -> Void
     /// "Quit".
     public var quit: @MainActor @Sendable () -> Void
+    /// The selector beside the end-action switch moved.
+    public var setEndAction: @MainActor @Sendable (EndAction) -> Void
+    /// A "Keep Awake" menu choice with a duration or "until turned off".
+    public var startManualHold: @MainActor @Sendable (ManualHoldSpan) -> Void
+    /// "Stop Keeping Awake".
+    public var stopManualHold: @MainActor @Sendable () -> Void
+    /// "Until a Time…": open the clock-time chooser.
+    public var chooseManualHoldTime: @MainActor @Sendable () -> Void
+    /// "Settings…", and "Turn On" in the notification hint (the permission is asked only there).
+    public var openSettings: @MainActor @Sendable () -> Void
+    /// "Not Now" in the notification hint.
+    public var dismissNotificationHint: @MainActor @Sendable () -> Void
+    /// A click on a session row: bring the application that runs the process `pid` to the front.
+    public var showSessionApp: @MainActor @Sendable (Int32) -> Void
 
     public init(
         setShutdownArmed: @escaping @MainActor @Sendable (Bool) -> Void,
@@ -28,8 +42,22 @@ public struct PopoverActions: Sendable {
         setLaunchAtLogin: @escaping @MainActor @Sendable (Bool) -> Void,
         setKeepAwakeWhileWorking: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
         resetSleep: @escaping @MainActor @Sendable () -> Void = {},
-        quit: @escaping @MainActor @Sendable () -> Void
+        quit: @escaping @MainActor @Sendable () -> Void,
+        setEndAction: @escaping @MainActor @Sendable (EndAction) -> Void = { _ in },
+        startManualHold: @escaping @MainActor @Sendable (ManualHoldSpan) -> Void = { _ in },
+        stopManualHold: @escaping @MainActor @Sendable () -> Void = {},
+        chooseManualHoldTime: @escaping @MainActor @Sendable () -> Void = {},
+        openSettings: @escaping @MainActor @Sendable () -> Void = {},
+        dismissNotificationHint: @escaping @MainActor @Sendable () -> Void = {},
+        showSessionApp: @escaping @MainActor @Sendable (Int32) -> Void = { _ in }
     ) {
+        self.setEndAction = setEndAction
+        self.startManualHold = startManualHold
+        self.stopManualHold = stopManualHold
+        self.chooseManualHoldTime = chooseManualHoldTime
+        self.openSettings = openSettings
+        self.dismissNotificationHint = dismissNotificationHint
+        self.showSessionApp = showSessionApp
         self.resetSleep = resetSleep
         self.setKeepAwakeWhileWorking = setKeepAwakeWhileWorking
         self.setShutdownArmed = setShutdownArmed
@@ -80,10 +108,13 @@ public struct PopoverView: View {
         let interval = MotionSchedule.popoverInterval(state, visible: onScreen, reduceMotion: reduceMotion)
         VStack(alignment: .leading, spacing: 0) {
             ClockReader(interval: interval) { now in
-                DisplayPanel(state: state, model: model, now: now)
+                DisplayPanel(state: state, model: model, now: now, onShowApp: actions.showSessionApp)
             }
             SwitchesSection(state: state, model: model, actions: actions)
                 .padding(.top, 8)
+            if model.notificationHint {
+                NotificationHintLine(actions: actions)
+            }
             FooterBar(state: state, model: model, actions: actions)
         }
         .padding(8)
@@ -157,9 +188,13 @@ public struct CountdownPanelView: View {
     public let secondsLeft: Int
     /// A dry run says so on the panel: nothing will really be shut down.
     public let simulation: Bool
-    /// After the shutdown fired and macOS did not go through with it: the follow-up will put the
-    /// Mac to sleep if it is still on.
-    public let pending: Bool
+    /// The end action's countdown (worded for shutdown or for sleep), or the follow-up of a fired
+    /// shutdown that will put the Mac to sleep if it is still on.
+    public let kind: CountdownKind
+    /// After the shutdown fired and macOS did not go through with it.
+    public var pending: Bool { kind == .pendingSleep }
+    /// Title, spoken text and cancel label say sleep (the end action `sleep`, or the follow-up).
+    private var saysSleep: Bool { kind.saysSleep }
     /// Seconds since the number last changed, for the afterglow of the digits and of the dot that
     /// left the rule; anything at or above 0.5 draws them settled.
     public let sinceChange: TimeInterval
@@ -173,9 +208,18 @@ public struct CountdownPanelView: View {
         secondsLeft: Int, simulation: Bool = false, pending: Bool = false, sinceChange: TimeInterval = 1,
         onCancel: @escaping @MainActor @Sendable () -> Void
     ) {
+        self.init(
+            secondsLeft: secondsLeft, simulation: simulation, kind: pending ? .pendingSleep : .endAction(.shutdown),
+            sinceChange: sinceChange, onCancel: onCancel)
+    }
+
+    public init(
+        secondsLeft: Int, simulation: Bool = false, kind: CountdownKind, sinceChange: TimeInterval = 1,
+        onCancel: @escaping @MainActor @Sendable () -> Void
+    ) {
         self.secondsLeft = secondsLeft
         self.simulation = simulation
-        self.pending = pending
+        self.kind = kind
         self.sinceChange = sinceChange
         self.onCancel = onCancel
     }
@@ -186,8 +230,9 @@ public struct CountdownPanelView: View {
     }
 
     private var legends: [PanelModel.LegendItem] {
+        let word = kind == .endAction(.sleep) ? L10n.current.endActionSelectorLabel(.sleep) : L10n.current.rowShutdown
         var items = [
-            PanelModel.LegendItem(text: L10n.current.rowShutdown, lit: true, amber: true),
+            PanelModel.LegendItem(text: word, lit: true, amber: true),
             PanelModel.LegendItem(text: L10n.current.agentsSection, lit: false, amber: true),
         ]
         if simulation { items.append(.init(text: L10n.current.dryRunBadge, lit: true, amber: true)) }
@@ -208,7 +253,7 @@ public struct CountdownPanelView: View {
                 .accessibilityHidden(true)
 
                 DisplayText(
-                    text: L10n.current.countdownTitle(pending: pending), size: 16, weight: 700, color: Palette.amberHot,
+                    text: L10n.current.countdownTitle(pending: saysSleep), size: 16, weight: 700, color: Palette.amberHot,
                     glowColor: Palette.amberGlow, blur: 6)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 16)
@@ -221,7 +266,7 @@ public struct CountdownPanelView: View {
                     .padding(.top, 14)
                     .padding(.bottom, 18)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Self.spokenCountdown(secondsLeft: secondsLeft, pending: pending))
+                    .accessibilityLabel(Self.spokenCountdown(secondsLeft: secondsLeft, pending: saysSleep))
 
                 DrainRule(
                     lit: Motion.drainSteps(secondsLeft: secondsLeft, total: total),
@@ -229,7 +274,7 @@ public struct CountdownPanelView: View {
                     .padding(.top, 2)
 
                 DisplayText(
-                    text: L10n.current.countdownSubtitle(pending: pending, dryRun: simulation), size: 13, weight: 600,
+                    text: kind.subtitle(dryRun: simulation), size: 13, weight: 600,
                     color: Palette.amberDim, glowColor: Palette.amberGlow, blur: 4)
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -253,7 +298,7 @@ public struct CountdownPanelView: View {
             }
             .buttonStyle(AluminiumKeyStyle(reduceMotion: reduceMotion))
             .keyboardShortcut(.defaultAction)
-            .accessibilityLabel(L10n.current.countdownCancelAccessibility(pending: pending))
+            .accessibilityLabel(L10n.current.countdownCancelAccessibility(pending: saysSleep))
             .padding(.top, 12)
         }
         .padding(12)

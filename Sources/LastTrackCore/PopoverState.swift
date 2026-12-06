@@ -228,6 +228,9 @@ public struct PopoverState: Equatable, Sendable {
     public var showsProfiles: Bool
     /// The display assertion is held (`Settings.keepDisplayOn`).
     public var displayHeld: Bool
+    /// Live sessions whose state cannot be told (`Snapshot.uncertainCount`): a line on the display
+    /// says they keep nothing awake and hold the end action off.
+    public var uncertainCount: Int
 
     /// The line shown when the control socket could not be opened.
     public static var controlSocketUnavailableLine: String { L10n.current.controlSocketUnavailable }
@@ -241,8 +244,9 @@ public struct PopoverState: Equatable, Sendable {
         controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil,
         endAction: EndAction = .shutdown, endActionLocked: Bool = false, manualHold: ManualHoldDisplay? = nil,
         showsNotificationHint: Bool = false, showsToolBadges: Bool = false, showsProfiles: Bool = false,
-        displayHeld: Bool = false
+        displayHeld: Bool = false, uncertainCount: Int = 0
     ) {
+        self.uncertainCount = uncertainCount
         self.endAction = endAction
         self.endActionLocked = endActionLocked
         self.manualHold = manualHold
@@ -311,7 +315,8 @@ public struct PopoverState: Equatable, Sendable {
             showsNotificationHint: !settings.notificationsEnabled && !settings.notificationHintDismissed,
             showsToolBadges: snapshot.showsToolBadges,
             showsProfiles: snapshot.showsProfiles,
-            displayHeld: policy.displayAssertionHeld)
+            displayHeld: policy.displayAssertionHeld,
+            uncertainCount: snapshot.uncertainCount)
     }
 
     static func consentIssue(_ permission: AppleEventPermission) -> AppleEventPermission? {
@@ -338,6 +343,14 @@ public struct PopoverState: Equatable, Sendable {
         case .granted, .unknown, nil: nil
         }
     }
+
+    /// On the display while some live session cannot be judged; nil when none.
+    public var uncertainLine: String? {
+        uncertainCount > 0 ? L10n.current.uncertainDisplayLine(uncertainCount, action: endAction) : nil
+    }
+
+    /// In the footer while the display assertion is held.
+    public var displayHeldLine: String? { displayHeld ? L10n.current.displayHeldLine : nil }
 
     /// In the footer while the idle-sleep assertion is held (correction D).
     public var idleSleepLine: String? { idleSleepPrevented ? IdleAwakeState.preventedLine : nil }

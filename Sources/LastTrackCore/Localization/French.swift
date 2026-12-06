@@ -764,4 +764,21 @@ public struct French: Localization {
 
     public let lockWithoutPasswordNote =
         fr("« Verrouiller l’écran à la fermeture du capot » est activé, mais macOS attend avant de demander le mot de passe après la veille. Pour le demander tout de suite : Réglages Système > Écran verrouillé.")
+
+    // MARK: Interface additions
+
+    public func uncertainDisplayLine(_ count: Int, action: EndAction) -> String {
+        let waits = action == .sleep ? "la mise en veille attend" : "l’extinction attend"
+        return fr("\(count) \(plural(count, "session", "sessions")) à l’état inconnu : \(plural(count, "ne garde", "ne gardent")) rien éveillé, \(waits)")
+    }
+
+    public let clockHourAccessibility = "Heure"
+    public let clockMinuteAccessibility = "Minutes"
+
+    public func configEntryPlaceholder(_ key: ConfigKey) -> String {
+        key == .extraClaudeRoots ? "chemin du dossier" : "nom de commande"
+    }
+
+    public let manualHoldPreventsSleepLine = fr("veille automatique empêchée : maintien éveillé manuel")
+    public let showOwnerAppHint = "Met au premier plan l’app qui fait tourner cette session"
 }
