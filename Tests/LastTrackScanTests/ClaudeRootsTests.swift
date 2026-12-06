@@ -1,0 +1,183 @@
+import LastTrackCore
+@testable import LastTrackScan
+import Darwin
+import Foundation
+import Testing
+
+/// F7: Claude Code folders beside `~/.claude`, from the settings and from `CLAUDE_CONFIG_DIR`.
+@Suite struct ClaudeRootsTests {
+    let home: FixtureHome
+    let processes: ProviderProcesses
+    let clock = ManualWallClock(FixtureHome.now)
+
+    init() throws {
+        home = try FixtureHome.empty()
+        // 100: a session in ~/.claude. 200: a session in ~/.claude-work, started with
+        // CLAUDE_CONFIG_DIR. 300: a Claude whose folder holds no session file.
+        processes = ProviderProcesses(FakeProcessInspector(
+            alive: [100, 200, 300],
+            processes: [
+                ProcessEntry(pid: 100, parentPID: 1, commandLine: "claude"),
+                ProcessEntry(pid: 200, parentPID: 1, commandLine: "claude"),
+                ProcessEntry(pid: 300, parentPID: 1, commandLine: "claude"),
+            ],
+            cpu: [100: 1, 200: 1, 300: 1],
+            environment: [200: [ClaudeRootsProvider.configDirectoryKey: "~/.claude-work"],
+                          300: [ClaudeRootsProvider.configDirectoryKey: home.root.path(percentEncoded: false) + "cfg/empty"]]))
+        try home.write("sessions/100.json", Self.session(pid: 100, id: "d0000000-0000-4000-8000-000000000100", cwd: "/w/main"))
+        try write("../.claude-work/sessions/200.json", Self.session(pid: 200, id: "d0000000-0000-4000-8000-000000000200", cwd: "/w/work"))
+    }
+
+    static func session(pid: Int32, id: String, cwd: String, status: String = "busy") -> String {
+        #"{"pid":\#(pid),"sessionId":"\#(id)","cwd":"\#(cwd)","status":"\#(status)","statusUpdatedAt":1796525000000}"#
+    }
+
+    func write(_ relative: String, _ text: String) throws { try home.write(relative, text) }
+
+    var root: String { home.root.path(percentEncoded: false).trimmingSuffix("/") }
+
+    func compose(_ settings: ScanSettings = ScanSettings()) -> Snapshot {
+        AgentScan(paths: home.paths, processes: processes, clock: clock).scan(settings)
+    }
+
+    @Test func aFolderNamedByAClaudeProcessIsScannedAndRowsCarryTheirProfile() throws {
+        defer { home.remove() }
+        let snapshot = compose()
+        #expect(snapshot.sessions.map(\.pid).sorted() == [100, 200, 300])
+        let main = try #require(snapshot.session(pid: 100))
+        let work = try #require(snapshot.session(pid: 200))
+        #expect(main.profile == ".claude" && work.profile == ".claude-work")
+        #expect(work.source == .sessionFile && work.kind == .claudeCode && work.status == .busy)
+        #expect(snapshot.claudeRoots == [root + "/.claude", root + "/.claude-work", root + "/cfg/empty"])
+        #expect(snapshot.showsProfiles)
+
+        let orphan = try #require(snapshot.session(pid: 300))
+        #expect(orphan.source == .process && orphan.name == "claude" && orphan.profile == nil, "no session file anywhere")
+    }
+
+    @Test func theEnvironmentIsReadOncePerProcessAndOnlyForUnclaimedClaudes() {
+        defer { home.remove() }
+        let scan = AgentScan(paths: home.paths, processes: processes, clock: clock)
+        _ = scan.scan(ScanSettings())
+        clock.advance(by: 2)
+        _ = scan.scan(ScanSettings())
+        #expect(processes.environmentReads.sorted() == [200, 300], "100 is the default folder's own session")
+    }
+
+    @Test func foldersFromTheSettingsComeFirstWithoutDuplicates() {
+        defer { home.remove() }
+        let settings = ScanSettings(extraClaudeRoots: ["~/.claude-alt/", "~/.claude", root + "/.claude-work", "relative/path", "~/.claude-alt"])
+        let snapshot = compose(settings)
+        #expect(snapshot.claudeRoots == [root + "/.claude", root + "/.claude-alt", root + "/.claude-work", root + "/cfg/empty"])
+    }
+
+    @Test func atMostEightFoldersAreScanned() {
+        defer { home.remove() }
+        let settings = ScanSettings(extraClaudeRoots: (1...9).map { "~/profile\($0)" })
+        let snapshot = compose(settings)
+        #expect(snapshot.claudeRoots.count == Tunables.maxClaudeRoots)
+        #expect(snapshot.claudeRoots.last == root + "/profile7")
+        // Beyond the cap the work session is not read from its folder, but its process is still a row.
+        let work = snapshot.session(pid: 200)
+        #expect(work?.source == .process)
+    }
+
+    @Test func oneFolderShowsNoProfiles() throws {
+        defer { home.remove() }
+        processes.update { $0.environment = [:] }
+        let snapshot = compose()
+        #expect(snapshot.claudeRoots == [root + "/.claude"])
+        #expect(!snapshot.showsProfiles)
+    }
+
+    @Test func anUnknownFileInAnExtraFolderIsUncertainAndAnUnreadableFolderBlind() throws {
+        defer {
+            chmod(home.path("../.claude-work/sessions"), 0o755)
+            home.remove()
+        }
+        try write("../.claude-work/sessions/200.json", #"{"pid":200,"format":"next"}"#)
+        let unknown = compose()
+        #expect(unknown.unrecognizedSessionCount == 1)
+        #expect(unknown.session(pid: 200) == nil, "an unknown file's process is not a second row")
+
+        chmod(home.path("../.claude-work/sessions"), 0)
+        #expect(compose().scanFailed)
+    }
+
+    @Test func anUnknownFileInTheDefaultFolderIsNotAProcessRowEither() throws {
+        defer { home.remove() }
+        try write("sessions/100.json", #"{"pid":100,"format":"next"}"#)
+        let snapshot = compose()
+        #expect(snapshot.unrecognizedSessionCount == 1)
+        #expect(snapshot.session(pid: 100) == nil)
+    }
+}
+
+/// The whole composition with every provider, against one fake process table.
+@Test func everyToolAppearsOnceWithItsOwnReader() throws {
+    let codex = try CodexHome.make()
+    defer { codex.remove() }
+    let home = codex.home
+    let codexID = "c0de0000-0000-4000-8000-0000000000aa"
+    try home.write("sessions/100.json", #"{"pid":100,"sessionId":"e0000000-0000-4000-8000-000000000100","cwd":"/w/main","status":"busy"}"#)
+    try codex.write(CodexHome.day + Rollout.fileName(codexID), [Rollout.meta(id: codexID, cwd: "/w/cx"), Rollout.started("t1")])
+    let processes = FakeProcessInspector(
+        alive: [100, 101, 102, 200, 300],
+        claude: [100],
+        processes: [
+            ProcessEntry(pid: 100, parentPID: 1, commandLine: "claude"),
+            // The Claude session's Bash tool ran gemini: that is the session's work, not a row.
+            ProcessEntry(pid: 101, parentPID: 100, commandLine: "zsh"),
+            ProcessEntry(pid: 102, parentPID: 101, commandLine: "gemini"),
+            ProcessEntry(pid: 200, parentPID: 1, commandLine: "codex"),
+            ProcessEntry(pid: 300, parentPID: 1, commandLine: "goose"),
+        ],
+        cpu: [100: 1, 102: 1, 200: 1, 300: 1],
+        startTimes: [200: FixtureHome.now.addingTimeInterval(-3600)])
+    let snapshot = AgentScan(paths: codex.paths, processes: processes, clock: ManualWallClock(FixtureHome.now)).scan(ScanSettings())
+    let rows = snapshot.sessions.map { "\($0.kind.rawValue):\($0.source.rawValue):\($0.pid)" }.sorted()
+    #expect(rows == ["claudeCode:sessionFile:100", "codex:rollout:200", "other:process:300"])
+    #expect(snapshot.showsToolBadges)
+    #expect(snapshot.summary.workingCount == 3)
+    #expect(Set(snapshot.sessions.map(\.id)).count == 3)
+}
+
+/// The app's wiring shares the scanner's process table when the composer is given the scan's time.
+@Test func theProvidersReuseTheScannersProcessTable() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/100.json", #"{"pid":100,"sessionId":"s","cwd":"/w","status":"busy"}"#)
+    let counting = CountingTable(FakeProcessInspector(
+        alive: [100], processes: [ProcessEntry(pid: 100, parentPID: 1, commandLine: "claude")]))
+    let scan = AgentScan(paths: home.paths, processes: counting, clock: ManualWallClock(FixtureHome.now))
+    _ = scan.scan(ScanSettings())
+    #expect(counting.listings == 1)
+}
+
+private final class CountingTable: ProcessInspecting {
+    let inner: FakeProcessInspector
+    private let count = Locked(0)
+    init(_ inner: FakeProcessInspector) { self.inner = inner }
+    var listings: Int { count.withLock { $0 } }
+    func isAlive(pid: Int32) -> Bool { inner.isAlive(pid: pid) }
+    func isClaude(pid: Int32, procStart: String?) -> Bool { inner.isClaude(pid: pid, procStart: procStart) }
+    func listProcesses(argumentsUnder roots: Set<Int32>) -> [ProcessEntry] {
+        count.withLock { $0 += 1 }
+        return inner.listProcesses(argumentsUnder: roots)
+    }
+    func isStopped(pid: Int32) -> Bool { inner.isStopped(pid: pid) }
+    func cpuTime(pid: Int32) -> TimeInterval? { inner.cpuTime(pid: pid) }
+}
+
+// MARK: Owner lookup (F8)
+
+@Test func theOwnerIsTheNearestRegularApplicationUpTheTree() {
+    let parents: [Int32: Int32] = [900: 800, 800: 700, 700: 600, 600: 1]
+    let parent = { (pid: Int32) in parents[pid] }
+    #expect(ProcessAncestry.ancestors(of: 900, parent: parent) == [800, 700, 600])
+    #expect(ProcessAncestry.owner(of: 900, parent: parent) { $0 == 600 || $0 == 700 } == 700)
+    #expect(ProcessAncestry.owner(of: 900, parent: parent) { _ in false } == nil, "nothing to bring forward (tmux, launchd)")
+    #expect(ProcessAncestry.owner(of: 900, parent: parent) { $0 == 900 } == 900)
+    let cycle: [Int32: Int32] = [5: 6, 6: 5]
+    #expect(ProcessAncestry.ancestors(of: 5) { cycle[$0] } == [6], "a stale reading cannot loop")
+}
