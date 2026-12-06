@@ -1,6 +1,7 @@
 import AgentWakeCore
 import Darwin
 import Foundation
+import Synchronization
 
 /// Production `ProcessInspecting`, built on `kill(2)`, `sysctl(3)` and libproc. No subprocess.
 ///
@@ -123,15 +124,29 @@ public struct SystemProcessInspector: ProcessInspecting {
         let second = start.timeIntervalSince1970.rounded(.down)
         var parsedAny = false
         for zone in [TimeZone.gmt, TimeZone.current] {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = zone
-            formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-            guard let parsed = formatter.date(from: normalized) else { continue }
+            guard let parsed = lstartDate(normalized, zone: zone) else { continue }
             parsedAny = true
             if abs(parsed.timeIntervalSince1970 - second) <= 1 { return true }
         }
         return parsedAny ? false : nil
+    }
+
+    /// One formatter per time zone, made once: building a `DateFormatter` costs more than the
+    /// rest of a session's liveness check, and it ran for every session on every tick.
+    private static let lstartFormatters = Mutex<[String: DateFormatter]>([:])
+
+    private static func lstartDate(_ text: String, zone: TimeZone) -> Date? {
+        lstartFormatters.withLock { formatters in
+            let formatter = formatters[zone.identifier] ?? {
+                let made = DateFormatter()
+                made.locale = Locale(identifier: "en_US_POSIX")
+                made.timeZone = zone
+                made.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+                formatters[zone.identifier] = made
+                return made
+            }()
+            return formatter.date(from: text)
+        }
     }
 
     // MARK: Kernel queries
