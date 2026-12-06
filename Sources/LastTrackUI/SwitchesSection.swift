@@ -1,172 +1,189 @@
 import LastTrackCore
 import SwiftUI
 
-/// The two switches, each with a one-line state under its title.
+/// The black control strip under the display: the two slide switches, each with its pilot lamp,
+/// title and the line that says its state; the Automation consent warning under the shutdown
+/// switch; the control-socket problem at the bottom.
 struct SwitchesSection: View {
     let state: PopoverState
+    let model: PanelModel
     let actions: PopoverActions
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.switchesSection, dryRun: state.dryRun))
             SwitchRow(
-                title: L10n.current.shutdownSwitchTitle,
-                detail: state.pendingShutdownDetail ?? state.shutdownDetail,
-                isOn: state.shutdown.switchIsOn,
-                dimmed: false,
-                emphasis: state.pendingShutdownDetail == nil ? shutdownEmphasis : .lit,
-                needsPermission: false,
-                stuck: false,
-                pendingCancel: pendingCancel,
+                model: model.shutdown,
                 onChange: { actions.setShutdownArmed($0) },
                 onRequestPermission: {},
-                onResetSleep: {})
-            if let line = state.automationConsentLine {
-                Text(line)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 9)
+                onResetSleep: {},
+                onCancelPending: { actions.cancelCountdown() })
+            if let line = model.consentLine {
+                StripNote(text: line)
+                    .padding(.bottom, 10)
             }
-            Rectangle().fill(Palette.hairline).frame(height: 1)
+            StripDivider()
             SwitchRow(
-                title: L10n.current.lidAwakeSwitchTitle,
-                detail: state.lidAwakeDetail,
-                isOn: state.lidAwake.switchIsOn,
-                dimmed: state.lidAwake.switchIsOn && state.lidAwake != .holding,
-                emphasis: lidEmphasis,
-                needsPermission: state.lidAwake == .needsPermission,
-                stuck: state.sleepDisabledStuck,
-                pendingCancel: nil,
+                model: model.lid,
                 onChange: { actions.setLidAwake($0) },
                 onRequestPermission: { actions.requestPermission() },
-                onResetSleep: { actions.resetSleep() })
+                onResetSleep: { actions.resetSleep() },
+                onCancelPending: {})
+            if let problem = model.problemLine {
+                StripDivider()
+                StripNote(text: problem, indent: 0)
+                    .padding(.vertical, 10)
+            }
         }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 2)
+        .background(StripBackground(finish: .graphite).equatable())
     }
+}
 
-    private var pendingCancel: (@MainActor () -> Void)? {
-        guard state.pendingShutdownDetail != nil else { return nil }
-        let cancel = actions.cancelCountdown
-        return { cancel() }
-    }
-
-    private var shutdownEmphasis: SwitchRow.Emphasis {
-        switch state.shutdown {
-        case .disarmed: .quiet
-        case .waitingForAgent, .armed, .countdown: .lit
+/// The hairline between two rows of the strip: light line under a dark one, as a groove.
+struct StripDivider: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1)
+            Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
         }
+        .accessibilityHidden(true)
     }
+}
 
-    private var lidEmphasis: SwitchRow.Emphasis {
-        switch state.lidAwake {
-        case .off: .quiet
-        case .holding: .lit
-        case .ready, .releasedBattery, .releasedThermal: .muted
-        case .needsPermission: .lit
-        }
+/// An amber warning printed on the strip, aligned with the switch titles.
+struct StripNote: View {
+    let text: String
+    var indent: CGFloat = 19
+
+    var body: some View {
+        Text(text)
+            .font(Typeface.label.font(size: 12, weight: 500))
+            .foregroundStyle(Palette.amber)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, indent)
+    }
+}
+
+/// Invisible, for VoiceOver: the section headers of the earlier layout ("at work", "waiting",
+/// "switches"), kept so the spoken structure does not change.
+struct AccessibilityHeader: View {
+    let label: String
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.clear)
+            .frame(height: 0.5)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 private struct SwitchRow: View {
-    enum Emphasis { case quiet, muted, lit }
-
-    let title: String
-    let detail: String
-    let isOn: Bool
-    let dimmed: Bool
-    let emphasis: Emphasis
-    let needsPermission: Bool
-    /// SleepDisabled stuck at 1: the detail is the warning, with the reset and reinstall buttons.
-    let stuck: Bool
-    /// Shown as "· Cancel" after the detail when set.
-    let pendingCancel: (@MainActor () -> Void)?
+    let model: PanelModel.SwitchModel
     let onChange: @MainActor (Bool) -> Void
     let onRequestPermission: @MainActor () -> Void
     let onResetSleep: @MainActor () -> Void
-
-    private var detailColor: Color {
-        switch emphasis {
-        case .quiet: Palette.tertiary
-        case .muted: Palette.secondary
-        case .lit: Palette.amber
-        }
-    }
+    let onCancelPending: @MainActor () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 11) {
+            PilotLamp(level: model.lamp.level, amber: model.amberLamp)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Palette.primary)
+                Text(model.title)
+                    .font(Typeface.label.font(size: 14, weight: 600))
+                    .foregroundStyle(Palette.print)
+                    .allowsTightening(true)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
                 detailLine
             }
-            Spacer(minLength: 0)
-            SlideSwitch(isOn: isOn, dimmed: dimmed, label: title, value: detail, onChange: onChange)
+            // No Spacer: it would add a third 11 pt gap and push the board's one-line titles to two.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SlideSwitch(isOn: model.isOn, label: model.title, value: model.detail.text, onChange: onChange)
         }
-        .padding(.vertical, 11)
+        .padding(.top, 12)
+        .padding(.bottom, 11)
     }
 
+    private var detailFont: Font { Typeface.label.font(size: 12, weight: 400) }
+
     @ViewBuilder private var detailLine: some View {
-        if stuck {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(detail)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Palette.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button(action: { onResetSleep() }) {
-                        HStack(spacing: 3) {
-                            Text(StuckAwake.resetAction).underline()
-                            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
-                        }
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Palette.amber)
-                    }
-                    .buttonStyle(.plain)
-                    .help(L10n.current.resetSleepHelp)
-                    .accessibilityHint(L10n.current.resetSleepHelp)
-                    Button(action: { onRequestPermission() }) {
-                        Text(StuckAwake.reinstallAction).underline()
-                            .font(.system(size: 11, weight: .regular))
-                            .foregroundStyle(Palette.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(L10n.current.permissionPromptHelp)
-                }
-            }
-        } else if needsPermission {
+        switch model.detail {
+        case .plain(let text):
+            Text(text)
+                .font(detailFont)
+                .foregroundStyle(Palette.print2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+        case .alert(let text):
+            Text(text)
+                .font(Typeface.label.font(size: 12, weight: 500))
+                .foregroundStyle(Palette.amber)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+        case .permissionLink(let text):
             Button(action: { onRequestPermission() }) {
                 HStack(spacing: 3) {
-                    Text(detail).underline()
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                    Text(text).underline()
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
                 }
-                .font(.system(size: 11.5, weight: .medium))
+                .font(Typeface.label.font(size: 12, weight: 500))
                 .foregroundStyle(Palette.amber)
             }
             .buttonStyle(.plain)
             .help(L10n.current.permissionPromptHelp)
             .accessibilityLabel(L10n.current.permissionNeededAccessibility)
             .accessibilityHint(L10n.current.permissionPromptHelp)
-        } else if let pendingCancel {
-            HStack(spacing: 4) {
-                numericText(detail, size: 11.5, weight: .medium)
-                    .foregroundStyle(detailColor)
+        case .stuck(let text):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .font(Typeface.label.font(size: 12, weight: 500))
+                    .foregroundStyle(Palette.amber)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(action: { pendingCancel() }) {
-                    Text(verbatim: "· \(L10n.current.cancel)").underline()
-                        .font(.system(size: 11.5, weight: .semibold))
+                // Wraps the second action to its own line when both do not fit (French).
+                FlowLayout(spacing: 8, lineSpacing: 3) {
+                    Button(action: { onResetSleep() }) {
+                        HStack(spacing: 3) {
+                            Text(StuckAwake.resetAction).underline()
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                        }
+                        .font(Typeface.label.font(size: 12, weight: 600))
                         .foregroundStyle(Palette.amber)
+                        .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.current.resetSleepHelp)
+                    .accessibilityHint(L10n.current.resetSleepHelp)
+                    Button(action: { onRequestPermission() }) {
+                        Text(StuckAwake.reinstallAction).underline()
+                            .font(detailFont)
+                            .foregroundStyle(Palette.print2)
+                            .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(L10n.current.permissionPromptHelp)
+                }
+            }
+        case .pending(let text):
+            // "Cancel" under the line rather than in the middle of a wrapped sentence.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text)
+                    .font(Typeface.label.font(size: 12, weight: 500))
+                    .foregroundStyle(Palette.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: { onCancelPending() }) {
+                    Text(L10n.current.cancel).underline()
+                        .font(Typeface.label.font(size: 12, weight: 600))
+                        .foregroundStyle(Palette.amber)
+                        .fixedSize()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.current.cancelSleepAccessibility)
             }
-        } else {
-            numericText(detail, size: 11.5, weight: emphasis == .lit ? .medium : .regular)
-                .foregroundStyle(detailColor)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
         }
     }
 }

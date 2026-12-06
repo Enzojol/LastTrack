@@ -47,7 +47,7 @@ final class CountdownPanelController: CountdownPresenting {
         self.panel = panel
         panel.contentView = NSHostingView(
             rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, pending: pending, onCancel: onCancel))
-        panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: 320, height: 300))
+        panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: CountdownPanelView.width, height: 400))
         panel.center()
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -64,7 +64,7 @@ final class CountdownPanelController: CountdownPresenting {
 
     private func makePanel() -> NSPanel {
         let panel = KeyablePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 320, height: 300),
+            contentRect: NSRect(x: 0, y: 0, width: CountdownPanelView.width, height: 400),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -98,18 +98,24 @@ private final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// The panel counts down every second on its own, between the store's 2 s ticks.
+/// The panel counts down on its own, between the store's 2 s ticks. It redraws 14 times a second
+/// so the digit that changed and the dot that left the rule fade like phosphor; with Reduce Motion,
+/// once a second. It exists only while a countdown is on screen.
 private struct TickingCountdown: View {
     let endsAt: Date
     let simulation: Bool
     let pending: Bool
     let onCancel: @MainActor @Sendable () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : MotionSchedule.animatedInterval)) { context in
+            let left = max(0, endsAt.timeIntervalSince(context.date))
+            let shown = Int(left.rounded(.up))
             CountdownPanelView(
-                secondsLeft: max(0, Int(endsAt.timeIntervalSince(context.date).rounded(.up))),
-                simulation: simulation, pending: pending, onCancel: onCancel)
+                secondsLeft: shown, simulation: simulation, pending: pending,
+                sinceChange: Double(shown) - left, onCancel: onCancel)
         }
     }
 }

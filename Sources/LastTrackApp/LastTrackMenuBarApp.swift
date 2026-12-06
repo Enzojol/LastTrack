@@ -12,7 +12,7 @@ struct LastTrackMenuBarApp: App {
         MenuBarExtra {
             PopoverView(state: delegate.store.popover, actions: delegate.store.actions)
         } label: {
-            BarLabel(state: delegate.store.popover.bar)
+            BarLabel(state: delegate.store.popover)
         }
         .menuBarExtraStyle(.window)
     }

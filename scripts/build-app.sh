@@ -58,6 +58,10 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS"
 cp "$BIN/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE"
 cp "$BIN/$CLI_NAME" "$APP_BUNDLE/Contents/MacOS/$CLI_NAME"
 
+# The interface's typefaces and their licences (SIL OFL 1.1), registered by the app at launch.
+mkdir -p "$APP_BUNDLE/Contents/Resources/Fonts"
+cp "$ROOT"/Resources/Fonts/*.ttf "$ROOT"/Resources/Fonts/*-OFL.txt "$APP_BUNDLE/Contents/Resources/Fonts/"
+
 # NSAppleEventsUsageDescription: the app asks loginwindow to shut the Mac down (an Apple event),
 # and macOS shows this text in the permission prompt.
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST

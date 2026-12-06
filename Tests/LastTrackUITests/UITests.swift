@@ -81,18 +81,21 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     defer { try? FileManager.default.removeItem(at: url) }
     try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: url)
     let size = try #require(pixelSize(of: url))
-    #expect(size.width == 640)
+    #expect(size.width == 840)  // the board's 420 pt panel at scale 2
 }
 
 @MainActor
 @Test func barLabelBuildsForEverySymbol() {
     for symbol in [BarSymbol.idle, .working, .shutdownArmed, .heldAwake] {
-        _ = BarLabel(state: BarItemState(symbol: symbol, count: symbol == .idle ? nil : 3)).body
+        var state = PopoverState.sampleBusyNight()
+        state.bar = BarItemState(symbol: symbol, count: symbol == .idle ? nil : 3)
+        _ = BarLabel(state: state).body
     }
 }
 
-/// Not a check: when `LASTTRACK_PREVIEW_DIR` is set, drops the review renders there, one set per
-/// language (`lasttrack-preview-busy-fr.png`...).
+/// Not a check: when `LASTTRACK_PREVIEW_DIR` is set, drops the stress renders there, one set per
+/// language (`lasttrack-preview-busy-fr.png`...). The full review set is
+/// `LastTrackApp --render-review <folder>`.
 @MainActor
 @Test(arguments: Language.allCases)
 func writesReviewRendersWhenAsked(language: Language) throws {

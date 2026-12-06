@@ -23,7 +23,7 @@ graph TD
 | `LastTrackPolicy` | The decision state machine. | `Policy.step(state, input) -> (state, [effect])`. No clock, no I/O, no globals. |
 | `LastTrackPower` | Everything that acts on or reads the system. | `SystemPowerController` (sudo + pmset, ownership flags, watchdog), `PowerCommands` (every external command and fixed script in one place), `SudoersRule` and `BootResetDaemon`, `Shutdown` (the tiers), `AppleEvents` (loginwindow event and permission probe), `IdleAssertion`, `PowerProbe` (IORegistry, battery, thermal), `DryRunPowerController` |
 | `LastTrackControl` | Local control channel and the CLI's logic. | `ControlServer` (Unix socket), `ControlClient`, `CLIParser`, `CLI`, `CLIRender` |
-| `LastTrackUI` | SwiftUI views driven by a plain value. | `PopoverView` and its parts take a `PopoverState` and callbacks, so they render from sample data (`--render-preview <png>`) |
+| `LastTrackUI` | SwiftUI views driven by a plain value. | `PopoverView` and its parts take a `PopoverState` and callbacks, so they render from sample data (`--render-preview <png>`, `--render-review <folder>`); `PanelModel` decides what each state shows; `MotionClock` and `MotionSchedule` drive every animation from one injectable clock and run no timer while nothing works; `Typeface` registers the bundled fonts from `Resources/Fonts` and falls back to system faces |
 | `LastTrackApp` (executable) | Wiring. | `AppStore` (single source of truth, the tick loop), `CountdownPanel`, `LaunchAgent`, `FileEventLog`, `UninstallCleanup` |
 | `lasttrack` (executable) | The command-line client. | A thin `main.swift` over `LastTrackControl` |
 
