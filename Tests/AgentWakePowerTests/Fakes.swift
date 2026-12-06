@@ -21,6 +21,8 @@ final class RecordingRunner: CommandRunning {
     private let state = Mutex(State())
     let clock: ManualWallClock
     let results: [ExternalCommand: CommandResult]
+    /// Answers set during a test; they win over `results`.
+    private let overrides = Mutex<[ExternalCommand: CommandResult]>([:])
     /// Called after a successful `run`, e.g. to make the fake probe follow a pmset write.
     let onRun: @Sendable (ExternalCommand) -> Void
     /// Called inside `spawnDetached`, before the pid is returned.
@@ -44,6 +46,10 @@ final class RecordingRunner: CommandRunning {
         self.onSpawn = onSpawn
     }
 
+    func answer(_ command: ExternalCommand, with result: CommandResult) {
+        overrides.withLock { $0[command] = result }
+    }
+
     var calls: [Call] { state.withLock { $0.calls } }
     var commands: [ExternalCommand] { calls.map(\.command) }
     var spawned: [ExternalCommand] { state.withLock { $0.spawned } }
@@ -56,7 +62,7 @@ final class RecordingRunner: CommandRunning {
             gateEntered.signal()
             gateRelease.wait()
         }
-        let result = results[command] ?? CommandResult(status: 0)
+        let result = overrides.withLock { $0[command] } ?? results[command] ?? CommandResult(status: 0)
         if result.succeeded { onRun(command) }
         return result
     }

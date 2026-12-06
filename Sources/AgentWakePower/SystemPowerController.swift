@@ -155,8 +155,12 @@ public final class SystemPowerController: PowerControlling {
             try ensureWatchdog(flag: flag, quiet: retrying)
             try runSudo(PowerCommands.setSleepDisabled(true))
         } catch {
-            if let created { removeFlags([created]) }
-            stopWatchdog(quiet: retrying)
+            // Undo only what this call set up. A reused flag still guards our 1 (a release that
+            // did not take): its watchdog must stay.
+            if let created {
+                removeFlags([created])
+                stopWatchdog(quiet: retrying)
+            }
             throw error
         }
         let actual = readBack(expecting: true)

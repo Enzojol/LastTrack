@@ -71,6 +71,25 @@ final class RunnerBox: @unchecked Sendable {
         #expect(rig.controller.watchdogPID == nil, "every failed attempt still stops its watchdog")
     }
 
+    @Test func aFailedReacquireKeepsTheWatchdogOfAHoldThatIsStillOurs() throws {
+        let rig = try ControllerRig(followWrites: false)
+        _ = try rig.controller.setSleepDisabled(true)
+        rig.probe.setSleepDisabled(true)
+        let flag = try #require(rig.controller.ownedFlag)
+        // The release does not take: SleepDisabled still reads 1, the flag and watchdog stay.
+        let release = try rig.controller.setSleepDisabled(false)
+        #expect(release.isMismatch)
+        #expect(rig.controller.watchdogPID == 4242)
+
+        rig.runner.answer(PowerCommands.setSleepDisabled(true), with: CommandResult(status: 2, stderr: "pmset: bad"))
+        #expect(throws: PowerControlError.self) { try rig.controller.setSleepDisabled(true) }
+
+        #expect(rig.runner.terminated.isEmpty, "the 1 is still ours: its watchdog keeps guarding it")
+        #expect(rig.controller.watchdogPID == 4242)
+        #expect(rig.controller.ownedFlag == flag)
+        #expect(FileManager.default.fileExists(atPath: flag.path(percentEncoded: false)))
+    }
+
     @Test func releaseWhenOwnedWritesZeroClearsFlagAndStopsWatchdog() throws {
         let rig = try ControllerRig()
         _ = try rig.controller.setSleepDisabled(true)
