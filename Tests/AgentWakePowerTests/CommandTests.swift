@@ -1,0 +1,99 @@
+import AgentWakeCore
+import AgentWakePower
+import Foundation
+import Testing
+
+@Suite struct CommandTests {
+    @Test func argvOfEveryCommand() {
+        #expect(PowerCommands.setSleepDisabled(true).argv == ["/usr/bin/sudo", "-n", "/usr/bin/pmset", "-a", "disablesleep", "1"])
+        #expect(PowerCommands.setSleepDisabled(false).argv == ["/usr/bin/sudo", "-n", "/usr/bin/pmset", "-a", "disablesleep", "0"])
+        #expect(PowerCommands.privilegeCheck.argv == ["/usr/bin/sudo", "-n", "-l", "/usr/bin/pmset", "-a", "disablesleep", "1"])
+        #expect(PowerCommands.sudoShutdown.argv == ["/usr/bin/sudo", "-n", "/sbin/shutdown", "-h", "now"])
+        #expect(PowerCommands.sleepNow.argv == ["/usr/bin/pmset", "sleepnow"])
+    }
+
+    @Test func sudoCommandsMatchTheRuleVerbatim() {
+        // sudoers compares the argument list exactly, so what follows "sudo -n" must be a rule entry.
+        for command in [PowerCommands.setSleepDisabled(true), PowerCommands.setSleepDisabled(false), PowerCommands.sudoShutdown] {
+            let afterSudo = command.arguments.dropFirst().joined(separator: " ")
+            #expect(SudoersRule.allowedCommands.contains(afterSudo))
+        }
+    }
+
+    @Test func everyExecutableIsAbsolute() throws {
+        let watchdog = PowerCommands.watchdog(appPID: 1, ownershipFlag: URL(filePath: "/x"))
+        let prompt = PowerCommands.administratorPrompt(shellScript: "true", prompt: "p")
+        for command in [PowerCommands.setSleepDisabled(true), PowerCommands.privilegeCheck, PowerCommands.sudoShutdown,
+                        PowerCommands.sleepNow, watchdog, prompt] {
+            #expect(command.executable.hasPrefix("/"))
+        }
+    }
+
+    @Test func runnerRefusesRelativeExecutables() {
+        let result = SystemCommandRunner().run(ExternalCommand("pmset", ["-g"]))
+        #expect(result.status == 127)
+        #expect(throws: CommandRunnerError.relativeExecutable("sh")) {
+            _ = try SystemCommandRunner().spawnDetached(ExternalCommand("sh", ["-c", "true"]))
+        }
+    }
+
+    @Test func appleScriptLiteralEscapesQuotesAndBackslashes() {
+        #expect(PowerCommands.appleScriptLiteral(#"a"b\c"#) == #""a\"b\\c""#)
+        #expect(PowerCommands.appleScriptLiteral("l'été") == "\"l'été\"")
+    }
+
+    /// osascript compiles a bare string literal and prints it back: no app is addressed.
+    @Test func appleScriptLiteralRoundTripsTheInstallScript() throws {
+        let script = try SudoersRule.installScript(for: "alice")
+        let result = SystemCommandRunner().run(ExternalCommand("/usr/bin/osascript", ["-e", "return \(PowerCommands.appleScriptLiteral(script))"]))
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout == script + "\n")
+    }
+
+    @Test func administratorPromptArgv() throws {
+        let script = try SudoersRule.installScript(for: "alice")
+        let command = PowerCommands.administratorPrompt(shellScript: script, prompt: PrivilegePromptWording.install)
+        #expect(command.executable == "/usr/bin/osascript")
+        #expect(command.arguments.count == 2)
+        #expect(command.arguments[0] == "-e")
+        #expect(
+            command.arguments[1]
+                == "do shell script \(PowerCommands.appleScriptLiteral(script)) with prompt \(PowerCommands.appleScriptLiteral(PrivilegePromptWording.install)) with administrator privileges"
+        )
+    }
+
+    @Test func watchdogScriptTextIsPinned() {
+        #expect(
+            PowerCommands.watchdogScript == """
+                trap '' HUP INT
+                while kill -0 "$1" 2>/dev/null; do /bin/sleep 5; done
+                if [ -e "$2" ]; then /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0 && /bin/rm -f "$2"; fi
+                """
+        )
+    }
+
+    @Test func watchdogPassesPidAndFlagAsParametersNotText() {
+        let flag = URL(filePath: "/Users/a b/Library/Application Support/AgentWake/sleep-disabled-owned")
+        let command = PowerCommands.watchdog(appPID: 31337, ownershipFlag: flag)
+        #expect(command.argv == [
+            "/bin/sh", "-c", PowerCommands.watchdogScript, "agentwake-watchdog", "31337",
+            "/Users/a b/Library/Application Support/AgentWake/sleep-disabled-owned",
+        ])
+        #expect(!PowerCommands.watchdogScript.contains("31337"))
+    }
+
+    @Test func shellScriptsParse() throws {
+        for script in [PowerCommands.watchdogScript, try SudoersRule.installScript(for: "alice"), SudoersRule.removeScript(resetSleepDisabled: true)] {
+            // -n: read and parse only, execute nothing.
+            let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-n", "-c", script]))
+            #expect(result.status == 0, "\(result.stderr)")
+        }
+    }
+
+    @Test func appleEventPermissionStatusMapping() {
+        #expect(LoginwindowShutdownEvent.permission(forStatus: 0) == .granted)
+        #expect(LoginwindowShutdownEvent.permission(forStatus: -1743) == .denied)
+        #expect(LoginwindowShutdownEvent.permission(forStatus: -1744) == .wouldPrompt)
+        #expect(LoginwindowShutdownEvent.permission(forStatus: -600) == .unknown)
+    }
+}
