@@ -75,6 +75,14 @@ final class AppStore {
         var lastFailureAt: Date
     }
     @ObservationIgnored private(set) var writeRetry: WriteRetry?
+    /// A release refused by sudo (rule missing) at this time. Tried again only once the privilege
+    /// refresh reports `.installed`, or once per `privilegeRefreshInterval`; never by a prompt.
+    @ObservationIgnored private(set) var releaseBlockedAt: Date?
+    /// The privilege went back to `.installed` since the last tick.
+    @ObservationIgnored private var privilegeRestored = false
+    /// An ownership flag existed at the last tick.
+    @ObservationIgnored private var ownsSleepDisabled = false
+    private(set) var resettingSleep = false
     /// French, for the status: why SleepDisabled is not what the switch asks; nil when it is.
     @ObservationIgnored private(set) var sleepDisabledProblem: String?
 
@@ -228,6 +236,8 @@ final class AppStore {
             if reconcile {
                 do {
                     try deps.power.reconcileAtLaunch(wantSleepDisabled: false)
+                } catch PowerControlError.permissionMissing {
+                    deps.log.log("launch: SleepDisabled left at 1 by a previous run cannot be reset, the sudoers rule is missing: the Mac cannot sleep until the owner resets it from the popover")
                 } catch {
                     deps.log.log("launch: SleepDisabled reconcile failed: \(error)")
                 }
@@ -245,6 +255,7 @@ final class AppStore {
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
         snapshot = gathered.snapshot
         readings = gathered.readings
+        ownsSleepDisabled = gathered.ownsSleepDisabled
 
         reviewPendingShutdown(
             now: now,
@@ -296,12 +307,16 @@ final class AppStore {
                     }
                     writeRetry = nil
                     sleepDisabledProblem = nil
+                    releaseBlockedAt = nil
                 }
             case .failure(let error):
                 if error as? PowerControlError == .permissionMissing {
-                    // A missing rule turns the lid state into `needsPermission`, which stops the
-                    // policy from asking again.
-                    policy.sleepDisabledRequested = !on
+                    // Nothing was written. A refused acquire leaves 0, and `needsPermission` stops
+                    // the policy from asking again. A refused release leaves our 1: the policy is
+                    // told it was released so it does not re-emit on every tick, and
+                    // `armDueRetry` tries again at most once per privilege refresh.
+                    policy.sleepDisabledRequested = false
+                    if !on { releaseBlockedAt = now }
                     updatePrivilege(.missing, at: now)
                 } else {
                     // The policy keeps the value it asked for; `armDueRetry` hands the effect back
@@ -460,8 +475,17 @@ final class AppStore {
     }
 
     /// Once the backoff after a failed write has passed, makes the policy believe the value was
-    /// not written, so the coming step emits it again if it still wants it.
+    /// not written, so the coming step emits it again if it still wants it. A release refused by
+    /// sudo comes back once the privilege is `.installed` again, or once per refresh interval.
     private func armDueRetry(now: Date) {
+        let restored = privilegeRestored
+        privilegeRestored = false
+        if let blockedAt = releaseBlockedAt, !policy.sleepDisabledRequested,
+           restored || now.timeIntervalSince(blockedAt) >= Self.privilegeRefreshInterval {
+            releaseBlockedAt = now
+            policy.sleepDisabledRequested = true
+            return
+        }
         guard let retry = writeRetry,
               now.timeIntervalSince(retry.lastFailureAt) >= Self.retryDelay(afterFailures: retry.failures),
               policy.sleepDisabledRequested == retry.value
@@ -477,6 +501,7 @@ final class AppStore {
 
     private func updatePrivilege(_ fresh: PrivilegeStatus, at now: Date) {
         if fresh != privilege { log.log("privilege: \(privilege.rawValue) -> \(fresh.rawValue)") }
+        if fresh == .installed, privilege != .installed { privilegeRestored = true }
         privilege = fresh
         privilegeCheckedAt = now
     }
@@ -515,7 +540,12 @@ final class AppStore {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
             launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            automationPermission: automationPermission)
+            automationPermission: automationPermission, privilege: privilege, ownsSleepDisabled: ownsSleepDisabled)
+    }
+
+    /// `StuckAwake`: our 1 that sudo no longer lets us reset.
+    var sleepDisabledStuck: Bool {
+        StuckAwake.isStuck(privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: readings.sleepDisabled)
     }
 
     // MARK: Commands
@@ -621,7 +651,7 @@ final class AppStore {
         StatusReport(
             app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
             policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            sleepDisabledProblem: sleepDisabledProblem)
+            sleepDisabledProblem: sleepDisabledStuck ? StuckAwake.line : sleepDisabledProblem)
     }
 
     private func refreshPrivilege() async {
@@ -637,7 +667,8 @@ final class AppStore {
                 privilege: deps.power.privilegeStatus(),
                 appleEvent: deps.shutdown.appleEventPermission(),
                 claude: ClaudeVersion.newest(in: deps.paths.claudeSessions),
-                owns: !deps.paths.existingOwnershipFlags().isEmpty
+                owns: !deps.paths.existingOwnershipFlags().isEmpty,
+                sleepDisabled: deps.power.readings().sleepDisabled
             )
         }.value
         updatePrivilege(probed.privilege, at: deps.clock.now())
@@ -658,7 +689,9 @@ final class AppStore {
         case .off: notes.append("La veille automatique n’est pas empêchée pendant le travail (réglage coupé : agentwake awake idle on).")
         default: break
         }
-        if probed.privilege == .missing {
+        if StuckAwake.isStuck(privilege: probed.privilege, ownsSleepDisabled: probed.owns, sleepDisabled: probed.sleepDisabled) {
+            notes.append(StuckAwake.doctorNote)
+        } else if probed.privilege == .missing {
             notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
         }
         if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
@@ -720,6 +753,29 @@ final class AppStore {
         }
     }
 
+    /// "Remettre la veille": the one administrator prompt, started by the owner only, that resets
+    /// our SleepDisabled = 1 (and removes the rule that no longer answers). The tick loop, the quit
+    /// path, the watchdog and the launch reconcile never call this.
+    func resetSleepDisabled() async {
+        guard !resettingSleep else { return }
+        resettingSleep = true
+        defer { resettingSleep = false }
+        let deps = dependencies
+        let result = await Task.detached { Result { try deps.power.removePrivilegeRule() } }.value
+        switch result {
+        case .success:
+            releaseBlockedAt = nil
+            writeRetry = nil
+            sleepDisabledProblem = nil
+            policy.sleepDisabledRequested = false
+            log.log("SleepDisabled reset by the owner's administrator prompt")
+        case .failure(let error as PowerControlError) where error == .userCancelled: break
+        case .failure(let error): log.log("SleepDisabled reset prompt failed: \(error)")
+        }
+        await refreshPrivilege()
+        await tickNow()
+    }
+
     var actions: PopoverActions {
         PopoverActions(
             setShutdownArmed: { [weak self] armed in self?.perform(armed ? .armShutdown(grace: nil) : .disarmShutdown) },
@@ -729,6 +785,7 @@ final class AppStore {
             cancelCountdown: { [weak self] in self?.perform(.cancelCountdown) },
             setLaunchAtLogin: { [weak self] on in self?.setLaunchAtLogin(on) },
             setKeepAwakeWhileWorking: { [weak self] on in self?.perform(.setKeepAwakeWhileWorking(on)) },
+            resetSleep: { [weak self] in Task { await self?.resetSleepDisabled() } },
             quit: { [weak self] in self?.onQuit() })
     }
 }

@@ -85,3 +85,19 @@ func lidDetailSaysAlwaysOnlyWhileItHoldsWithThatScope(_ lid: LidAwakeState, _ sc
     #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, backgroundShellCount: 3, suspended: true, idleShellCount: 2).note
         == "suspendue · 2 commandes inactives (ignorées pour la veille)")
 }
+
+@Test func theLidRowSaysTheMacCannotSleepWhileOurOneCannotBeReset() {
+    func state(sleepDisabled: Bool, privilege: PrivilegeStatus = .missing, owns: Bool = true) -> PopoverState {
+        var power = PowerReadings.unknown
+        power.sleepDisabled = sleepDisabled
+        return PopoverState(
+            snapshot: Snapshot(takenAt: t0, sessions: []), policy: PolicyState(lidAwake: .needsPermission),
+            settings: .defaults, power: power, now: t0, launchAtLogin: false, dryRun: false,
+            privilege: privilege, ownsSleepDisabled: owns)
+    }
+    #expect(state(sleepDisabled: true).sleepDisabledStuck)
+    #expect(state(sleepDisabled: true).lidAwakeDetail == "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)")
+    #expect(state(sleepDisabled: false).lidAwakeDetail == "autorisation requise")
+    #expect(!state(sleepDisabled: true, owns: false).sleepDisabledStuck)
+    #expect(!state(sleepDisabled: true, privilege: .installed).sleepDisabledStuck)
+}

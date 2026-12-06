@@ -45,6 +45,23 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
     public var switchIsOn: Bool { self != .off }
 }
 
+/// SleepDisabled = 1 set by AgentWake that it can no longer reset: our ownership flag exists, the
+/// value reads 1 and the sudoers rule no longer answers. Whatever the switch says, the Mac cannot
+/// sleep until the owner runs the administrator prompt. Nothing automatic ever opens that prompt.
+public enum StuckAwake {
+    public static let line = "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)"
+    /// Main button: one administrator prompt that resets SleepDisabled and removes the rule.
+    public static let resetAction = "Remettre la veille"
+    /// Second choice: the install prompt.
+    public static let reinstallAction = "réinstaller l’autorisation"
+    public static let doctorNote =
+        "Le Mac ne peut pas se mettre en veille (SleepDisabled=1) : AgentWake l’a mis à 1 mais la règle sudo ne répond plus pour le remettre à 0. Ouvrez AgentWake et touchez « Remettre la veille »."
+
+    public static func isStuck(privilege: PrivilegeStatus, ownsSleepDisabled: Bool, sleepDisabled: Bool) -> Bool {
+        privilege != .installed && ownsSleepDisabled && sleepDisabled
+    }
+}
+
 /// Idle-sleep prevention while agents work (correction D): the `PreventUserIdleSystemSleep`
 /// assertion, held whenever hold-work is present (plus the 60 s tail) and the setting
 /// `keepAwakeWhileWorking` is on, under the same guards as the lid switch. Needs no privilege.

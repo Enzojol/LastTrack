@@ -140,13 +140,17 @@ public struct PopoverState: Equatable, Sendable {
     public var idleSleepLine: String?
     /// The footer menu's "Empêcher la veille pendant le travail" toggle.
     public var keepAwakeWhileWorking: Bool
+    /// `StuckAwake`: the lid row says the Mac cannot sleep and offers the reset prompt.
+    public var sleepDisabledStuck: Bool
 
     public init(
         agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil,
-        automationConsentLine: String? = nil, idleSleepLine: String? = nil, keepAwakeWhileWorking: Bool = true
+        automationConsentLine: String? = nil, idleSleepLine: String? = nil, keepAwakeWhileWorking: Bool = true,
+        sleepDisabledStuck: Bool = false
     ) {
+        self.sleepDisabledStuck = sleepDisabledStuck
         self.idleSleepLine = idleSleepLine
         self.keepAwakeWhileWorking = keepAwakeWhileWorking
         self.pendingShutdownDetail = pendingShutdownDetail
@@ -167,7 +171,8 @@ public struct PopoverState: Equatable, Sendable {
     public init(
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
         launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
-        automationPermission: AppleEventPermission = .unknown
+        automationPermission: AppleEventPermission = .unknown, privilege: PrivilegeStatus = .installed,
+        ownsSleepDisabled: Bool = false
     ) {
         let agentCount = snapshot.agentCount
         self.init(
@@ -188,7 +193,9 @@ public struct PopoverState: Equatable, Sendable {
             automationConsentLine: policy.shutdown == .disarmed || dryRun
                 ? nil : Self.consentLine(automationPermission),
             idleSleepLine: policy.idleAwake == .holding ? IdleAwakeState.preventedLine : nil,
-            keepAwakeWhileWorking: settings.keepAwakeWhileWorking)
+            keepAwakeWhileWorking: settings.keepAwakeWhileWorking,
+            sleepDisabledStuck: StuckAwake.isStuck(
+                privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: power.sleepDisabled))
     }
 
     static func consentLine(_ permission: AppleEventPermission) -> String? {
@@ -226,9 +233,10 @@ public struct PopoverState: Equatable, Sendable {
     public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
 
     /// Line under the lid switch: the state's detail, plus "en permanence" while a scope of
-    /// `always` is what holds the Mac awake.
+    /// `always` is what holds the Mac awake; `StuckAwake.line` whatever the switch says when stuck.
     public var lidAwakeDetail: String {
-        lidAwake == .holding && lidAwakeScope == .always ? "\(lidAwake.detail) · en permanence" : lidAwake.detail
+        if sleepDisabledStuck { return StuckAwake.line }
+        return lidAwake == .holding && lidAwakeScope == .always ? "\(lidAwake.detail) · en permanence" : lidAwake.detail
     }
 
     /// Seconds left when the countdown panel must be on screen, nil otherwise.

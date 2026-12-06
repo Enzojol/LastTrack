@@ -48,7 +48,7 @@ This rule allows exactly three commands, with exactly these arguments, and nothi
 
 sudo matches the argument list exactly, so any other `pmset` or `shutdown` invocation still asks for your password. Your user name is checked against `^[a-z_][a-z0-9_-]*$` before it goes into the rule. The app checks whether the rule is present with `sudo -n -l /usr/bin/pmset -a disablesleep 1`, at most once a minute, and that check changes nothing. `scripts/uninstall.sh` removes the rule through the same kind of dialog, unless you pass `--keep-privilege`.
 
-Without the rule, the lid switch stays on but shows "autorisation requise" and holds nothing. Shutdown-when-done still works: it asks loginwindow for a normal shutdown, and if that request cannot be sent it puts the Mac to sleep instead.
+Without the rule, the lid switch stays on but shows "autorisation requise" and holds nothing. If the rule disappears while AgentWake holds the Mac awake, it cannot reset SleepDisabled on its own: the lid row then reads "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)" whatever the switch says, with a "Remettre la veille" button (one administrator dialog that resets it) and a "réinstaller l’autorisation" choice. Nothing automatic ever opens that dialog; the app only retries the reset once a minute without a prompt. Shutdown-when-done still works: it asks loginwindow for a normal shutdown, and if that request cannot be sent it puts the Mac to sleep instead.
 
 ## The CLI
 

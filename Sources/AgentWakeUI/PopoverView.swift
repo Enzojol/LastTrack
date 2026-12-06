@@ -7,8 +7,10 @@ public struct PopoverActions: Sendable {
     public var setShutdownArmed: @MainActor @Sendable (Bool) -> Void
     /// Lid-awake switch moved.
     public var setLidAwake: @MainActor @Sendable (Bool) -> Void
-    /// Tap on "autorisation requise": run the administrator prompt.
+    /// Tap on "autorisation requise" or "réinstaller l’autorisation": run the install prompt.
     public var requestPermission: @MainActor @Sendable () -> Void
+    /// Tap on "Remettre la veille" (SleepDisabled stuck at 1): run the prompt that resets it.
+    public var resetSleep: @MainActor @Sendable () -> Void
     /// "Annuler" in the countdown panel.
     public var cancelCountdown: @MainActor @Sendable () -> Void
     /// "Lancer au démarrage" toggled.
@@ -25,8 +27,10 @@ public struct PopoverActions: Sendable {
         cancelCountdown: @escaping @MainActor @Sendable () -> Void,
         setLaunchAtLogin: @escaping @MainActor @Sendable (Bool) -> Void,
         setKeepAwakeWhileWorking: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
+        resetSleep: @escaping @MainActor @Sendable () -> Void = {},
         quit: @escaping @MainActor @Sendable () -> Void
     ) {
+        self.resetSleep = resetSleep
         self.setKeepAwakeWhileWorking = setKeepAwakeWhileWorking
         self.setShutdownArmed = setShutdownArmed
         self.setLidAwake = setLidAwake

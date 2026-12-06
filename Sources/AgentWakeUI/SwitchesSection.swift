@@ -15,9 +15,11 @@ struct SwitchesSection: View {
                 dimmed: false,
                 emphasis: state.pendingShutdownDetail == nil ? shutdownEmphasis : .lit,
                 needsPermission: false,
+                stuck: false,
                 pendingCancel: pendingCancel,
                 onChange: { actions.setShutdownArmed($0) },
-                onRequestPermission: {})
+                onRequestPermission: {},
+                onResetSleep: {})
             if let line = state.automationConsentLine {
                 Text(line)
                     .font(.system(size: 11, weight: .regular))
@@ -34,9 +36,11 @@ struct SwitchesSection: View {
                 dimmed: state.lidAwake.switchIsOn && state.lidAwake != .holding,
                 emphasis: lidEmphasis,
                 needsPermission: state.lidAwake == .needsPermission,
+                stuck: state.sleepDisabledStuck,
                 pendingCancel: nil,
                 onChange: { actions.setLidAwake($0) },
-                onRequestPermission: { actions.requestPermission() })
+                onRequestPermission: { actions.requestPermission() },
+                onResetSleep: { actions.resetSleep() })
         }
     }
 
@@ -72,10 +76,13 @@ private struct SwitchRow: View {
     let dimmed: Bool
     let emphasis: Emphasis
     let needsPermission: Bool
+    /// SleepDisabled stuck at 1: the detail is the warning, with the reset and reinstall buttons.
+    let stuck: Bool
     /// Shown as "· Annuler" after the detail when set.
     let pendingCancel: (@MainActor () -> Void)?
     let onChange: @MainActor (Bool) -> Void
     let onRequestPermission: @MainActor () -> Void
+    let onResetSleep: @MainActor () -> Void
 
     private var detailColor: Color {
         switch emphasis {
@@ -102,7 +109,34 @@ private struct SwitchRow: View {
     }
 
     @ViewBuilder private var detailLine: some View {
-        if needsPermission {
+        if stuck {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(detail)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Palette.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button(action: { onResetSleep() }) {
+                        HStack(spacing: 3) {
+                            Text(StuckAwake.resetAction).underline()
+                            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.amber)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Ouvre la demande administrateur qui remet SleepDisabled à 0")
+                    .accessibilityHint("Ouvre la demande administrateur qui remet SleepDisabled à 0")
+                    Button(action: { onRequestPermission() }) {
+                        Text(StuckAwake.reinstallAction).underline()
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(Palette.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Ouvre la demande d'autorisation administrateur")
+                }
+            }
+        } else if needsPermission {
             Button(action: { onRequestPermission() }) {
                 HStack(spacing: 3) {
                     Text(detail).underline()

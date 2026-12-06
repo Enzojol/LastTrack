@@ -1062,3 +1062,70 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(h.store.statusReport().lidAwake?.problem == nil)
     #expect(h.store.policy.sleepDisabledRequested)
 }
+
+// MARK: - SleepDisabled stuck at 1 once the rule is gone
+
+@MainActor
+@Test func aReleaseRefusedBySudoIsTriedOncePerRefreshAndTheMacIsShownStuckAwake() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: nil))
+    #expect(h.store.policy.lidAwake == .holding)
+
+    // The rule disappears while holding.
+    power.setPrivilege(.missing)
+    power.releaseNeedsPermission = true
+    let start = h.clock.now()
+    for _ in 0..<120 { await tick(h) }  // 240 s
+    let offsets = power.releases.map { Int($0.timeIntervalSince(start)) }
+    #expect(offsets.count == 4, "one release attempt per refresh interval, got \(offsets)")
+    #expect(zip(offsets.dropFirst(), offsets).allSatisfy { $0 - $1 == Int(AppStore.privilegeRefreshInterval) })
+    #expect(power.ruleRemovals == 0 && power.ruleInstalls == 0, "no tick ever opens a prompt")
+
+    // Stuck awake, whatever the switch says.
+    #expect(h.store.popover.sleepDisabledStuck)
+    #expect(h.store.popover.lidAwakeDetail == "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)")
+    _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
+    #expect(h.store.popover.lidAwakeDetail == StuckAwake.line)
+    #expect(h.store.statusReport().lidAwake?.problem == StuckAwake.line)
+    let doctor = try #require(await h.store.respond(to: .doctor).doctor)
+    #expect(doctor.notes.contains(StuckAwake.doctorNote))
+
+    // The owner presses "Remettre la veille": one prompt, and the Mac can sleep again.
+    await h.store.resetSleepDisabled()
+    #expect(power.ruleRemovals == 1)
+    #expect(!h.store.popover.sleepDisabledStuck)
+    #expect(h.store.statusReport().lidAwake?.problem == nil)
+    for _ in 0..<40 { await tick(h) }
+    #expect(power.ruleRemovals == 1)
+}
+
+@MainActor
+@Test func aRefusedReleaseIsTriedAgainAtOnceWhenTheRuleIsBack() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: nil))
+    power.setPrivilege(.missing)
+    power.releaseNeedsPermission = true
+    _ = await h.store.respond(to: .setLidAwake(on: false, scope: nil))
+    #expect(power.releases.count == 1)
+    #expect(h.store.popover.sleepDisabledStuck)
+
+    // Reinstalled from the second choice: the refresh after the prompt says installed.
+    power.releaseNeedsPermission = false
+    h.store.actions.requestPermission()
+    for _ in 0..<20 where power.releases.count < 2 { await tick(h) }
+    #expect(power.ruleInstalls == 1)
+    #expect(power.releases.count == 2)
+    #expect(!h.store.popover.sleepDisabledStuck)
+}
+
+@Test func stuckAwakeNeedsOurFlagAOneAndARuleThatDoesNotAnswer() {
+    #expect(StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: true))
+    #expect(StuckAwake.isStuck(privilege: .unknown, ownsSleepDisabled: true, sleepDisabled: true))
+    #expect(!StuckAwake.isStuck(privilege: .installed, ownsSleepDisabled: true, sleepDisabled: true))
+    #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: false, sleepDisabled: true))
+    #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: false))
+}
