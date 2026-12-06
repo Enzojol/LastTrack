@@ -75,32 +75,28 @@ public struct PopoverActions: Sendable {
 }
 
 
-/// The `MenuBarExtra` window content, 320 pt wide: a mid-2000s mini hi-fi front panel.
+/// The `MenuBarExtra` window content, `Metrics.panelWidth` wide.
 ///
 /// Draws `state` only, every word from `L10n.current` (the process language, read when the view is
-/// drawn). Top to bottom: the display (headline with level bars, lit legends, the tracks of the
-/// working sessions with their subagents, notes and "+ N more", the paused tracks of the sessions
-/// waiting for you, max about 360 pt then scroll); the control strip (the two slide switches with
-/// their lamps and state lines, the permission and stuck-awake actions, the Automation warning,
-/// the control-socket problem); the foot of the plate (the idle-sleep line, the power reading
-/// and the menu). The plate is aluminium in Light and graphite in Dark; the display and the strip
-/// are the same in both.
+/// drawn). Top to bottom: the headline with the activity bars and the badges of what is on; the
+/// sessions at work with their notes, subagents and "+ N more", then the sessions waiting for you
+/// (scrolling past `Metrics.listMaxHeight`), or a calm empty state; the two switches with their
+/// lines, warnings and actions; the notification offer; the footer with the idle-sleep and power
+/// lines and the menu.
 ///
-/// Time comes from the motion clock: a live timeline only while the window is on screen and
-/// something works (`MotionSchedule`), a fixed instant when rendered off screen.
+/// It draws no background: on macOS 26 the system already puts the window on Liquid Glass, and a
+/// second glass surface inside it would read as a darker slab. Structure comes from spacing,
+/// dividers and the type.
+///
+/// Time comes from the motion clock: the times tick once a second and the activity bars step,
+/// each in its own timeline, only while the window is on screen and the schedule allows it
+/// (`MotionSchedule`); a fixed instant when rendered off screen.
 public struct PopoverView: View {
     public let state: PopoverState
     public let actions: PopoverActions
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.staticRender) private var staticRender
     @State private var onScreen = false
-
-    /// The level bars step at 7 fps and a segment's afterglow fades in 0.5 s, so 14 frames a
-    /// second shows both.
-    private static let frameInterval: TimeInterval = 1.0 / 14
 
     public init(state: PopoverState, actions: PopoverActions) {
         self.state = state
@@ -109,24 +105,23 @@ public struct PopoverView: View {
 
     public var body: some View {
         let model = PanelModel(state)
-        // The schedule decides whether a timeline runs at all; while it does, the level bars and
-        // the segments' afterglow need `frameInterval`, and Reduce Motion keeps the plain tick.
-        let interval = MotionSchedule.popoverInterval(state, visible: onScreen, reduceMotion: reduceMotion)
-            .map { reduceMotion ? $0 : Self.frameInterval }
         VStack(alignment: .leading, spacing: 0) {
-            ClockReader(interval: interval) { now in
-                DisplayPanel(state: state, model: model, now: now, onShowApp: actions.showSessionApp)
-            }
+            PanelHeader(state: state, model: model, visible: onScreen)
+                .padding(.bottom, Metrics.sectionSpacing)
+            AgentSection(state: state, model: model, visible: onScreen, onShowApp: actions.showSessionApp)
+            Divider()
+                .padding(.vertical, Metrics.sectionSpacing)
             SwitchesSection(state: state, model: model, actions: actions)
-                .padding(.top, 8)
             if model.notificationHint {
                 NotificationHintLine(actions: actions)
+                    .padding(.top, Metrics.sectionSpacing)
             }
+            Divider()
+                .padding(.vertical, Metrics.sectionSpacing)
             FooterBar(state: state, model: model, actions: actions)
         }
-        .padding(8)
-        .frame(width: 320)
-        .background(Plate(finish: Finish(colorScheme), increasedContrast: contrast == .increased).equatable())
+        .padding(Metrics.panelPadding)
+        .frame(width: Metrics.panelWidth)
         .background {
             if !staticRender { WindowVisibilityProbe(onScreen: $onScreen) }
         }
