@@ -1,0 +1,187 @@
+import AgentWakeCore
+import AgentWakePower
+import Foundation
+import Testing
+
+@Suite struct ControllerTests {
+    @Test func acquireWritesFlagAndWatchdogThenPmsetAndReadsBack() throws {
+        let rig = try ControllerRig()
+
+        let write = try rig.controller.setSleepDisabled(true)
+
+        #expect(write == SleepDisabledWrite(requested: true, actual: true, dryRun: false))
+        #expect(rig.runner.commands == [PowerCommands.setSleepDisabled(true)])
+        #expect(rig.runner.spawned == [PowerCommands.watchdog(appPID: 999, ownershipFlag: rig.paths.sleepDisabledOwnershipFlag)])
+        #expect(rig.flagExists)
+        #expect(rig.controller.watchdogPID == 4242)
+    }
+
+    @Test func secondAcquireReusesTheLiveWatchdog() throws {
+        let rig = try ControllerRig()
+        _ = try rig.controller.setSleepDisabled(true)
+        _ = try rig.controller.setSleepDisabled(true)
+        #expect(rig.runner.spawned.count == 1)
+    }
+
+    @Test func aOneWeDidNotSetIsNeitherTakenOverNorReset() throws {
+        let rig = try ControllerRig(sleepDisabled: true)
+
+        let acquired = try rig.controller.setSleepDisabled(true)
+        let released = try rig.controller.setSleepDisabled(false)
+
+        #expect(acquired.actual)
+        #expect(released.actual && released.isMismatch)
+        #expect(rig.runner.commands.isEmpty)
+        #expect(rig.runner.spawned.isEmpty)
+        #expect(!rig.flagExists)
+    }
+
+    @Test func sudoRefusalMapsToPermissionMissingAndUndoesFlagAndWatchdog() throws {
+        let rig = try ControllerRig(results: [PowerCommands.setSleepDisabled(true): sudoRefusal])
+
+        #expect(throws: PowerControlError.permissionMissing) { try rig.controller.setSleepDisabled(true) }
+        #expect(!rig.flagExists)
+        #expect(rig.runner.terminated == [4242])
+        #expect(rig.controller.watchdogPID == nil)
+    }
+
+    @Test func pmsetFailureIsCommandFailed() throws {
+        let rig = try ControllerRig(results: [PowerCommands.setSleepDisabled(true): CommandResult(status: 2, stderr: "pmset: bad")])
+        #expect(throws: PowerControlError.commandFailed(command: "/usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1", status: 2)) {
+            try rig.controller.setSleepDisabled(true)
+        }
+    }
+
+    @Test func releaseWhenOwnedWritesZeroClearsFlagAndStopsWatchdog() throws {
+        let rig = try ControllerRig()
+        _ = try rig.controller.setSleepDisabled(true)
+
+        let write = try rig.controller.setSleepDisabled(false)
+
+        #expect(write == SleepDisabledWrite(requested: false, actual: false, dryRun: false))
+        #expect(rig.runner.commands == [PowerCommands.setSleepDisabled(true), PowerCommands.setSleepDisabled(false)])
+        #expect(!rig.flagExists)
+        #expect(rig.runner.terminated == [4242])
+    }
+
+    @Test func readBackMismatchIsReportedAndOwnershipKept() throws {
+        let rig = try ControllerRig(followWrites: false)
+        let write = try rig.controller.setSleepDisabled(true)
+        #expect(write.isMismatch)
+        #expect(rig.flagExists, "still ours: a later release must be allowed to reset it")
+        #expect(rig.log.lines.contains("SleepDisabled mismatch: asked 1, reads 0"))
+    }
+
+    // MARK: Launch-time reset rule
+
+    @Test func launchResetsAnOwnedOneThatIsNotWanted() throws {
+        let rig = try ControllerRig(sleepDisabled: true)
+        try rig.createFlag()
+
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: false)
+
+        #expect(rig.runner.commands == [PowerCommands.setSleepDisabled(false)])
+        #expect(!rig.flagExists)
+    }
+
+    @Test func launchKeepsAnOwnedOneThatIsWanted() throws {
+        let rig = try ControllerRig(sleepDisabled: true)
+        try rig.createFlag()
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: true)
+        #expect(rig.runner.commands.isEmpty)
+        #expect(rig.flagExists)
+    }
+
+    @Test func launchNeverResetsAOneWithoutTheFlag() throws {
+        let rig = try ControllerRig(sleepDisabled: true)
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: false)
+        #expect(rig.runner.commands.isEmpty)
+    }
+
+    @Test func launchDropsAStaleFlagWhenAlreadyZero() throws {
+        let rig = try ControllerRig(sleepDisabled: false)
+        try rig.createFlag()
+        try rig.controller.reconcileAtLaunch(wantSleepDisabled: false)
+        #expect(rig.runner.commands.isEmpty)
+        #expect(!rig.flagExists)
+    }
+
+    @Test func launchResetWithoutPermissionThrowsAndKeepsTheFlag() throws {
+        let rig = try ControllerRig(sleepDisabled: true, results: [PowerCommands.setSleepDisabled(false): sudoRefusal])
+        try rig.createFlag()
+        #expect(throws: PowerControlError.permissionMissing) { try rig.controller.reconcileAtLaunch(wantSleepDisabled: false) }
+        #expect(rig.flagExists)
+    }
+
+    // MARK: Privilege
+
+    @Test func privilegeStatusComesFromSudoList() throws {
+        let installed = try ControllerRig()
+        #expect(installed.controller.privilegeStatus() == .installed)
+        #expect(installed.runner.commands == [PowerCommands.privilegeCheck])
+
+        let missing = try ControllerRig(results: [PowerCommands.privilegeCheck: sudoRefusal])
+        #expect(missing.controller.privilegeStatus() == .missing)
+    }
+
+    @Test func installRunsOneAdministratorPromptThenChecks() throws {
+        let rig = try ControllerRig()
+        try rig.controller.installPrivilegeRule()
+        let prompt = PowerCommands.administratorPrompt(shellScript: try SudoersRule.installScript(for: "alice"), prompt: PrivilegePromptWording.install)
+        #expect(rig.runner.commands == [prompt, PowerCommands.privilegeCheck])
+    }
+
+    @Test func installRefusesAHostileUserNameBeforeAnyCommand() throws {
+        let rig = try ControllerRig(userName: "x ALL=(ALL) NOPASSWD: ALL")
+        #expect(throws: PowerControlError.invalidUserName("x ALL=(ALL) NOPASSWD: ALL")) { try rig.controller.installPrivilegeRule() }
+        #expect(rig.runner.commands.isEmpty)
+    }
+
+    @Test func cancelledPromptIsUserCancelled() throws {
+        let prompt = PowerCommands.administratorPrompt(shellScript: try SudoersRule.installScript(for: "alice"), prompt: PrivilegePromptWording.install)
+        let rig = try ControllerRig(results: [prompt: CommandResult(status: 1, stderr: "0:120: execution error: User canceled. (-128)\n")])
+        #expect(throws: PowerControlError.userCancelled) { try rig.controller.installPrivilegeRule() }
+        #expect(rig.runner.commands == [prompt])
+    }
+
+    @Test func installedButInvisibleRuleIsAnError() throws {
+        let rig = try ControllerRig(results: [PowerCommands.privilegeCheck: sudoRefusal])
+        #expect(throws: PowerControlError.self) { try rig.controller.installPrivilegeRule() }
+    }
+
+    @Test func removeResetsSleepDisabledInTheSamePromptWhenOwned() throws {
+        let rig = try ControllerRig()
+        _ = try rig.controller.setSleepDisabled(true)
+        try rig.controller.removePrivilegeRule()
+        let prompt = PowerCommands.administratorPrompt(shellScript: SudoersRule.removeScript(resetSleepDisabled: true), prompt: PrivilegePromptWording.remove)
+        #expect(rig.runner.commands.last == prompt)
+        #expect(!rig.flagExists)
+        #expect(rig.runner.terminated == [4242])
+    }
+
+    @Test func removeWhenNotOwnedOnlyDeletesTheRule() throws {
+        let rig = try ControllerRig()
+        try rig.controller.removePrivilegeRule()
+        let prompt = PowerCommands.administratorPrompt(shellScript: SudoersRule.removeScript(resetSleepDisabled: false), prompt: PrivilegePromptWording.remove)
+        #expect(rig.runner.commands == [prompt])
+    }
+
+    // MARK: Idle assertion and readings
+
+    @Test func idleAssertionIsCreatedAndReleasedOnce() throws {
+        let rig = try ControllerRig()
+        try rig.controller.setIdleAssertion(true)
+        try rig.controller.setIdleAssertion(true)
+        try rig.controller.setIdleAssertion(false)
+        try rig.controller.setIdleAssertion(false)
+        #expect(rig.assertions.created == [SystemPowerController.assertionName])
+        #expect(rig.assertions.released == [77])
+    }
+
+    @Test func readingsFallBackFieldByField() throws {
+        let probe = FakeProbe(.init(sleepDisabled: nil, lidClosed: true, battery: BatteryReading(onBattery: true, percent: 42), thermal: .serious))
+        #expect(probe.readings() == PowerReadings(onBattery: true, batteryPercent: 42, thermal: .serious, lidClosed: true, sleepDisabled: false))
+        let empty = FakeProbe(.init(sleepDisabled: nil, lidClosed: nil, battery: nil))
+        #expect(empty.readings() == .unknown)
+    }
+}
