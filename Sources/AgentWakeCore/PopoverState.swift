@@ -138,7 +138,7 @@ public struct PopoverState: Equatable, Sendable {
 
         /// "+ 4 autres", nil when nothing is hidden.
         public var hiddenChildrenLabel: String? {
-            hiddenChildCount > 0 ? "+ \(hiddenChildCount) \(hiddenChildCount == 1 ? "autre" : "autres")" : nil
+            hiddenChildCount > 0 ? "+ \(hiddenChildCount) \(Wording.plural(hiddenChildCount, "autre"))" : nil
         }
     }
 

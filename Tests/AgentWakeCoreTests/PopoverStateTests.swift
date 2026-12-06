@@ -165,3 +165,11 @@ private func waitingState(waitingFor seconds: TimeInterval, shutdown: ShutdownSt
     #expect(!state(sleepDisabled: true, owns: false).sleepDisabledStuck)
     #expect(!state(sleepDisabled: true, privilege: .installed).sleepDisabledStuck)
 }
+
+@Test func pluralIsSingularForZeroAndOne() {
+    #expect(Wording.plural(0, "seconde") == "seconde")
+    #expect(Wording.plural(1, "seconde") == "seconde")
+    #expect(Wording.plural(2, "seconde") == "secondes")
+    #expect(Wording.plural(2, "œil", "yeux") == "yeux")
+    #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, hiddenChildCount: 1).hiddenChildrenLabel == "+ 1 autre")
+}

@@ -716,7 +716,7 @@ final class AppStore {
         var notes: [String] = []
         if deps.dryRun {
             notes.append("Mode simulation : aucune action système n’est exécutée, tout est écrit dans le journal.")
-            notes.append("La règle sudo n’est pas vérifiée en simulation (elle est supposée installée).")
+            notes.append("La règle sudoers n’est pas vérifiée en simulation (elle est supposée installée).")
         }
         if snapshot.scanFailed {
             notes.append("Lecture des sessions impossible (~/.claude/sessions) : l’extinction attend tant que ça dure.")
@@ -734,7 +734,7 @@ final class AppStore {
         } else if probed.privilege == .installed, !probed.bootReset, !deps.dryRun {
             notes.append("Remise à zéro au démarrage absente (\(BootResetDaemon.path)) : si le Mac s’éteint pendant que le capot fermé le tient éveillé, SleepDisabled reste à 1 jusqu’au prochain lancement d’AgentWake. Réinstallez l’autorisation pour l’ajouter.")
         } else if probed.privilege == .missing {
-            notes.append("Règle sudo absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
+            notes.append("Règle sudoers absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
         }
         if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
         switch probed.appleEvent {

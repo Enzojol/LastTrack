@@ -95,3 +95,9 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     stress.shutdown = .disarmed
     try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress2.png"))
 }
+
+@Test(arguments: [(0, "Extinction dans 0 seconde"), (1, "Extinction dans 1 seconde"), (2, "Extinction dans 2 secondes")])
+func theCountdownIsSpokenWithTheRightPlural(secondsLeft: Int, expected: String) {
+    #expect(CountdownPanelView.spokenCountdown(secondsLeft: secondsLeft, pending: false) == expected)
+    #expect(CountdownPanelView.spokenCountdown(secondsLeft: 1, pending: true) == "Veille dans 1 seconde")
+}

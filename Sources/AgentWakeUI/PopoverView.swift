@@ -134,7 +134,7 @@ public struct BarLabel: View {
         case .heldAwake: meaning = "reste éveillé capot fermé"
         }
         guard let count = state.count else { return "AgentWake, \(meaning)" }
-        return "AgentWake, \(count) \(count == 1 ? "agent" : "agents"), \(meaning)"
+        return "AgentWake, \(count) \(Wording.plural(count, "agent")), \(meaning)"
     }
 
     public var body: some View {
@@ -180,6 +180,11 @@ public struct CountdownPanelView: View {
         return simulation ? "\(base) · \(Wording.dryRunBadge)" : base
     }
 
+    /// "Extinction dans 1 seconde", "Veille dans 43 secondes".
+    public static func spokenCountdown(secondsLeft: Int, pending: Bool) -> String {
+        "\(pending ? "Veille" : "Extinction") dans \(secondsLeft) \(Wording.plural(secondsLeft, "seconde"))"
+    }
+
     private var subtitle: String {
         if pending { return "Si le Mac est encore allumé (une app a refusé)." }
         return simulation ? "Tous les agents ont fini. Simulation : rien ne sera éteint." : "Tous les agents ont fini."
@@ -204,7 +209,7 @@ public struct CountdownPanelView: View {
                     .foregroundStyle(Palette.secondary)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(pending ? "Veille dans \(secondsLeft) secondes" : "Extinction dans \(secondsLeft) secondes")
+            .accessibilityLabel(Self.spokenCountdown(secondsLeft: secondsLeft, pending: pending))
 
             Text(subtitle)
                 .font(.system(size: 13))
@@ -221,7 +226,7 @@ public struct CountdownPanelView: View {
             }
             .buttonStyle(PressableStyle(reduceMotion: reduceMotion))
             .keyboardShortcut(.defaultAction)
-            .accessibilityLabel(pending ? "Annuler la mise en veille" : "Annuler l'extinction")
+            .accessibilityLabel(pending ? "Annuler la mise en veille" : "Annuler l’extinction")
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 26)

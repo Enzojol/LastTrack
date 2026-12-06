@@ -32,14 +32,14 @@ enum UninstallCleanup {
         let ruleExists = FileManager.default.fileExists(atPath: SudoersRule.path)
         let daemonExists = BootResetDaemon.isInstalled
         if keepPrivilege {
-            if ruleExists { say("Règle sudo conservée : \(SudoersRule.path)") }
+            if ruleExists { say("Règle sudoers conservée : \(SudoersRule.path)") }
             if daemonExists { say("Remise à zéro au démarrage conservée : \(BootResetDaemon.path)") }
         } else if ruleExists || daemonExists || dryRun {
             if !dryRun { say("Une fenêtre administrateur va s’ouvrir pour retirer \(SudoersRule.path) et \(BootResetDaemon.path).") }
             do {
                 try power.removePrivilegeRule()
             } catch PowerControlError.userCancelled {
-                say("Retrait annulé : la règle sudo reste en place.")
+                say("Retrait annulé : la règle sudoers reste en place.")
                 status = 1
             } catch {
                 log.log("uninstall: sudoers rule removal failed: \(error)")

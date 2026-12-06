@@ -186,7 +186,7 @@ import Testing
     @Test func missingPermissionExitsThreeWithTheAppsMessage() async throws {
         let socket = TempSocket()
         let server = try startServer(on: socket) { _ in
-            .failure(.permissionMissing, "Autorisation requise : installe la règle depuis l'app.")
+            .failure(.permissionMissing, "Autorisation requise : installe la règle depuis l’app.")
         }
         defer { server.stop() }
         let capture = Capture()
@@ -196,7 +196,7 @@ import Testing
 
         #expect(code == CLIExitCode.refused.rawValue)
         #expect(capture.out.isEmpty)
-        #expect(capture.err == "agentwake : Autorisation requise : installe la règle depuis l'app.\n")
+        #expect(capture.err == "agentwake : Autorisation requise : installe la règle depuis l’app.\n")
     }
 
     @Test func shutdownArmSendsGraceAndWarns() async throws {
@@ -213,7 +213,7 @@ import Testing
         #expect(code == 0)
         #expect(log.requests == [.armShutdown(grace: 300)])
         #expect(capture.out.contains("armé, extinction 5 min après le dernier agent"))
-        #expect(capture.out.contains("Le Mac s'éteindra après le dernier agent"))
+        #expect(capture.out.contains("Le Mac s’éteindra après le dernier agent"))
     }
 
     @Test func shutdownDisarmAndCancelMapToTheirRequests() async throws {
@@ -229,7 +229,7 @@ import Testing
 
         #expect(first == 0 && second == 0)
         #expect(log.requests == [.disarmShutdown, .cancelCountdown])
-        #expect(!capture.out.contains("s'éteindra"))
+        #expect(!capture.out.contains("s’éteindra"))
     }
 
     @Test func switchJsonIsTheResultingStatus() async throws {
@@ -253,7 +253,7 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["awake", "on"], environment: env) }
 
         #expect(code == CLIExitCode.appUnreachable.rawValue)
-        #expect(capture.err.contains("n'est pas installée"))
+        #expect(capture.err.contains("n’est pas installée"))
     }
 
     @Test func switchStartsTheInstalledAppThenRetries() async throws {
@@ -479,12 +479,12 @@ import Testing
             AgentWake · diagnostic
 
               Règle sudoers            absente
-              Événement Apple          pas encore accordé : demandé quand vous armez l'extinction
+              Événement Apple          pas encore accordé : demandé quand vous armez l’extinction
               Lancer au démarrage      désactivé
               Veille bloquée par nous  non
               Remise à zéro au boot    absente
               Simulation               non
-              Version de l'app         0.1.0
+              Version de l’app         0.1.0
               Version du CLI           0.1.0
               macOS                    26.6.1
               Claude Code              2.1.337
@@ -521,7 +521,7 @@ import Testing
         #expect(code == 1)
         #expect(capture.out.contains("Version du CLI  0.1.0"))
         #expect(capture.out.contains("macOS           26.6.1"))
-        #expect(capture.err.contains("l'app n'est pas lancée"))
+        #expect(capture.err.contains("l’app n’est pas lancée"))
     }
 
     // MARK: Plumbing
@@ -635,10 +635,10 @@ import Testing
     #expect(!clean.contains("Attention"))
 
     let uncertain = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], unrecognizedSessionCount: 1)))
-    #expect(uncertain.contains("1 session à l'état inconnu (format de session non reconnu ?) : l'extinction attend"))
+    #expect(uncertain.contains("1 session à l’état inconnu (format de session non reconnu ?) : l’extinction attend"))
 
     let blind = CLIRender.status(sampleReport(snapshot: Snapshot(takenAt: referenceDate, sessions: [], scanFailed: true)))
-    #expect(blind.contains("lecture des sessions impossible : l'extinction attend"))
+    #expect(blind.contains("lecture des sessions impossible : l’extinction attend"))
 }
 
 private func armReply(_ consent: AutomationConsent) -> ControlResponse {
@@ -692,7 +692,7 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
             cliVersion: "1", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: false, ownsSleepDisabled: false)
     }
     #expect(CLIRender.doctor(report(.denied)).contains("Événement Apple          refusé : veille à la place (extinction forcée avec la règle sudoers)"))
-    #expect(CLIRender.doctor(report(.wouldPrompt)).contains("pas encore accordé : demandé quand vous armez l'extinction"))
+    #expect(CLIRender.doctor(report(.wouldPrompt)).contains("pas encore accordé : demandé quand vous armez l’extinction"))
 }
 
 @Test func statusNamesIdleCommandsAndSuspendedSessions() {

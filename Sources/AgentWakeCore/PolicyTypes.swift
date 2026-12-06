@@ -55,7 +55,7 @@ public enum StuckAwake {
     /// Second choice: the install prompt.
     public static let reinstallAction = "réinstaller l’autorisation"
     public static let doctorNote =
-        "Le Mac ne peut pas se mettre en veille (SleepDisabled=1) : AgentWake l’a mis à 1 mais la règle sudo ne répond plus pour le remettre à 0. Ouvrez AgentWake et touchez « Remettre la veille »."
+        "Le Mac ne peut pas se mettre en veille (SleepDisabled=1) : AgentWake l’a mis à 1 mais la règle sudoers ne répond plus pour le remettre à 0. Ouvrez AgentWake et touchez « Remettre la veille »."
 
     public static func isStuck(privilege: PrivilegeStatus, ownsSleepDisabled: Bool, sleepDisabled: Bool) -> Bool {
         privilege != .installed && ownsSleepDisabled && sleepDisabled

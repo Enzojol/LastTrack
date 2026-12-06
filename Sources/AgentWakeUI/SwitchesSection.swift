@@ -133,7 +133,7 @@ private struct SwitchRow: View {
                             .foregroundStyle(Palette.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Ouvre la demande d'autorisation administrateur")
+                    .accessibilityHint("Ouvre la demande d’autorisation administrateur")
                 }
             }
         } else if needsPermission {
@@ -146,9 +146,9 @@ private struct SwitchRow: View {
                 .foregroundStyle(Palette.amber)
             }
             .buttonStyle(.plain)
-            .help("Ouvre la demande d'autorisation administrateur")
+            .help("Ouvre la demande d’autorisation administrateur")
             .accessibilityLabel("Autorisation requise")
-            .accessibilityHint("Ouvre la demande d'autorisation administrateur")
+            .accessibilityHint("Ouvre la demande d’autorisation administrateur")
         } else if let pendingCancel {
             HStack(spacing: 4) {
                 numericText(detail, size: 11.5, weight: .medium)

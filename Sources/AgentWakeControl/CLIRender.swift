@@ -7,7 +7,7 @@ enum CLIRender {
         agentwake : voir les agents Claude Code au travail et piloter AgentWake.
 
         USAGE
-          agentwake status [--json]        état de l'app, interrupteurs, énergie, agents au travail
+          agentwake status [--json]        état de l’app, interrupteurs, énergie, agents au travail
           agentwake agents [--json]        seulement les agents au travail (et les sessions en attente)
           agentwake awake on|off [--always]
                                            rester éveillé capot fermé ; --always : même sans agent
@@ -16,10 +16,10 @@ enum CLIRender {
                                            agents (activé par défaut, sans autorisation)
           agentwake shutdown arm [--grace <secondes>]
                                            éteindre le Mac quand le dernier agent a fini
-          agentwake shutdown disarm        désarmer l'extinction
+          agentwake shutdown disarm        désarmer l’extinction
           agentwake shutdown cancel        annuler un compte à rebours en cours (et désarmer)
           agentwake wait [--timeout <secondes>]
-                                           attendre qu'il n'y ait plus de travail (sortie 0)
+                                           attendre qu’il n’y ait plus de travail (sortie 0)
           agentwake doctor [--json]        autorisation sudoers, événement Apple, démarrage, versions
           agentwake --version
           agentwake --help
@@ -28,20 +28,20 @@ enum CLIRender {
           --json     une seule ligne JSON stable sur la sortie standard (status, agents,
                      interrupteurs, doctor). Les interrupteurs répondent avec le même JSON que status.
           --grace    délai sans agent avant le compte à rebours de 60 s (0 à 3600, 120 par défaut).
-          --timeout  abandonne l'attente après ce nombre de secondes (sortie 1).
+          --timeout  abandonne l’attente après ce nombre de secondes (sortie 1).
           --dry-run  parle à une instance lancée avec AgentWakeApp --dry-run (son propre socket),
-                     jamais à l'app installée ; sans instance dry-run, sortie 1. Aussi
+                     jamais à l’app installée ; sans instance dry-run, sortie 1. Aussi
                      AGENTWAKE_DRY_RUN=1. En dry run, AGENTWAKE_SUPPORT_DIR désigne le dossier
                      de cette instance.
 
-        SANS L'APP
-          status, agents et wait fonctionnent seuls : ils lisent l'état de Claude Code eux-mêmes
-          et affichent « app non lancée ». Les interrupteurs ont besoin de l'app, lancée si elle
-          est installée dans ~/Applications. doctor sans l'app n'affiche que ce que le CLI sait.
+        SANS L’APP
+          status, agents et wait fonctionnent seuls : ils lisent l’état de Claude Code eux-mêmes
+          et affichent « app non lancée ». Les interrupteurs ont besoin de l’app, lancée si elle
+          est installée dans ~/Applications. doctor sans l’app n’affiche que ce que le CLI sait.
 
         ATTENTION
-          shutdown arm éteint vraiment le Mac après le dernier agent. À n'armer que sur demande.
-          wait compte aussi la session qui l'appelle : lancé depuis un agent, il n'en sort pas
+          shutdown arm éteint vraiment le Mac après le dernier agent. À n’armer que sur demande.
+          wait compte aussi la session qui l’appelle : lancé depuis un agent, il n’en sort pas
           tant que cet agent travaille.
 
         CODES DE SORTIE
@@ -49,7 +49,7 @@ enum CLIRender {
           1  app injoignable (interrupteurs, doctor), ou délai dépassé pour wait
           2  usage incorrect
           3  refusé (par exemple autorisation manquante)
-          4  interrupteur : délai dépassé, la requête a peut-être été appliquée (l'état lu
+          4  interrupteur : délai dépassé, la requête a peut-être été appliquée (l’état lu
              ensuite est affiché, ou « état inconnu »)
 
         """
@@ -76,7 +76,7 @@ enum CLIRender {
         var rows: [(String, String)] = [("Travail", workLine(report))]
         if let health = scanHealth(report.work) { rows.append(("Attention", health)) }
         if let shutdown = report.shutdown {
-            let cancel = shutdown.pendingFallback == nil ? "" : " · pour l'empêcher : agentwake shutdown cancel"
+            let cancel = shutdown.pendingFallback == nil ? "" : " · pour l’empêcher : agentwake shutdown cancel"
             rows.append(("Extinction", shutdown.detail + cancel))
         }
         if let lid = report.lidAwake {
@@ -122,10 +122,10 @@ enum CLIRender {
         var parts: [String] = []
         if work.scanFailed { parts.append(scanFailed) }
         if work.uncertainCount > 0 {
-            parts.append("\(work.uncertainCount) session\(work.uncertainCount > 1 ? "s" : "") à l'état inconnu (\(unrecognizedFormat) ?)")
+            parts.append("\(work.uncertainCount) session\(work.uncertainCount > 1 ? "s" : "") à l’état inconnu (\(unrecognizedFormat) ?)")
         }
         guard !parts.isEmpty else { return nil }
-        return parts.joined(separator: " · ") + " : l'extinction attend"
+        return parts.joined(separator: " · ") + " : l’extinction attend"
     }
 
     /// The French line for the idle-sleep state of a report.
@@ -212,7 +212,7 @@ enum CLIRender {
         guard let shutdown = report.shutdown else { return "\(Wording.shutdownSwitchTitle) : état inconnu.\n" }
         var text = "\(Wording.shutdownSwitchTitle) : \(shutdown.detail)\(simulationSuffix(report))\n"
         if shutdown.state != "disarmed" {
-            text += "Le Mac s'éteindra après le dernier agent. Pour annuler : agentwake shutdown disarm\n"
+            text += "Le Mac s’éteindra après le dernier agent. Pour annuler : agentwake shutdown disarm\n"
         }
         return text
     }
@@ -238,13 +238,13 @@ enum CLIRender {
             ("Veille bloquée par nous", report.ownsSleepDisabled ? "oui" : "non"),
             ("Remise à zéro au boot", report.bootResetInstalled ? "installée" : "absente"),
             ("Simulation", report.dryRun ? "oui" : "non"),
-            ("Version de l'app", report.appVersion),
+            ("Version de l’app", report.appVersion),
             ("Version du CLI", report.cliVersion),
             ("macOS", report.macOSVersion),
             ("Claude Code", report.claudeVersion ?? "aucune session"),
         ]
         if report.appVersion != report.cliVersion {
-            rows.append(("Attention", "versions différentes entre l'app et le CLI"))
+            rows.append(("Attention", "versions différentes entre l’app et le CLI"))
         }
         var lines = ["AgentWake · diagnostic", ""] + aligned(rows)
         if !report.notes.isEmpty { lines += [""] + report.notes.map { "  - " + $0 } }
@@ -258,7 +258,7 @@ enum CLIRender {
             ("macOS", macOSVersion),
         ]
         let lines = ["AgentWake · diagnostic (app injoignable)", ""] + aligned(rows)
-            + ["", "Lance l'app pour voir la règle sudoers, l'événement Apple et le démarrage."]
+            + ["", "Lance l’app pour voir la règle sudoers, l’événement Apple et le démarrage."]
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -274,7 +274,7 @@ enum CLIRender {
         switch value {
         case .granted: "accordé"
         case .denied: "refusé : veille à la place (extinction forcée avec la règle sudoers)"
-        case .wouldPrompt: "pas encore accordé : demandé quand vous armez l'extinction"
+        case .wouldPrompt: "pas encore accordé : demandé quand vous armez l’extinction"
         case .unknown: "inconnu"
         }
     }

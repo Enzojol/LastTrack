@@ -84,7 +84,7 @@ public enum CLI {
         // socket from it; an environment that did not would send a dry-run command to the real app.
         let wantsDryRun = arguments.contains(DryRun.flag)
         if wantsDryRun, !environment.dryRun {
-            environment.writeError("agentwake : --dry-run demandé mais le CLI vise l'app réelle, rien n'est envoyé.\n")
+            environment.writeError("agentwake : --dry-run demandé mais le CLI vise l’app réelle, rien n’est envoyé.\n")
             return CLIExitCode.usage.rawValue
         }
         let command: CLICommand
@@ -138,11 +138,11 @@ private struct Runner {
         do {
             let response = try env.client.send(.status, timeout: env.requestTimeout)
             if response.ok, let status = response.status { return status }
-            env.writeError("agentwake : réponse inattendue de l'app, analyse locale à la place.\n")
+            env.writeError("agentwake : réponse inattendue de l’app, analyse locale à la place.\n")
         } catch ControlClientError.appUnreachable {
             // The normal case when the app is not running: stay quiet.
         } catch {
-            env.writeError("agentwake : l'app ne répond pas correctement, analyse locale à la place.\n")
+            env.writeError("agentwake : l’app ne répond pas correctement, analyse locale à la place.\n")
         }
         let now = env.now()
         return StatusReport(app: .notRunning, snapshot: env.localSnapshot(), now: now, settings: env.settings())
@@ -195,7 +195,7 @@ private struct Runner {
         case .success(let response):
             if let status = response.status, response.ok {
                 if !env.dryRun, status.dryRun == true {
-                    env.writeError("agentwake : attention, l'instance qui a répondu est une simulation (dry-run) : rien n'a changé pour de vrai.\n")
+                    env.writeError("agentwake : attention, l’instance qui a répondu est une simulation (dry-run) : rien n’a changé pour de vrai.\n")
                 }
                 // The consent warning is for the owner: on stdout in human mode, on stderr with
                 // --json so the JSON stays one parseable line.
@@ -274,7 +274,7 @@ private struct Runner {
         } catch ControlClientError.appUnreachable {
             if env.dryRun { return .failure(Unreachable(message: Self.noDryRunInstance)) }
             guard env.launchApp() else {
-                return .failure(Unreachable(message: "agentwake : l'app n'est pas lancée et n'est pas installée dans ~/Applications.\n"))
+                return .failure(Unreachable(message: "agentwake : l’app n’est pas lancée et n’est pas installée dans ~/Applications.\n"))
             }
             for _ in 0..<max(1, env.launchAttempts) {
                 env.sleep(env.launchRetryInterval)
@@ -286,7 +286,7 @@ private struct Runner {
                     return .failure(unreachable(error))
                 }
             }
-            return .failure(Unreachable(message: "agentwake : l'app a été lancée mais ne répond pas.\n"))
+            return .failure(Unreachable(message: "agentwake : l’app a été lancée mais ne répond pas.\n"))
         } catch {
             return .failure(unreachable(error))
         }
@@ -298,15 +298,15 @@ private struct Runner {
 
     private func describe(_ error: any Error) -> String {
         switch error as? ControlClientError {
-        case .timeout: "agentwake : l'app ne répond pas (délai dépassé).\n"
-        case .malformedResponse: "agentwake : réponse illisible de l'app.\n"
-        default: "agentwake : l'app est injoignable.\n"
+        case .timeout: "agentwake : l’app ne répond pas (délai dépassé).\n"
+        case .malformedResponse: "agentwake : réponse illisible de l’app.\n"
+        default: "agentwake : l’app est injoignable.\n"
         }
     }
 
     private func refuse(_ response: ControlResponse) -> CLIExitCode {
         guard let error = response.error else {
-            env.writeError("agentwake : réponse inattendue de l'app.\n")
+            env.writeError("agentwake : réponse inattendue de l’app.\n")
             return .appUnreachable
         }
         env.writeError("agentwake : \(error.message)\n")
@@ -328,7 +328,7 @@ private struct Runner {
             do {
                 env.write(String(decoding: try ControlWire.encodeLine(value), as: UTF8.self))
             } catch {
-                env.writeError("agentwake : impossible d'écrire le JSON.\n")
+                env.writeError("agentwake : impossible d’écrire le JSON.\n")
                 return .appUnreachable
             }
         }

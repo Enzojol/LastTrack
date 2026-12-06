@@ -55,7 +55,7 @@ public enum CLIParser {
             let always = reader.flag("--always")
             let positionals = try reader.finish(positionals: 1...2, for: name)
             if positionals[0] == "idle" {
-                if always { throw CLIUsageError("--always ne s'utilise pas avec « awake idle ».") }
+                if always { throw CLIUsageError("--always ne s’utilise pas avec « awake idle ».") }
                 guard positionals.count == 2 else { throw CLIUsageError("« awake idle » attend on ou off.") }
                 switch positionals[1] {
                 case "on": return .awakeIdle(on: true, json: json)
@@ -69,7 +69,7 @@ public enum CLIParser {
             switch positionals[0] {
             case "on": return .awake(on: true, always: always, json: json)
             case "off":
-                if always { throw CLIUsageError("--always ne s'utilise qu'avec « awake on ».") }
+                if always { throw CLIUsageError("--always ne s’utilise qu’avec « awake on ».") }
                 return .awake(on: false, always: false, json: json)
             default: throw CLIUsageError("« awake » attend on ou off, pas « \(positionals[0]) ».")
             }
@@ -82,7 +82,7 @@ public enum CLIParser {
             case "arm":
                 return .shutdownArm(grace: try grace.map(parseGrace), json: json)
             case "disarm", "cancel":
-                if grace != nil { throw CLIUsageError("--grace ne s'utilise qu'avec « shutdown arm ».") }
+                if grace != nil { throw CLIUsageError("--grace ne s’utilise qu’avec « shutdown arm ».") }
                 return positionals[0] == "disarm" ? .shutdownDisarm(json: json) : .shutdownCancel(json: json)
             default:
                 throw CLIUsageError("« shutdown » attend arm, disarm ou cancel, pas « \(positionals[0]) ».")
