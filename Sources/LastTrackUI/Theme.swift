@@ -1,15 +1,6 @@
 import LastTrackCore
 import SwiftUI
 
-extension Color {
-    /// `Color(hex: 0x5BF2D4)`, sRGB.
-    init(hex: UInt32, opacity: Double = 1) {
-        self.init(
-            .sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255, opacity: opacity)
-    }
-}
-
 /// The front panel's colours, taken from the art-direction board ("Auto Standby"): a smoked
 /// vacuum-fluorescent display in blue-green, amber for armed and waiting only, an aluminium or
 /// graphite plate, a black control strip with white print.
@@ -89,11 +80,6 @@ enum Finish: Equatable {
     /// The light catch under a recessed window (the display, the control strip).
     var recessHighlight: Color { self == .silver ? .white.opacity(0.75) : .white.opacity(0.12) }
     var recessRing: Color { self == .silver ? .black.opacity(0.3) : .black.opacity(0.45) }
-}
-
-extension EnvironmentValues {
-    /// True while drawing for `ImageRenderer`: no live material, no menu control, no window probe.
-    @Entry var staticRender = false
 }
 
 /// Brushed plate: the finish's gradient, horizontal brushing lines and a soft diagonal sheen.

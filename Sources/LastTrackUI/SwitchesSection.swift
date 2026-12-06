@@ -69,21 +69,6 @@ struct StripNote: View {
     }
 }
 
-/// Invisible, for VoiceOver: the section headers of the earlier layout ("at work", "waiting",
-/// "switches"), kept so the spoken structure does not change.
-struct AccessibilityHeader: View {
-    let label: String
-
-    var body: some View {
-        Rectangle()
-            .fill(Color.clear)
-            .frame(height: 0.5)
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 private struct SwitchRow: View {
     let model: PanelModel.SwitchModel
     let onChange: @MainActor (Bool) -> Void
