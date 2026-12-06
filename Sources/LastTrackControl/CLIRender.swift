@@ -64,7 +64,7 @@ enum CLIRender {
         lines.append("")
 
         var rows: [(String, String)] = [(t.rowWork, workLine(report))]
-        if let health = scanHealth(report.work) { rows.append((t.rowWarning, health)) }
+        if let health = scanHealth(report.work, action: report.shutdown?.endAction ?? .shutdown) { rows.append((t.rowWarning, health)) }
         if let shutdown = report.shutdown {
             let cancel = shutdown.pendingFallback == nil ? "" : " · \(t.pendingFallbackHint)"
             rows.append((shutdown.endAction == .sleep ? t.rowEndActionSleep : t.rowShutdown, shutdown.detail + cancel))
@@ -104,12 +104,13 @@ enum CLIRender {
     }
 
     /// Why the shutdown may be held off although nobody is listed, nil when the scan is clean.
-    static func scanHealth(_ work: StatusReport.Work) -> String? {
+    static func scanHealth(_ work: StatusReport.Work, action: EndAction = .shutdown) -> String? {
         var parts: [String] = []
         if work.scanFailed { parts.append(t.scanFailed) }
         if work.uncertainCount > 0 { parts.append(t.uncertainSessions(work.uncertainCount)) }
         guard !parts.isEmpty else { return nil }
-        return t.shutdownHeldOff(parts.joined(separator: " · "))
+        let reasons = parts.joined(separator: " · ")
+        return action == .sleep ? t.sleepHeldOff(reasons) : t.shutdownHeldOff(reasons)
     }
 
     /// The lid row: the state, then, while the switch is on, its scope and its time limit.

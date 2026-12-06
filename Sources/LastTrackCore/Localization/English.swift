@@ -306,6 +306,7 @@ public struct English: Localization {
     }
 
     public func shutdownHeldOff(_ reasons: String) -> String { "\(reasons): the shutdown waits" }
+    public func sleepHeldOff(_ reasons: String) -> String { "\(reasons): sleep waits" }
     public func unknownState(_ title: String) -> String { "\(title): unknown state." }
 
     public let shutdownArmedReminder = "The Mac will shut down after the last agent. To cancel: \(cli) shutdown disarm"

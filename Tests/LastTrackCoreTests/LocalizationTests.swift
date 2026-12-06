@@ -74,6 +74,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     }
     add("waitingHoldShutdownDetail", strings.waitingHoldShutdownDetail(remaining: "7 min", grace: "2 min"))
     add("shutdownHeldOff", strings.shutdownHeldOff("x"))
+    add("sleepHeldOff", strings.sleepHeldOff("x"))
     add("unknownState", strings.unknownState("x"))
     add("graceIgnored", strings.graceIgnored(kept: "2 min", requested: 10))
     for status in [PrivilegeStatus.installed, .missing, .unknown] { add("privilegeStatus(\(status))", strings.privilegeStatus(status)) }

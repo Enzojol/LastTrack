@@ -195,6 +195,8 @@ public protocol Localization: Sendable {
     func uncertainSessions(_ count: Int) -> String
     /// "<reasons>: the shutdown waits"
     func shutdownHeldOff(_ reasons: String) -> String
+    /// The same, when the end action is sleep: "<reasons>: sleep waits".
+    func sleepHeldOff(_ reasons: String) -> String
     /// A switch confirmation without a state: "Stay awake with the lid closed: unknown state."
     func unknownState(_ title: String) -> String
     /// After arming: "The Mac will shut down after the last agent. To cancel: lasttrack shutdown disarm"
