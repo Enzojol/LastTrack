@@ -31,7 +31,8 @@ import Foundation
 ///   the guard clears with hysteresis (on AC or percent >= floor + `Tunables.batteryHysteresis`;
 ///   thermal `hasCooledDown`).
 /// - Lid-awake (SleepDisabled only): `.off` when the switch is off; `.releasedTimeLimit` stays until
-///   a `setLidAwake(on: true)` restarts the count; `.needsPermission` when on and
+///   a `setLidAwake(on: true)` restarts the count (an "on" while the switch is already on and not at
+///   the limit changes nothing about the count); `.needsPermission` when on and
 ///   `input.privilege != .installed`; then the guards; otherwise `.holding` when scope is `always`,
 ///   or hold-work is present, or `now - lastWorkAt < Tunables.lidAwakeTail`, else `.ready`. A hold
 ///   continuous for `settings.lidHoldCapHours` (0: no limit) since `lidHoldSince` moves to
@@ -110,8 +111,11 @@ public enum Policy {
 
         var lidRestarted = false
         for command in input.commands {
+            // Only an "on" that finds the switch off, or the time limit reached, starts a new count:
+            // an "on" repeated while the hold runs (a script, an agent's next task) must not renew it.
+            let restarts = !settings.lidAwake || state.lidAwake == .releasedTimeLimit
             apply(command, agentWork: agentWork, now: now, state: &state, settings: &settings, effects: &effects)
-            if case .setLidAwake(true, _) = command { lidRestarted = true }
+            if case .setLidAwake(true, _) = command, restarts { lidRestarted = true }
         }
 
         if let hold = state.manualHold, !hold.isActive(at: now) {

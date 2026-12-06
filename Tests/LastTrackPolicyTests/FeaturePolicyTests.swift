@@ -547,6 +547,22 @@ private func actions(_ effects: [PolicyEffect]) -> [PolicyEffect] {
         #expect(sim.state.lidAwake == .releasedTimeLimit)
     }
 
+    @Test func anOnRepeatedWhileHoldingDoesNotRenewTheCount() {
+        var sim = Sim(Settings(lidAwake: true, lidAwakeScope: .always, lidHoldCapHours: 1))
+        sim.power = power(lidClosed: true)
+        sim.step()
+        #expect(sim.state.lidAwake == .holding && sim.state.lidHoldSince == at(0))
+        for minute in [10.0, 20, 30, 40, 50] {
+            sim.run(until: minute * 60 - 2)
+            sim.t += 2
+            sim.step([.setLidAwake(on: true, scope: nil)])
+            #expect(sim.state.lidAwake == .holding && sim.state.lidHoldSince == at(0))
+        }
+        sim.run(until: 3600)
+        #expect(sim.state.lidAwake == .releasedTimeLimit)
+        #expect(sim.times(of: .setSleepDisabled(false)) == [3600])
+    }
+
     @Test func offThenOnAlsoStartsANewCount() {
         var sim = Sim(Settings(lidAwake: true, lidHoldCapHours: 1))
         sim.work = busy
