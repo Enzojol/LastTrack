@@ -80,9 +80,27 @@ Under `$CODEX_HOME` when it is set. Only while a process named `codex` is runnin
 
 A session with an open turn is working while its file was written in the last 5 minutes or the codex process tree uses CPU; with neither sign it is uncertain (it keeps nothing awake and holds the end action off). No open turn means idle. Message text, tool output and every other line kind are passed over. A file that does not parse as this format, or a codex process with no readable file, is not claimed: that process is then watched as below. With several codex processes, the one whose working folder matches the session's wins, else the most recently started.
 
+The reader was checked, read-only, against 21 real rollout files on the author's Mac (15 from the 0.169 alpha, 6 from the 0.173 alpha): every one was recognized and every turn in them had ended. No Codex process was running at the time, so a live turn has not yet been seen on a real Mac; see check 16 in [TESTING.md](TESTING.md).
+
 ### Other agent tools, by their process
 
-A built-in list (`gemini`, `opencode`, `aider`, `copilot`, `cursor-agent`, `goose`, `amp`, `crush`, `qwen`) plus the `customAgentNames` setting, matched against the process name, or, for `node`, `bun`, `deno` and `python`, against the script they run (its file name, its npm package, or `-m <name>`). For those script hosts the command line is read once per process and only the matched name is kept. One row per tool and process tree; a helper under a process of the same tool folds into it, and anything under a Claude Code or Codex session already listed is skipped. A row works while its process tree uses CPU by the background-command rule above, is idle after 10 quiet minutes, and is uncertain when its CPU cannot be read.
+A process is matched by its name (the kernel keeps 16 characters of it), or, when it is a script host (`node`, `bun`, `deno`, `python`, `python3`, `python3.N`), by the script it runs: the script's file name, the npm package it lies in, or `python -m <name>`. For script hosts the command line is read once per process and only the matched name is kept. The built-in table, plus the names in the `customAgentNames` setting:
+
+| Tool | Process name | npm package (script form) |
+|---|---|---|
+| Aider | `aider` | none; also `python -m aider` |
+| Amp | `amp` | `@sourcegraph/amp` |
+| Crush | `crush` | `@charmland/crush` |
+| Cursor Agent | `cursor-agent` | none |
+| Gemini CLI | `gemini` | `@google/gemini-cli` |
+| GitHub Copilot CLI | `copilot` | `@github/copilot` |
+| Goose | `goose` | none |
+| opencode | `opencode` | `opencode-ai` |
+| Qwen Code | `qwen` | `@qwen-code/qwen-code` |
+| Codex (when its files cannot be read) | `codex` | `@openai/codex` |
+| Claude Code (a process with no session file) | `claude` | `@anthropic-ai/claude-code` |
+
+A row shows the tool's name, the time since its process started and its working folder. One row per tool and process tree: a helper or native child under a process of the same tool folds into it, and anything under a Claude Code or Codex session already listed is skipped. A row works while its process tree uses CPU by the background-command rule above, is idle after 10 quiet minutes (a process seen for the first time counts as working), and is uncertain when its CPU cannot be read. It is never "waiting". An empty process table is a blind scan and holds the end action off.
 
 ### Not read
 
@@ -112,6 +130,7 @@ The app is built to fail toward doing less damage, in a visible way:
 - A sessions folder that exists but cannot be read, or an empty process table while a session claims to be idle or unknown, marks the scan as failed (`scanFailed`). That also holds the shutdown off.
 - Renamed or moved subagent and workflow files make those children disappear from the list. The parent session still shows, and while it is busy it still counts as work. A parent that is idle and only waits on its children would look finished; see the remaining risk below.
 - If a title line changes shape, the session falls back to its `name` or the last component of its working directory.
+- Codex: a rollout file in which no line is of a known kind (`session_meta`, `event_msg`, `response_item`, `turn_context`, `compacted`) is an unknown format. If a Codex process has only such files, it is not claimed and is watched by its process instead (it works while it uses CPU, with no knowledge of turns). An unknown file beside readable ones counts as an uncertain session, which holds the end action off. The case to watch: if Codex renames `task_started` or `task_complete` but keeps its other line kinds, the file still looks readable, no turn ever opens, and the session reads as idle. Run `lasttrack doctor` and file an issue with the Codex version and the names of the keys if a working Codex session is missing from the list.
 
 The risk that remains: a change that makes a working session look `idle` with no children would let an armed shutdown start while work goes on. The countdown is visible and cancellable for 60 seconds, which is the last line of defence. If you see a mismatch between the popover and what Claude Code is doing, run `lasttrack doctor`, and please file an issue with its output and your Claude Code version.
 
