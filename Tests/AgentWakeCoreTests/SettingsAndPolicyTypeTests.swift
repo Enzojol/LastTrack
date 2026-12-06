@@ -65,25 +65,51 @@ func throwawaySuite() -> (name: String, folder: URL) {
 
 @Suite struct DisplayStates {
     @Test(arguments: [
-        (LidAwakeState.off, "inactif", "off"),
-        (.holding, "actif", "holding"),
-        (.ready, "prêt, aucun agent", "ready"),
-        (.needsPermission, "autorisation requise", "needsPermission"),
-        (.releasedBattery(percent: 12), "coupé : batterie 12 %", "releasedBattery"),
-        (.releasedThermal, "coupé : température", "releasedThermal"),
+        (LidAwakeState.off, "off", "inactif", "off"),
+        (.holding, "on", "actif", "holding"),
+        (.ready, "ready, no agents", "prêt, aucun agent", "ready"),
+        (.needsPermission, "permission needed", "autorisation requise", "needsPermission"),
+        (.releasedBattery(percent: 12), "paused: battery at 12%", fr("coupé : batterie 12 %"), "releasedBattery"),
+        (.releasedBattery(percent: nil), "paused: battery unreadable", fr("coupé : batterie illisible"), "releasedBattery"),
+        (.releasedThermal, "paused: Mac too hot", fr("coupé : température"), "releasedThermal"),
     ])
-    func lidAwakeLines(state: LidAwakeState, detail: String, code: String) {
-        #expect(state.detail == detail)
+    func lidAwakeLines(state: LidAwakeState, english: String, inFrench: String, code: String) {
+        #expect(state.detail == english)
+        #expect(french { state.detail } == inFrench)
+        // The code is machine output: the same in every language.
         #expect(state.code == code)
+        #expect(french { state.code } == code)
         #expect(state.switchIsOn == (state != .off))
     }
 
+    @Test(arguments: [
+        (IdleAwakeState.off, "setting off: idle sleep can still happen while agents work",
+         fr("réglage coupé : la veille automatique reste possible pendant le travail")),
+        (.ready, "idle sleep allowed: no agents", fr("veille automatique possible : aucun agent")),
+        (.holding, "idle sleep prevented: agents at work", fr("veille automatique empêchée : agents au travail")),
+        (.releasedBattery(percent: 9), "idle sleep allowed: battery at 9%", fr("veille automatique possible : batterie 9 %")),
+        (.releasedThermal, "idle sleep allowed: Mac too hot", fr("veille automatique possible : température")),
+    ])
+    func idleSleepLines(state: IdleAwakeState, english: String, inFrench: String) {
+        #expect(state.detail == english)
+        #expect(french { state.detail } == inFrench)
+    }
+
     @Test func shutdownLines() {
-        #expect(ShutdownDisplay(.disarmed, now: t0).detail == "désarmé")
-        #expect(ShutdownDisplay(.armed(grace: 120, workSeen: false, idleSince: nil), now: t0).detail == "armé, attend un agent")
-        #expect(ShutdownDisplay(.armed(grace: 120, workSeen: true, idleSince: t0), now: t0).detail
-            == "armé, extinction 2 min après le dernier agent")
-        #expect(ShutdownDisplay(.countdown(grace: 120, endsAt: t0 + 43), now: t0).detail == "extinction dans 43 s")
+        let disarmed = ShutdownDisplay(.disarmed, now: t0)
+        let waiting = ShutdownDisplay(.armed(grace: 120, workSeen: false, idleSince: nil), now: t0)
+        let armed = ShutdownDisplay(.armed(grace: 120, workSeen: true, idleSince: t0), now: t0)
+        let countdown = ShutdownDisplay(.countdown(grace: 120, endsAt: t0 + 43), now: t0)
+        #expect(disarmed.detail == "off")
+        #expect(waiting.detail == "armed, waiting for an agent")
+        #expect(armed.detail == "armed, shuts down 2 min after the last agent")
+        #expect(countdown.detail == "shutting down in 43 s")
+        french {
+            #expect(disarmed.detail == "désarmé")
+            #expect(waiting.detail == "armé, attend un agent")
+            #expect(armed.detail == "armé, extinction 2 min après le dernier agent")
+            #expect(countdown.detail == "extinction dans 43 s")
+        }
     }
 
     @Test func countdownRoundsUpAndNeverGoesNegative() {

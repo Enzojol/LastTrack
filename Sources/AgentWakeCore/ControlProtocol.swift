@@ -15,6 +15,7 @@ import Foundation
 /// {"cmd":"cancelCountdown"}
 /// {"cmd":"doctor"}
 /// {"cmd":"armShutdown","requireDryRun":true}       any switching request; see `requiringDryRun`
+/// {"cmd":"status","language":"fr"}                 any request; see `ControlWire.language(of:)`
 /// ```
 public indirect enum ControlRequest: Codable, Equatable, Sendable {
     case status
@@ -141,7 +142,7 @@ public enum ControlErrorCode: String, Codable, Equatable, Sendable {
 
 public struct ControlFailure: Codable, Equatable, Sendable {
     public var code: ControlErrorCode
-    /// French, shown to the user as is.
+    /// Shown to the user as is, in the language the request asked for (English by default).
     public var message: String
 
     public init(code: ControlErrorCode, message: String) {
@@ -222,7 +223,7 @@ public struct DoctorReport: Codable, Equatable, Sendable {
     /// `/Library/LaunchDaemons/com.agentwake.boot-reset.plist` exists (read-only check): a 1 of
     /// ours left by a crash or a power cut is reset at the next boot.
     public var bootResetInstalled: Bool
-    /// Free-form French remarks.
+    /// Free-form remarks, in the language the request asked for (English by default).
     public var notes: [String]
 
     public init(
@@ -306,6 +307,37 @@ public enum ControlWire {
         var data = try makeEncoder().encode(value)
         data.append(0x0A)
         return data
+    }
+
+    /// Key of the optional request field naming the language of the reply's sentences.
+    public static let languageKey = "language"
+
+    /// A request line with the language its reply's sentences must be written in. Nil (the field
+    /// is left out) means English, which keeps the reply the same whatever the sender's language.
+    public static func encodeLine(_ request: ControlRequest, language: Language?) throws -> Data {
+        guard let language else { return try encodeLine(request) }
+        return try encodeLine(LocalizedRequest(request: request, language: language))
+    }
+
+    /// The request's own keys plus `language`.
+    private struct LocalizedRequest: Encodable {
+        let request: ControlRequest
+        let language: Language
+
+        private enum CodingKeys: String, CodingKey { case language }
+
+        func encode(to encoder: any Encoder) throws {
+            try request.encode(to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(language.rawValue, forKey: .language)
+        }
+    }
+
+    /// The language a request line asks for; English when the field is absent or unknown.
+    public static func language(of line: Data) -> Language {
+        struct Field: Decodable { var language: String? }
+        let field = try? decodeLine(Field.self, from: line)
+        return field?.language.flatMap(Language.init(identifier:)) ?? .english
     }
 
     /// Accepts the line with or without its trailing "\n" (or "\r\n").

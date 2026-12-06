@@ -67,20 +67,28 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     }
 }
 
-/// Not a check: when `AGENTWAKE_PREVIEW_DIR` is set, drops the review renders there.
+/// Not a check: when `AGENTWAKE_PREVIEW_DIR` is set, drops the review renders there, one set per
+/// language (`agentwake-preview-busy-fr.png`...).
 @MainActor
-@Test func writesReviewRendersWhenAsked() throws {
+@Test(arguments: Language.allCases)
+func writesReviewRendersWhenAsked(language: Language) throws {
     guard let directory = ProcessInfo.processInfo.environment["AGENTWAKE_PREVIEW_DIR"] else { return }
-    let folder = URL(fileURLWithPath: directory, isDirectory: true)
-    try PreviewRenderer.renderPNG(.sampleBusyNight(), to: folder.appendingPathComponent("agentwake-preview-busy.png"))
-    try PreviewRenderer.renderPNG(.sampleEmpty(), to: folder.appendingPathComponent("agentwake-preview-empty.png"))
-    try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: folder.appendingPathComponent("agentwake-preview-countdown.png"))
+    try Language.withLanguage(language) {
+        try writeReviewRenders(to: URL(fileURLWithPath: directory, isDirectory: true), suffix: "-\(language.rawValue)")
+    }
+}
+
+@MainActor
+private func writeReviewRenders(to folder: URL, suffix: String) throws {
+    try PreviewRenderer.renderPNG(.sampleBusyNight(), to: folder.appendingPathComponent("agentwake-preview-busy\(suffix).png"))
+    try PreviewRenderer.renderPNG(.sampleEmpty(), to: folder.appendingPathComponent("agentwake-preview-empty\(suffix).png"))
+    try PreviewRenderer.renderCountdownPNG(secondsLeft: 43, to: folder.appendingPathComponent("agentwake-preview-countdown\(suffix).png"))
 
     // Stress: long names, many sessions (scroll), permission needed, simulation badge.
     let now = Date()
     var stress = PopoverState.sampleBusyNight(now: now)
-    stress.sessions[0].name = "Une session au nom vraiment très long qui ne tiendra jamais sur une ligne"
-    stress.sessions[0].children[0].name = "audit:contracts-et-schemas-de-controle-tres-longs"
+    stress.sessions[0].name = "A session with a really long name that will never fit on one line"
+    stress.sessions[0].children[0].name = "audit:very-long-control-contracts-and-schemas"
     for i in 0..<6 {
         stress.sessions.append(
             .init(id: "x\(i)", name: "Session \(i)", since: now - Double(600 + i * 30),
@@ -90,14 +98,23 @@ private func pixelSize(of url: URL) -> (width: Int, height: Int)? {
     stress.shutdown = .countdown(secondsLeft: 43)
     stress.dryRun = true
     stress.power = PowerReadings(onBattery: true, batteryPercent: 12, thermal: .serious, lidClosed: true, sleepDisabled: false)
-    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress.png"))
+    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress\(suffix).png"))
     stress.lidAwake = .releasedBattery(percent: 12)
     stress.shutdown = .disarmed
-    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress2.png"))
+    try PreviewRenderer.renderPNG(stress, to: folder.appendingPathComponent("agentwake-preview-stress2\(suffix).png"))
 }
 
-@Test(arguments: [(0, "Extinction dans 0 seconde"), (1, "Extinction dans 1 seconde"), (2, "Extinction dans 2 secondes")])
-func theCountdownIsSpokenWithTheRightPlural(secondsLeft: Int, expected: String) {
-    #expect(CountdownPanelView.spokenCountdown(secondsLeft: secondsLeft, pending: false) == expected)
-    #expect(CountdownPanelView.spokenCountdown(secondsLeft: 1, pending: true) == "Veille dans 1 seconde")
+@MainActor
+@Test(arguments: [
+    (0, "Shutting down in 0 seconds", "Extinction dans 0 seconde"),
+    (1, "Shutting down in 1 second", "Extinction dans 1 seconde"),
+    (2, "Shutting down in 2 seconds", "Extinction dans 2 secondes"),
+])
+func theCountdownIsSpokenWithTheRightPlural(secondsLeft: Int, english: String, french: String) {
+    #expect(CountdownPanelView.spokenCountdown(secondsLeft: secondsLeft, pending: false) == english)
+    #expect(CountdownPanelView.spokenCountdown(secondsLeft: 1, pending: true) == "Sleeping in 1 second")
+    Language.withLanguage(.french) {
+        #expect(CountdownPanelView.spokenCountdown(secondsLeft: secondsLeft, pending: false) == french)
+        #expect(CountdownPanelView.spokenCountdown(secondsLeft: 1, pending: true) == "Veille dans 1 seconde")
+    }
 }

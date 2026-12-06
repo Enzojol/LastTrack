@@ -24,19 +24,19 @@ extension Snapshot {
         }
         return Snapshot(takenAt: now, sessions: [
             AgentSession(
-                id: "5b0c6f1e-0000-4000-8000-000000000001", pid: 11773, name: "Application AgentWake pour Mac",
-                status: .busy, since: now - (64 * 60 + 12), cwd: "/Users/me/Code/AgentWake",
+                id: "5b0c6f1e-0000-4000-8000-000000000001", pid: 11773, name: "Menu-bar app for the Mac",
+                status: .busy, since: now - (64 * 60 + 12), cwd: "/Users/me/Code/menubar-app",
                 entrypoint: "cli", children: workflow),
             AgentSession(
-                id: "5b0c6f1e-0000-4000-8000-000000000002", pid: 3220, name: "Refonte du portfolio",
-                status: .busy, since: now - 12 * 60, cwd: "/Users/me/Code/Portfolio", entrypoint: "cli",
+                id: "5b0c6f1e-0000-4000-8000-000000000002", pid: 3220, name: "Portfolio redesign",
+                status: .busy, since: now - 12 * 60, cwd: "/Users/me/Code/portfolio", entrypoint: "cli",
                 backgroundShellCount: 1,
                 children: [
-                    AgentChild(id: "b000000000000001", name: "audit des liens", kind: .agent, since: now - 4 * 60)
+                    AgentChild(id: "b000000000000001", name: "link audit", kind: .agent, since: now - 4 * 60)
                 ]),
             AgentSession(
                 id: "5b0c6f1e-0000-4000-8000-000000000003", pid: 4410, name: "Gym tracker",
-                status: .waiting, since: now - 3 * 60, cwd: "/Users/me/Code/Gym tracker",
+                status: .waiting, since: now - 3 * 60, cwd: "/Users/me/Code/gym-tracker",
                 waitingFor: "input needed", entrypoint: "cli"),
         ])
     }

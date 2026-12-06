@@ -36,7 +36,9 @@ public enum ControlServerError: Error, Equatable, Sendable, CustomStringConverti
 /// every handler here is `@Sendable` so nothing inherits main-actor isolation and trips the
 /// libdispatch queue assertion described in section 7.
 public final class ControlServer: Sendable {
-    public typealias Handler = @Sendable (ControlRequest) async -> ControlResponse
+    /// The request, and the language its reply's sentences must be written in (from the line's
+    /// optional `language` field, English when absent).
+    public typealias Handler = @Sendable (ControlRequest, Language) async -> ControlResponse
 
     public let socketPath: URL
     /// Instance lock, next to the socket by default (`control.sock` -> `control.lock`).
@@ -232,23 +234,24 @@ public final class ControlServer: Sendable {
             guard !data.isEmpty else { return drop(fd) }
             line = data
         case .tooLong:
-            return reply(.failure(.badRequest, "Requête trop longue."), on: fd)
+            return reply(.failure(.badRequest, English().requestTooLong), on: fd)
         case .timeout:
-            return reply(.failure(.badRequest, "Requête incomplète : délai dépassé."), on: fd)
+            return reply(.failure(.badRequest, English().requestIncomplete), on: fd)
         case .failed:
             return drop(fd)
         }
 
+        let language = ControlWire.language(of: line)
         let request: ControlRequest
         do {
             request = try ControlWire.decodeLine(ControlRequest.self, from: line)
         } catch {
-            return reply(.failure(.badRequest, "Requête invalide."), on: fd)
+            return reply(.failure(.badRequest, language.strings.requestInvalid), on: fd)
         }
 
         let handler = handler
         Task { @Sendable [self] in
-            let response = await handler(request)
+            let response = await handler(request, language)
             reply(response, on: fd)
         }
     }
@@ -262,7 +265,7 @@ public final class ControlServer: Sendable {
         do {
             data = try ControlWire.encodeLine(response)
         } catch {
-            data = (try? ControlWire.encodeLine(ControlResponse.failure(.internalError, "Réponse illisible."))) ?? Data("{}\n".utf8)
+            data = (try? ControlWire.encodeLine(ControlResponse.failure(.internalError, English().replyUnreadable))) ?? Data("{}\n".utf8)
         }
         connectionQueue.async { [timeout = connectionTimeout] in
             SocketSupport.writeAll(fd: fd, data: data, deadline: SocketSupport.deadline(after: timeout))

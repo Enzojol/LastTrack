@@ -7,17 +7,17 @@ public struct PopoverActions: Sendable {
     public var setShutdownArmed: @MainActor @Sendable (Bool) -> Void
     /// Lid-awake switch moved.
     public var setLidAwake: @MainActor @Sendable (Bool) -> Void
-    /// Tap on "autorisation requise" or "réinstaller l’autorisation": run the install prompt.
+    /// Click on "permission needed" or "reinstall permission": run the install prompt.
     public var requestPermission: @MainActor @Sendable () -> Void
-    /// Tap on "Remettre la veille" (SleepDisabled stuck at 1): run the prompt that resets it.
+    /// Click on "Restore sleep" (SleepDisabled stuck at 1): run the prompt that resets it.
     public var resetSleep: @MainActor @Sendable () -> Void
-    /// "Annuler" in the countdown panel.
+    /// "Cancel" in the countdown panel.
     public var cancelCountdown: @MainActor @Sendable () -> Void
-    /// "Lancer au démarrage" toggled.
+    /// "Open at Login" toggled.
     public var setLaunchAtLogin: @MainActor @Sendable (Bool) -> Void
-    /// "Empêcher la veille pendant le travail" toggled.
+    /// "Prevent Sleep While Agents Work" toggled.
     public var setKeepAwakeWhileWorking: @MainActor @Sendable (Bool) -> Void
-    /// "Quitter".
+    /// "Quit".
     public var quit: @MainActor @Sendable () -> Void
 
     public init(
@@ -48,17 +48,16 @@ public struct PopoverActions: Sendable {
 
 /// The `MenuBarExtra` window content, 320 pt wide.
 ///
-/// Owner of AgentWakeUI must make it draw SPEC.md "Interface" from `state` only:
-/// `state.headline`; the list of `state.sessions` (name, elapsed since `since`, children indented,
-/// `hiddenChildrenLabel` row) and `state.waiting` (muted, `PopoverState.WaitingRow.detail`), max
-/// about 360 pt then scroll, elapsed ticking every second with `TimelineView` and
-/// `ElapsedFormatter`, monospaced tabular digits; the two large custom slider switches titled
-/// `Wording.shutdownSwitchTitle` / `Wording.lidAwakeSwitchTitle` with `state.shutdownDetail` /
-/// `state.lidAwake.detail` under them (tapping `.needsPermission` calls `requestPermission`);
-/// `state.controlSocketProblem` above the footer when set; the footer with `state.idleSleepLine` when set, `state.power.frenchSummary` and a menu
-/// (`Wording.keepAwakeWhileWorking`, `Wording.launchAtLogin`, `Wording.quit`).
-/// Look: night-shift time clock, native macOS 26 material, one sodium-amber accent on dark,
-/// small stamped uppercase section labels (`Wording.*Section`).
+/// Draws SPEC.md "Interface" from `state` only, every word from `L10n.current` (the process
+/// language, read when the view is drawn): `state.headline`; the list of `state.sessions` (name,
+/// elapsed since `since`, children indented, `hiddenChildrenLabel` row) and `state.waiting`
+/// (muted, `PopoverState.WaitingRow.detail`), max about 360 pt then scroll, elapsed ticking every
+/// second with `TimelineView` and `ElapsedFormatter`, monospaced tabular digits; the two large
+/// custom slider switches with `state.shutdownDetail` / `state.lidAwakeDetail` under them
+/// (clicking `.needsPermission` calls `requestPermission`); `state.controlSocketProblem` above
+/// the footer when set; the footer with `state.idleSleepLine` when set, `state.power.summary` and
+/// a menu. Look: night-shift time clock, native macOS 26 material, one sodium-amber accent on
+/// dark, small stamped uppercase section labels.
 public struct PopoverView: View {
     public let state: PopoverState
     public let actions: PopoverActions
@@ -78,7 +77,7 @@ public struct PopoverView: View {
                     .padding(.bottom, 14)
             }
 
-            SectionLabel(title: Wording.switchesSection, stamp: state.dryRun ? Wording.dryRunBadge : nil)
+            SectionLabel(title: L10n.current.switchesSection, stamp: state.dryRun ? L10n.current.dryRunBadge : nil)
                 .padding(.bottom, 4)
             SwitchesSection(state: state, actions: actions)
 
@@ -126,15 +125,7 @@ public struct BarLabel: View {
     }
 
     private var spoken: String {
-        let meaning: String
-        switch state.symbol {
-        case .idle: meaning = "personne au travail"
-        case .working: meaning = "agents au travail"
-        case .shutdownArmed: meaning = "extinction armée"
-        case .heldAwake: meaning = "reste éveillé capot fermé"
-        }
-        guard let count = state.count else { return "AgentWake, \(meaning)" }
-        return "AgentWake, \(count) \(Wording.plural(count, "agent")), \(meaning)"
+        L10n.current.barAccessibility(symbol: state.symbol, count: state.count)
     }
 
     public var body: some View {
@@ -152,11 +143,11 @@ public struct BarLabel: View {
 
 /// Content of the floating countdown panel (the window itself belongs to AgentWakeApp).
 ///
-/// The seconds left, very large, and a large `Wording.cancel` button calling `onCancel`, in the
-/// same look as the popover.
+/// The seconds left, very large, and a large "Cancel" button calling `onCancel`, in the same look
+/// as the popover.
 public struct CountdownPanelView: View {
     public let secondsLeft: Int
-    /// A dry run says "simulation" on the panel: nothing will really be shut down.
+    /// A dry run says so on the panel: nothing will really be shut down.
     public let simulation: Bool
     /// After the shutdown fired: the follow-up will put the Mac to sleep if it is still on.
     public let pending: Bool
@@ -176,18 +167,17 @@ public struct CountdownPanelView: View {
     }
 
     private var title: String {
-        let base = pending ? "MISE EN VEILLE DU MAC" : "EXTINCTION DU MAC"
-        return simulation ? "\(base) · \(Wording.dryRunBadge)" : base
+        let base = L10n.current.countdownTitle(pending: pending)
+        return simulation ? "\(base) · \(L10n.current.dryRunBadge)" : base
     }
 
-    /// "Extinction dans 1 seconde", "Veille dans 43 secondes".
+    /// "Shutting down in 1 second", "Sleeping in 43 seconds".
     public static func spokenCountdown(secondsLeft: Int, pending: Bool) -> String {
-        "\(pending ? "Veille" : "Extinction") dans \(secondsLeft) \(Wording.plural(secondsLeft, "seconde"))"
+        L10n.current.countdownSpoken(secondsLeft: secondsLeft, pending: pending)
     }
 
     private var subtitle: String {
-        if pending { return "Si le Mac est encore allumé (une app a refusé)." }
-        return simulation ? "Tous les agents ont fini. Simulation : rien ne sera éteint." : "Tous les agents ont fini."
+        L10n.current.countdownSubtitle(pending: pending, dryRun: simulation)
     }
 
     public var body: some View {
@@ -204,7 +194,7 @@ public struct CountdownPanelView: View {
                     .foregroundStyle(Palette.amber)
                     .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
                     .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: secondsLeft)
-                Text("s")
+                Text(verbatim: "s")
                     .font(.system(size: 26, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Palette.secondary)
             }
@@ -218,7 +208,7 @@ public struct CountdownPanelView: View {
                 .padding(.bottom, 22)
 
             Button(action: { onCancel() }) {
-                Text(Wording.cancel)
+                Text(L10n.current.cancel)
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(Palette.onAmber)
                     .frame(maxWidth: .infinity, minHeight: 56)
@@ -226,7 +216,7 @@ public struct CountdownPanelView: View {
             }
             .buttonStyle(PressableStyle(reduceMotion: reduceMotion))
             .keyboardShortcut(.defaultAction)
-            .accessibilityLabel(pending ? "Annuler la mise en veille" : "Annuler l’extinction")
+            .accessibilityLabel(L10n.current.countdownCancelAccessibility(pending: pending))
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 26)

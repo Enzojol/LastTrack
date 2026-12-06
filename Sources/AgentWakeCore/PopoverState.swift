@@ -59,10 +59,10 @@ public struct PopoverState: Equatable, Sendable {
         public var since: Date
         /// Longest-running first, already truncated.
         public var children: [ChildRow]
-        /// Children not shown; > 0 means a "+ N autres" row.
+        /// Children not shown; > 0 means a "+ N more" row.
         public var hiddenChildCount: Int
         public var backgroundShellCount: Int
-        /// The process is stopped (SIGSTOP): shown as "suspendue".
+        /// The process is stopped (SIGSTOP): shown as "suspended".
         public var suspended: Bool
         /// Background shells ignored for the holds (no CPU for a long while).
         public var idleShellCount: Int
@@ -99,46 +99,41 @@ public struct PopoverState: Equatable, Sendable {
         public var activeShellCount: Int { max(0, backgroundShellCount - idleShellCount) }
 
         /// Idle or unknown, no subagent, background shells only: since the session went idle, not
-        /// since work began, so VoiceOver says "inactive depuis".
+        /// since work began, so VoiceOver says "idle for".
         var worksThroughShellsOnly: Bool {
             (status == .idle || status == .unknown) && children.isEmpty && hiddenChildCount == 0 && backgroundShellCount > 0
         }
 
-        /// VoiceOver label of the row: "nom, note, au travail depuis 12 min", or for a session
-        /// working through background shells only "nom, inactive depuis 12 min, 2 commandes en
-        /// arrière-plan".
+        /// VoiceOver label of the row: "name, note, working for 12 min", or for a session working
+        /// through background shells only "name, idle for 12 min, 2 background commands".
         public func accessibilityLabel(now: Date) -> String {
             let elapsed = ElapsedFormatter.string(from: since, to: now)
             guard worksThroughShellsOnly else {
-                return "\(name), \(note.map { "\($0), " } ?? "")au travail depuis \(elapsed)"
+                return [name, note, L10n.current.workingFor(elapsed)].compactMap { $0 }.joined(separator: ", ")
             }
             var parts = [name]
             if suspended { parts.append(Self.suspendedLabel) }
-            parts.append("inactive depuis \(elapsed)")
+            parts.append(L10n.current.idleFor(elapsed))
             if let shells = Self.backgroundShellsLabel(activeShellCount) { parts.append(shells) }
             if let idle = Self.idleShellsLabel(idleShellCount) { parts.append(idle) }
             return parts.joined(separator: ", ")
         }
 
-        public static let suspendedLabel = "suspendue"
+        public static var suspendedLabel: String { L10n.current.suspended }
 
-        /// "1 commande en arrière-plan", nil for none.
+        /// "1 background command", nil for none.
         public static func backgroundShellsLabel(_ count: Int) -> String? {
-            count < 1 ? nil : "\(count) \(Wording.plural(count, "commande")) en arrière-plan"
+            count < 1 ? nil : L10n.current.backgroundCommands(count)
         }
 
-        /// "1 commande inactive (ignorée pour la veille)", nil for none.
+        /// "1 idle command (ignored for sleep)", nil for none.
         public static func idleShellsLabel(_ count: Int) -> String? {
-            switch count {
-            case ..<1: nil
-            case 1: "1 commande inactive (ignorée pour la veille)"
-            default: "\(count) commandes inactives (ignorées pour la veille)"
-            }
+            count < 1 ? nil : L10n.current.idleCommands(count)
         }
 
-        /// "+ 4 autres", nil when nothing is hidden.
+        /// "+ 4 more", nil when nothing is hidden.
         public var hiddenChildrenLabel: String? {
-            hiddenChildCount > 0 ? "+ \(hiddenChildCount) \(Wording.plural(hiddenChildCount, "autre"))" : nil
+            hiddenChildCount > 0 ? L10n.current.moreChildren(hiddenChildCount) : nil
         }
     }
 
@@ -153,7 +148,8 @@ public struct PopoverState: Equatable, Sendable {
             self.since = since
         }
 
-        public static let detail = "attend une réponse"
+        /// "waiting for you"
+        public static var detail: String { L10n.current.waitingForYou }
     }
 
     public var agentCount: Int
@@ -167,42 +163,49 @@ public struct PopoverState: Equatable, Sendable {
     public var launchAtLogin: Bool
     public var dryRun: Bool
     public var bar: BarItemState
-    /// "veille dans N s si le Mac est encore allumé" while a fired shutdown's follow-up is
-    /// pending; the row then offers `Wording.cancel`.
-    public var pendingShutdownDetail: String?
-    /// Under the shutdown switch while it is on and the Automation consent is missing or refused.
-    public var automationConsentLine: String?
-    /// In the footer while the idle-sleep assertion is held (correction D).
-    public var idleSleepLine: String?
-    /// The footer menu's "Empêcher la veille pendant le travail" toggle.
+    /// Seconds before a fired shutdown's follow-up puts the Mac to sleep, while it is pending;
+    /// nil otherwise. The row then offers "Cancel".
+    public var pendingSleepSecondsLeft: Int?
+    /// That follow-up's tier 1 could not reset SleepDisabled.
+    public var pendingSleepResetFailed: Bool
+    /// The Automation consent, while the shutdown switch is on and it is missing or refused
+    /// (`.wouldPrompt` or `.denied`); nil otherwise.
+    public var automationConsentIssue: AppleEventPermission?
+    /// The idle-sleep assertion is held (correction D): the footer says so.
+    public var idleSleepPrevented: Bool
+    /// The footer menu's "Prevent Sleep While Agents Work" toggle.
     public var keepAwakeWhileWorking: Bool
     /// `StuckAwake`: the lid row says the Mac cannot sleep and offers the reset prompt.
     public var sleepDisabledStuck: Bool
     /// Seconds until the last waiting session stops counting as work, nil when none counts
     /// (see `WaitingHold`).
     public var waitingHoldSeconds: Int?
-    /// Shown above the footer when the control socket could not be opened (the app keeps running
-    /// without it); nil when it answers.
-    public var controlSocketProblem: String?
+    /// The control socket could not be opened (the app keeps running without it): a line above
+    /// the footer says so.
+    public var controlSocketUnavailable: Bool
+    /// Armed and held only by waiting sessions: the grace, for `shutdownDetail`. Nil otherwise.
+    public var waitingHoldGrace: TimeInterval?
 
     /// The line shown when the control socket could not be opened.
-    public static let controlSocketUnavailable =
-        "Commande agentwake indisponible : le socket de contrôle n’a pas pu être ouvert. Relancez AgentWake."
+    public static var controlSocketUnavailableLine: String { L10n.current.controlSocketUnavailable }
 
     public init(
         agentCount: Int, sessions: [SessionRow], waiting: [WaitingRow], lidAwake: LidAwakeState,
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
-        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil,
-        automationConsentLine: String? = nil, idleSleepLine: String? = nil, keepAwakeWhileWorking: Bool = true,
-        sleepDisabledStuck: Bool = false, controlSocketProblem: String? = nil, waitingHoldSeconds: Int? = nil
+        launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingSleepSecondsLeft: Int? = nil,
+        pendingSleepResetFailed: Bool = false, automationConsentIssue: AppleEventPermission? = nil,
+        idleSleepPrevented: Bool = false, keepAwakeWhileWorking: Bool = true, sleepDisabledStuck: Bool = false,
+        controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil
     ) {
         self.waitingHoldSeconds = waitingHoldSeconds
+        self.waitingHoldGrace = waitingHoldGrace
         self.sleepDisabledStuck = sleepDisabledStuck
-        self.controlSocketProblem = controlSocketProblem
-        self.idleSleepLine = idleSleepLine
+        self.controlSocketUnavailable = controlSocketUnavailable
+        self.idleSleepPrevented = idleSleepPrevented
         self.keepAwakeWhileWorking = keepAwakeWhileWorking
-        self.pendingShutdownDetail = pendingShutdownDetail
-        self.automationConsentLine = automationConsentLine
+        self.pendingSleepSecondsLeft = pendingSleepSecondsLeft
+        self.pendingSleepResetFailed = pendingSleepResetFailed
+        self.automationConsentIssue = automationConsentIssue
         self.agentCount = agentCount
         self.sessions = sessions
         self.waiting = waiting
@@ -220,9 +223,11 @@ public struct PopoverState: Equatable, Sendable {
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
         launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
         automationPermission: AppleEventPermission = .unknown, privilege: PrivilegeStatus = .installed,
-        ownsSleepDisabled: Bool = false, controlSocketProblem: String? = nil
+        ownsSleepDisabled: Bool = false, controlSocketUnavailable: Bool = false
     ) {
         let agentCount = snapshot.agentCount
+        let pending = policy.shutdown == .disarmed && pendingShutdown?.helper != nil ? pendingShutdown : nil
+        let waitingHoldSeconds = WaitingHold.secondsLeft(snapshot.summary, now: now, waitingPatience: settings.waitingPatience)
         self.init(
             agentCount: agentCount,
             sessions: snapshot.workingSessions.sorted(by: StatusReport.longestFirst).map(Self.row(for:)),
@@ -236,28 +241,49 @@ public struct PopoverState: Equatable, Sendable {
             launchAtLogin: launchAtLogin,
             dryRun: dryRun,
             bar: BarItemState(agentCount: agentCount, lidAwake: policy.lidAwake, shutdown: policy.shutdown),
-            pendingShutdownDetail: policy.shutdown == .disarmed && pendingShutdown?.helper != nil
-                ? pendingShutdown?.detail(now: now) : nil,
-            automationConsentLine: policy.shutdown == .disarmed || dryRun
-                ? nil : Self.consentLine(automationPermission),
-            idleSleepLine: policy.idleAwake == .holding ? IdleAwakeState.preventedLine : nil,
+            pendingSleepSecondsLeft: pending?.secondsLeft(now: now),
+            pendingSleepResetFailed: pending?.sleepDisabledResetFailed ?? false,
+            automationConsentIssue: policy.shutdown == .disarmed || dryRun
+                ? nil : Self.consentIssue(automationPermission),
+            idleSleepPrevented: policy.idleAwake == .holding,
             keepAwakeWhileWorking: settings.keepAwakeWhileWorking,
             sleepDisabledStuck: StuckAwake.isStuck(
                 privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: power.sleepDisabled),
-            controlSocketProblem: controlSocketProblem,
-            waitingHoldSeconds: WaitingHold.secondsLeft(snapshot.summary, now: now, waitingPatience: settings.waitingPatience))
-        if let detail = WaitingHold.shutdownDetail(policy.shutdown, agentCount: agentCount, secondsLeft: waitingHoldSeconds) {
-            waitingHoldShutdownDetail = detail
-        }
+            controlSocketUnavailable: controlSocketUnavailable,
+            waitingHoldSeconds: waitingHoldSeconds,
+            waitingHoldGrace: WaitingHold.holdingGrace(policy.shutdown, agentCount: agentCount, secondsLeft: waitingHoldSeconds))
     }
 
-    static func consentLine(_ permission: AppleEventPermission) -> String? {
+    static func consentIssue(_ permission: AppleEventPermission) -> AppleEventPermission? {
         switch permission {
-        case .wouldPrompt: AutomationConsent.requestedWarning
-        case .denied: AutomationConsent.deniedWarning
+        case .wouldPrompt, .denied: permission
         case .granted, .unknown: nil
         }
     }
+
+    // MARK: Text, in the current language (computed when drawn)
+
+    /// "sleeping in N s if the Mac is still on" while a fired shutdown's follow-up is pending.
+    public var pendingShutdownDetail: String? {
+        pendingSleepSecondsLeft.map {
+            L10n.current.pendingSleepDetail(secondsLeft: $0, resetFailed: pendingSleepResetFailed)
+        }
+    }
+
+    /// Under the shutdown switch while it is on and the Automation consent is missing or refused.
+    public var automationConsentLine: String? {
+        switch automationConsentIssue {
+        case .wouldPrompt: AutomationConsent.requestedWarning
+        case .denied: AutomationConsent.deniedWarning
+        case .granted, .unknown, nil: nil
+        }
+    }
+
+    /// In the footer while the idle-sleep assertion is held (correction D).
+    public var idleSleepLine: String? { idleSleepPrevented ? IdleAwakeState.preventedLine : nil }
+
+    /// Above the footer when the control socket could not be opened; nil when it answers.
+    public var controlSocketProblem: String? { controlSocketUnavailable ? Self.controlSocketUnavailableLine : nil }
 
     /// More than `Tunables.maxChildrenBeforeTruncation` children: keep the
     /// `childrenShownWhenTruncated` longest-running and count the rest.
@@ -275,59 +301,43 @@ public struct PopoverState: Equatable, Sendable {
             status: session.status)
     }
 
-    /// Status line at the top: "3 agents au travail", "1 agent au travail", "Personne au travail",
-    /// or "Personne au travail · 1 session en attente (encore 7 min)" while waiting sessions alone
-    /// hold the work present.
+    /// Status line at the top: "3 agents at work", "1 agent at work", "Nobody at work", or
+    /// "Nobody at work · 1 session waiting (7 min left)" while waiting sessions alone hold the work
+    /// present.
     public var headline: String {
         switch agentCount {
         case 0:
             if let left = waitingHoldSeconds, !waiting.isEmpty {
                 WaitingHold.headline(waitingSessions: waiting.count, secondsLeft: left)
             } else {
-                "Personne au travail"
+                L10n.current.nobodyAtWork
             }
-        default: "\(agentCount) \(Wording.plural(agentCount, "agent")) au travail"
+        default: L10n.current.agentsAtWork(agentCount)
         }
     }
 
     /// Set while armed and held only by waiting sessions (`WaitingHold.shutdownDetail`).
-    public var waitingHoldShutdownDetail: String?
+    public var waitingHoldShutdownDetail: String? {
+        guard let grace = waitingHoldGrace, let left = waitingHoldSeconds else { return nil }
+        return WaitingHold.shutdownDetail(grace: grace, secondsLeft: left)
+    }
 
     /// Line under the shutdown switch: the waiting-hold variant when set, else the state's detail.
     public var shutdownDetail: String { waitingHoldShutdownDetail ?? shutdown.detail }
 
     public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
 
-    /// Line under the lid switch: the state's detail, plus "en permanence" while a scope of
-    /// `always` is what holds the Mac awake; `StuckAwake.line` whatever the switch says when stuck.
+    /// Line under the lid switch: the state's detail, plus "always" while a scope of `always` is
+    /// what holds the Mac awake; `StuckAwake.line` whatever the switch says when stuck.
     public var lidAwakeDetail: String {
         if sleepDisabledStuck { return StuckAwake.line }
-        return lidAwake == .holding && lidAwakeScope == .always ? "\(lidAwake.detail) · en permanence" : lidAwake.detail
+        return lidAwake == .holding && lidAwakeScope == .always
+            ? "\(lidAwake.detail) · \(L10n.current.lidAwakeAlwaysSuffix)" : lidAwake.detail
     }
 
     /// Seconds left when the countdown panel must be on screen, nil otherwise.
     public var countdownSecondsLeft: Int? {
         if case .countdown(let left) = shutdown { return left }
         return nil
-    }
-}
-
-/// French labels shared by the popover and the CLI.
-public enum Wording {
-    public static let shutdownSwitchTitle = "Éteindre le Mac quand tout est fini"
-    public static let lidAwakeSwitchTitle = "Rester éveillé capot fermé"
-    public static let launchAtLogin = "Lancer au démarrage"
-    public static let keepAwakeWhileWorking = "Empêcher la veille pendant le travail"
-    public static let quit = "Quitter"
-    public static let cancel = "Annuler"
-    public static let agentsSection = "AU TRAVAIL"
-    public static let waitingSection = "EN ATTENTE"
-    public static let switchesSection = "INTERRUPTEURS"
-    public static let dryRunBadge = "SIMULATION"
-
-    /// French plural of a regular noun: singular for 0 and 1, `plural` (default `singular + "s"`)
-    /// from 2. Shared by every count shown to the owner.
-    public static func plural(_ count: Int, _ singular: String, _ plural: String? = nil) -> String {
-        abs(count) <= 1 ? singular : (plural ?? singular + "s")
     }
 }

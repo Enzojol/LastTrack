@@ -31,7 +31,7 @@ struct AgentList: View {
     private func content(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !state.sessions.isEmpty {
-                SectionLabel(title: Wording.agentsSection)
+                SectionLabel(title: L10n.current.agentsSection)
                     .padding(.bottom, 5)
                 ForEach(state.sessions) { session in
                     SessionRowView(row: session, now: now)
@@ -39,7 +39,7 @@ struct AgentList: View {
                 }
             }
             if !state.waiting.isEmpty {
-                SectionLabel(title: Wording.waitingSection)
+                SectionLabel(title: L10n.current.waitingSection)
                     .padding(.top, state.sessions.isEmpty ? 0 : 4)
                     .padding(.bottom, 5)
                 ForEach(state.waiting) { row in
@@ -98,7 +98,7 @@ private struct SessionRowView: View {
                 .padding(.leading, 18)
                 .frame(minHeight: 21)
                 .background(alignment: .leading) { TreeRail(isLast: true) }
-                .accessibilityLabel("et \(row.hiddenChildCount) autres agents")
+                .accessibilityLabel(L10n.current.moreChildrenAccessibility(row.hiddenChildCount))
             }
         }
     }
@@ -127,7 +127,7 @@ private struct ChildRowView: View {
         .frame(minHeight: 21)
         .background(alignment: .leading) { TreeRail(isLast: isLast) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), depuis \(ElapsedFormatter.string(from: since, to: now))")
+        .accessibilityLabel(L10n.current.childAccessibility(name: name, elapsed: ElapsedFormatter.string(from: since, to: now)))
     }
 }
 
@@ -174,6 +174,6 @@ private struct WaitingRowView: View {
                 .fixedSize()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(PopoverState.WaitingRow.detail) depuis \(ElapsedFormatter.string(from: row.since, to: now))")
+        .accessibilityLabel(L10n.current.waitingAccessibility(name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now)))
     }
 }

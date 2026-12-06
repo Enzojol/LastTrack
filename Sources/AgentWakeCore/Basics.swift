@@ -3,6 +3,12 @@ import Foundation
 public enum AgentWakeVersion {
     public static let current = "0.1.0"
     public static let bundleIdentifier = "com.agentwake.app"
+    /// The name the owner reads in the popover, the CLI and the administrator prompt.
+    public static let appName = "AgentWake"
+    /// The command-line tool, as typed.
+    public static let cliName = "agentwake"
+    /// The menu-bar app's executable inside the bundle.
+    public static let appExecutableName = "AgentWakeApp"
 }
 
 public enum AgentWakeError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -50,7 +56,7 @@ public enum Tunables {
     public static let shellActivityWindow: TimeInterval = 5 * 60
     /// Wait after the graceful shutdown request before the forced tier.
     public static let shutdownFallbackDelay: TimeInterval = 90
-    /// A session with more children than this shows `childrenShownWhenTruncated` and a "+ N autres" row.
+    /// A session with more children than this shows `childrenShownWhenTruncated` and a "+ N more" row.
     public static let maxChildrenBeforeTruncation = 6
     public static let childrenShownWhenTruncated = 5
 }

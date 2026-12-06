@@ -46,14 +46,15 @@ func sampleReport(
         policy: policy, power: policy == nil ? nil : .unknown, dryRun: dryRun)
 }
 
-/// A real server on a temporary socket whose handler answers from `respond`.
+/// A real server on a temporary socket whose handler answers from `respond`, in the language the
+/// request asks for (as the app builds its replies).
 func startServer(
     on socket: TempSocket, log: RequestLog = RequestLog(),
     respond: @escaping @Sendable (ControlRequest) async -> ControlResponse = { _ in .success(sampleReport()) }
 ) throws -> ControlServer {
-    let server = ControlServer(socketPath: socket.path) { request in
+    let server = ControlServer(socketPath: socket.path) { request, language in
         log.add(request)
-        return await respond(request)
+        return await Language.withLanguage(language) { await respond(request) }
     }
     try server.start()
     return server
@@ -64,13 +65,20 @@ func makeEnvironment(
     snapshot: @escaping @Sendable () -> Snapshot = { .empty(at: referenceDate) },
     now: @escaping @Sendable () -> Date = { referenceDate },
     sleep: @escaping @Sendable (TimeInterval) -> Void = { _ in },
-    launchApp: @escaping @Sendable () -> Bool = { false }
+    launchApp: @escaping @Sendable () -> Bool = { false },
+    language: Language = .english
 ) -> CLIEnvironment {
     CLIEnvironment(
         client: ControlClient(socketPath: socket), localSnapshot: snapshot, now: now, sleep: sleep,
         launchApp: launchApp, write: { capture.write($0) }, writeError: { capture.writeError($0) },
-        macOSVersion: "26.6.1", launchAttempts: 3, launchRetryInterval: 0, requestTimeout: 2)
+        macOSVersion: "26.6.1", launchAttempts: 3, launchRetryInterval: 0, requestTimeout: 2, language: language)
 }
+
+/// French as the table writes it: ordinary spaces before `:` and `%`, fixed by its typography.
+func fr(_ text: String) -> String { FrenchTypography.apply(text) }
+
+/// `body` with French as the current language (task-local: parallel tests are unaffected).
+func french<T>(_ body: () throws -> T) rethrows -> T { try Language.withLanguage(.french, body) }
 
 /// Runs blocking work on a GCD thread. The server answers on the cooperative pool, so a test that
 /// blocked a pool thread on a client call could starve it.

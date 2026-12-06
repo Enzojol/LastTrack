@@ -18,15 +18,6 @@ public enum ThermalLevel: String, Codable, Equatable, Sendable, CaseIterable {
 
     /// Nominal or fair: a thermal release may be re-acquired.
     public var hasCooledDown: Bool { !isHot }
-
-    public var frenchLabel: String {
-        switch self {
-        case .nominal: "normale"
-        case .fair: "tiède"
-        case .serious: "élevée"
-        case .critical: "critique"
-        }
-    }
 }
 
 /// Everything read from the system each tick, all without root.
@@ -77,16 +68,9 @@ public struct PowerReadings: Codable, Equatable, Sendable {
         sleepDisabled: false
     )
 
-    /// Footer line: "Secteur · 82 % · température normale".
-    public var frenchSummary: String {
-        var parts = [onBattery ? "Batterie" : "Secteur"]
-        if let batteryPercent {
-            parts.append("\(batteryPercent) %")
-        } else if batteryUnreadable {
-            parts.append("charge illisible")
-        }
-        parts.append("température \(thermal.frenchLabel)")
-        return parts.joined(separator: " · ")
+    /// Footer line in the current language: "Power adapter · 82% · temperature normal".
+    public var summary: String {
+        L10n.current.powerSummary(onBattery: onBattery, percent: batteryPercent, unreadable: batteryUnreadable, thermal: thermal)
     }
 }
 
@@ -122,14 +106,11 @@ public enum AutomationConsent: String, Codable, Equatable, Sendable {
         }
     }
 
-    public static let requestedWarning = "autorisation d’automatisation demandée : répondez à la fenêtre"
-    public static let deniedWarning =
-        "autorisation refusée : veille à la place (extinction forcée si la règle sudoers est installée). Réglages > Confidentialité > Automatisation"
+    public static var requestedWarning: String { L10n.current.consentRequested }
+    public static var deniedWarning: String { L10n.current.consentDenied }
     /// Doctor, before any arm has asked.
-    public static let notYetAskedNote =
-        "Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, veille à la place (extinction forcée si la règle sudoers est installée)."
-    public static let deniedNote =
-        "Autorisation d’automatisation refusée : l’extinction mettra le Mac en veille à la place (extinction forcée si la règle sudoers est installée). Pour l’accorder : Réglages > Confidentialité et sécurité > Automatisation."
+    public static var notYetAskedNote: String { L10n.current.consentNotYetAskedNote }
+    public static var deniedNote: String { L10n.current.consentDeniedNote }
 }
 
 public enum LoginItemStatus: String, Codable, Equatable, Sendable {

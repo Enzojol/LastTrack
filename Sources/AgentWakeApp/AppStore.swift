@@ -43,7 +43,7 @@ final class AppStore {
     @ObservationIgnored private var server: ControlServer?
     /// Set when the control socket could not be opened for another reason than a running
     /// instance; the app keeps running and the popover says so.
-    private(set) var controlSocketProblem: String?
+    private(set) var controlSocketUnavailable = false
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Keeps App Nap from stretching the 2 s ticks, so the countdown and the switches answer on
     /// time. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
@@ -96,8 +96,8 @@ final class AppStore {
     /// An ownership flag existed at the last tick.
     @ObservationIgnored private var ownsSleepDisabled = false
     private(set) var resettingSleep = false
-    /// French, for the status: why SleepDisabled is not what the switch asks; nil when it is.
-    @ObservationIgnored private(set) var sleepDisabledProblem: String?
+    /// For the status: why SleepDisabled is not what the switch asks; nil when it is.
+    @ObservationIgnored private(set) var sleepDisabledProblem: SleepDisabledProblem?
 
     /// 2, 4, 8 ... seconds after the last failure, at most 60.
     static func retryDelay(afterFailures failures: Int) -> TimeInterval {
@@ -107,11 +107,9 @@ final class AppStore {
     /// `sudo -n -l` is a process launch and leaves a line in the auth log, so it is not run every tick.
     static let privilegeRefreshInterval: TimeInterval = 60
 
-    static let permissionMissingMessage =
-        "La règle d’autorisation n’est pas installée : ouvrez AgentWake et touchez « autorisation requise »."
+    static var permissionMissingMessage: String { L10n.current.permissionMissingReply }
 
-    static let dryRunRequiredMessage =
-        "Cette commande vise une instance dry-run, mais cet AgentWake tourne en mode réel : rien n’a été changé."
+    static var dryRunRequiredMessage: String { L10n.current.dryRunRequiredReply }
 
     init(dependencies: AppDependencies, countdown: any CountdownPresenting) {
         self.dependencies = dependencies
@@ -147,9 +145,9 @@ final class AppStore {
 
         let server = ControlServer(
             socketPath: dependencies.paths.controlSocket, lockPath: dependencies.paths.controlLock
-        ) { [weak self] request in
-            guard let self else { return .failure(.internalError, "AgentWake est en train de quitter.") }
-            return await self.handle(request)
+        ) { [weak self] request, language in
+            guard let self else { return .failure(.internalError, language.strings.appQuitting) }
+            return await self.handle(request, language: language)
         }
         do {
             try server.start()
@@ -161,8 +159,8 @@ final class AppStore {
             log.log("launch: control socket unavailable: \(error)")
             // Kept so the lock stays held for the process lifetime: a second copy still exits.
             self.server = server
-            controlSocketProblem = PopoverState.controlSocketUnavailable
-            popover.controlSocketProblem = controlSocketProblem
+            controlSocketUnavailable = true
+            popover.controlSocketUnavailable = true
         }
 
         started = true
@@ -331,7 +329,7 @@ final class AppStore {
                 if write.isMismatch, !on, !deps.paths.existingOwnershipFlags().isEmpty {
                     // A release that did not take while the 1 is still ours: release again later.
                     noteWriteFailure(value: false, at: now)
-                    sleepDisabledProblem = "SleepDisabled reste à 1 après la remise à 0 : nouvel essai dans \(Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1))) s"
+                    sleepDisabledProblem = .releaseDidNotTake(retryIn: Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1)))
                     logFailure("SleepDisabled release did not take (reads 1, still ours), retrying")
                 } else {
                     // A mismatch without our flag (not ours), or an acquire that reads 0: never
@@ -358,7 +356,7 @@ final class AppStore {
                     // The policy keeps the value it asked for; `armDueRetry` hands the effect back
                     // to it once the backoff has passed, so it is not re-emitted on every tick.
                     noteWriteFailure(value: on, at: now)
-                    sleepDisabledProblem = "la commande pmset a échoué : nouvel essai dans \(Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1))) s"
+                    sleepDisabledProblem = .commandFailed(retryIn: Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1)))
                 }
                 logFailure("SleepDisabled \(on ? 1 : 0) failed: \(error)")
             }
@@ -444,9 +442,7 @@ final class AppStore {
             return
         }
         var pending = ShutdownPending(firedAt: firedAt, helper: HelperProcess(pid: pid, startTime: dependencies.helpers.startTime(pid: pid)))
-        if results.contains(where: { $0.tier == .resetSleepDisabled && $0.isFailure }) {
-            pending.warning = "SleepDisabled n’a pas pu être remis à 0"
-        }
+        pending.sleepDisabledResetFailed = results.contains(where: { $0.tier == .resetSleepDisabled && $0.isFailure })
         pendingShutdown = pending
         writeMarker(pending)
         syncCountdown()
@@ -591,7 +587,7 @@ final class AppStore {
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
             launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
             automationPermission: automationPermission, privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
-            controlSocketProblem: controlSocketProblem)
+            controlSocketUnavailable: controlSocketUnavailable)
     }
 
     /// `StuckAwake`: our 1 that sudo no longer lets us reset.
@@ -656,35 +652,39 @@ final class AppStore {
     }
 
     /// The control socket handler runs on the cooperative pool; the work happens on the main actor.
-    nonisolated func handle(_ request: ControlRequest) async -> ControlResponse {
-        await respond(to: request)
+    nonisolated func handle(_ request: ControlRequest, language: Language) async -> ControlResponse {
+        await respond(to: request, language: language)
     }
 
-    func respond(to request: ControlRequest) async -> ControlResponse {
-        guard !stopped else { return .failure(.refused, "AgentWake est en train de quitter.") }
+    /// The reply's sentences are written in `language` (what the request asked for). Only the
+    /// synchronous building of a reply runs in that language, so nothing the request starts (a
+    /// tick, the countdown panel) is drawn in it.
+    func respond(to request: ControlRequest, language: Language = .english) async -> ControlResponse {
+        let text = language.strings
+        guard !stopped else { return .failure(.refused, text.appQuitting) }
         switch request {
         case .status:
             if !hasTicked { await tickNow() }
-            return .success(statusReport())
+            return .success(statusReport(language: language))
         case .doctor:
-            return .success(await doctorReport())
+            return .success(await doctorReport(language: language))
         case .requiringDryRun(let inner):
             // Sent by `agentwake --dry-run`: refused before anything is queued unless this is one.
             guard dependencies.dryRun else {
                 log.log("control: refused a request meant for a dry run (\(inner.unwrapped))")
-                return .failure(.refused, Self.dryRunRequiredMessage)
+                return .failure(.refused, text.dryRunRequiredReply)
             }
-            return await respond(to: inner.unwrapped)
+            return await respond(to: inner.unwrapped, language: language)
         case .setLidAwake, .setKeepAwakeWhileWorking, .armShutdown, .disarmShutdown, .cancelCountdown:
             if case .setLidAwake(true, _) = request {
                 if privilege != .installed { await refreshPrivilege() }
                 guard privilege == .installed else {
                     log.log("control: lid-awake refused, privilege \(privilege.rawValue)")
-                    return .failure(.permissionMissing, Self.permissionMissingMessage)
+                    return .failure(.permissionMissing, text.permissionMissingReply)
                 }
             }
             guard let command = request.userCommand else {
-                return .failure(.badRequest, "Requête inconnue.")
+                return .failure(.badRequest, text.unknownRequest)
             }
             cancelPendingShutdown(reason: "control request")
             // The consent check only probes (its dialog runs detached and is never awaited), and
@@ -701,19 +701,21 @@ final class AppStore {
                 kick()
             }
             let consent = await consentCheck?.value
-            guard !stopped else { return .failure(.refused, "AgentWake est en train de quitter.") }
-            var response = ControlResponse.success(statusReport())
+            guard !stopped else { return .failure(.refused, text.appQuitting) }
+            var response = ControlResponse.success(statusReport(language: language))
             response.automationConsent = consent
-            response.warning = consent?.warning
+            response.warning = Language.withLanguage(language) { consent?.warning }
             return response
         }
     }
 
-    func statusReport() -> StatusReport {
-        StatusReport(
-            app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
-            policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            sleepDisabledProblem: sleepDisabledStuck ? StuckAwake.line : sleepDisabledProblem)
+    func statusReport(language: Language = .english) -> StatusReport {
+        Language.withLanguage(language) {
+            StatusReport(
+                app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
+                policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
+                sleepDisabledProblem: sleepDisabledStuck ? .stuck : sleepDisabledProblem)
+        }
     }
 
     private func refreshPrivilege() async {
@@ -722,7 +724,7 @@ final class AppStore {
         updatePrivilege(fresh, at: dependencies.clock.now())
     }
 
-    func doctorReport() async -> DoctorReport {
+    func doctorReport(language: Language = .english) async -> DoctorReport {
         let deps = dependencies
         let probed = await Task.detached {
             (
@@ -736,39 +738,40 @@ final class AppStore {
         }.value
         updatePrivilege(probed.privilege, at: deps.clock.now())
 
+        let t = language.strings
         var notes: [String] = []
         if deps.dryRun {
-            notes.append("Mode simulation : aucune action système n’est exécutée, tout est écrit dans le journal.")
-            notes.append("La règle sudoers n’est pas vérifiée en simulation (elle est supposée installée).")
+            notes.append(t.dryRunNote)
+            notes.append(t.dryRunSudoersNote)
         }
         if snapshot.scanFailed {
-            notes.append("Lecture des sessions impossible (~/.claude/sessions) : l’extinction attend tant que ça dure.")
+            notes.append(t.scanFailedNote)
         }
         if snapshot.uncertainCount > 0 {
-            notes.append("Format de session non reconnu ou état inconnu pour \(snapshot.uncertainCount) session(s) Claude Code : l’extinction attend, ces sessions ne sont pas comptées comme agents.")
+            notes.append(t.uncertainNote(snapshot.uncertainCount))
         }
         switch policy.idleAwake {
-        case .holding: notes.append("Veille automatique empêchée : agents au travail.")
-        case .off: notes.append("La veille automatique n’est pas empêchée pendant le travail (réglage coupé : agentwake awake idle on).")
+        case .holding: notes.append(t.idlePreventedNote)
+        case .off: notes.append(t.idleOffNote)
         default: break
         }
         if StuckAwake.isStuck(privilege: probed.privilege, ownsSleepDisabled: probed.owns, sleepDisabled: probed.sleepDisabled) {
-            notes.append(StuckAwake.doctorNote)
+            notes.append(t.stuckDoctorNote)
         } else if probed.privilege == .installed, !probed.bootReset, !deps.dryRun {
-            notes.append("Remise à zéro au démarrage absente (\(BootResetDaemon.path)) : si le Mac s’éteint pendant que le capot fermé le tient éveillé, SleepDisabled reste à 1 jusqu’au prochain lancement d’AgentWake. Réinstallez l’autorisation pour l’ajouter.")
+            notes.append(t.bootResetMissingNote(path: BootResetDaemon.path))
         } else if probed.privilege == .missing {
-            notes.append("Règle sudoers absente : « Rester éveillé capot fermé » et l’extinction forcée ne fonctionneront pas. Touchez « autorisation requise » dans AgentWake.")
+            notes.append(t.sudoersMissingNote)
         }
         if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
         switch probed.appleEvent {
-        case .wouldPrompt: notes.append(AutomationConsent.notYetAskedNote)
-        case .denied: notes.append(AutomationConsent.deniedNote)
+        case .wouldPrompt: notes.append(t.consentNotYetAskedNote)
+        case .denied: notes.append(t.consentDeniedNote)
         default: break
         }
         let running = Bundle.main.bundleURL.standardizedFileURL.path(percentEncoded: false)
         let installed = InstalledApp.bundle(home: deps.paths.home).standardizedFileURL.path(percentEncoded: false)
         if running.trimmingCharacters(in: ["/"]) != installed.trimmingCharacters(in: ["/"]) {
-            notes.append("Cette copie ne tourne pas depuis ~/Applications/AgentWake.app.")
+            notes.append(t.notInstalledCopyNote)
         }
 
         let version = ProcessInfo.processInfo.operatingSystemVersion
@@ -819,7 +822,7 @@ final class AppStore {
         }
     }
 
-    /// "Remettre la veille": the one administrator prompt, started by the owner only, that resets
+    /// "Restore sleep": the one administrator prompt, started by the owner only, that resets
     /// our SleepDisabled = 1 (and removes the rule that no longer answers). The tick loop, the quit
     /// path, the watchdog and the launch reconcile never call this.
     func resetSleepDisabled() async {

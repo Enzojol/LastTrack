@@ -28,18 +28,8 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
         }
     }
 
-    /// One-line state under the switch label.
-    public var detail: String {
-        switch self {
-        case .off: "inactif"
-        case .needsPermission: "autorisation requise"
-        case .ready: "prêt, aucun agent"
-        case .holding: "actif"
-        case .releasedBattery(let percent?): "coupé : batterie \(percent) %"
-        case .releasedBattery(nil): "coupé : batterie illisible"
-        case .releasedThermal: "coupé : température"
-        }
-    }
+    /// One-line state under the switch label, in the current language.
+    public var detail: String { L10n.current.lidAwakeDetail(self) }
 
     /// The switch is drawn on in every state but `.off`.
     public var switchIsOn: Bool { self != .off }
@@ -49,17 +39,29 @@ public enum LidAwakeState: Codable, Equatable, Sendable {
 /// value reads 1 and the sudoers rule no longer answers. Whatever the switch says, the Mac cannot
 /// sleep until the owner runs the administrator prompt. Nothing automatic ever opens that prompt.
 public enum StuckAwake {
-    public static let line = "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)"
+    public static var line: String { L10n.current.stuckLine }
     /// Main button: one administrator prompt that resets SleepDisabled and removes the rule.
-    public static let resetAction = "Remettre la veille"
+    public static var resetAction: String { L10n.current.stuckResetAction }
     /// Second choice: the install prompt.
-    public static let reinstallAction = "réinstaller l’autorisation"
-    public static let doctorNote =
-        "Le Mac ne peut pas se mettre en veille (SleepDisabled=1) : AgentWake l’a mis à 1 mais la règle sudoers ne répond plus pour le remettre à 0. Ouvrez AgentWake et touchez « Remettre la veille »."
+    public static var reinstallAction: String { L10n.current.stuckReinstallAction }
+    public static var doctorNote: String { L10n.current.stuckDoctorNote }
 
     public static func isStuck(privilege: PrivilegeStatus, ownsSleepDisabled: Bool, sleepDisabled: Bool) -> Bool {
         privilege != .installed && ownsSleepDisabled && sleepDisabled
     }
+}
+
+/// Why SleepDisabled is not what the lid switch asks, for `lidAwake.problem` in the status. Kept
+/// as a value so the sentence is written in the language of whoever reads it.
+public enum SleepDisabledProblem: Equatable, Sendable {
+    /// `StuckAwake`: our 1 that sudo no longer lets us reset.
+    case stuck
+    /// A release read back 1 while the 1 is still ours; retried after `retryIn` seconds.
+    case releaseDidNotTake(retryIn: Int)
+    /// `pmset` failed; retried after `retryIn` seconds.
+    case commandFailed(retryIn: Int)
+
+    public var text: String { L10n.current.sleepDisabledProblem(self) }
 }
 
 /// Idle-sleep prevention while agents work (correction D): the `PreventUserIdleSystemSleep`
@@ -88,19 +90,11 @@ public enum IdleAwakeState: Codable, Equatable, Sendable {
         }
     }
 
-    /// French line for the status, doctor and the popover footer.
-    public var detail: String {
-        switch self {
-        case .off: "réglage coupé : la veille automatique reste possible pendant le travail"
-        case .ready: "veille automatique possible : aucun agent"
-        case .holding: Self.preventedLine
-        case .releasedBattery(let percent?): "veille automatique possible : batterie \(percent) %"
-        case .releasedBattery(nil): "veille automatique possible : batterie illisible"
-        case .releasedThermal: "veille automatique possible : température"
-        }
-    }
+    /// Line for the status, doctor and the popover footer, in the current language.
+    public var detail: String { L10n.current.idleSleepDetail(self) }
 
-    public static let preventedLine = "veille automatique empêchée : agents au travail"
+    /// The footer line while the assertion is held.
+    public static var preventedLine: String { IdleAwakeState.holding.detail }
 }
 
 /// Shutdown-when-done state. Never persisted: always `.disarmed` at launch.
@@ -246,21 +240,27 @@ public enum WaitingHold {
         seconds < 60 ? "\(max(0, seconds)) s" : "\((seconds + 59) / 60) min"
     }
 
-    /// "Personne au travail · 1 session en attente (encore 7 min)".
+    /// "Nobody at work · 1 session waiting (7 min left)".
     public static func headline(waitingSessions: Int, secondsLeft: Int) -> String {
-        let count = max(1, waitingSessions)
-        return "Personne au travail · \(count) \(Wording.plural(count, "session")) en attente (encore \(remaining(secondsLeft)))"
+        L10n.current.waitingHoldHeadline(sessions: max(1, waitingSessions), remaining: remaining(secondsLeft))
     }
 
-    /// "armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min".
+    /// "armed, holding 7 min more for waiting sessions, then shuts down after 2 min".
     public static func shutdownDetail(grace: TimeInterval, secondsLeft: Int) -> String {
-        "armé, attend la fin de l’attente (encore \(remaining(secondsLeft))), puis extinction après \(ElapsedFormatter.duration(seconds: grace))"
+        L10n.current.waitingHoldShutdownDetail(
+            remaining: remaining(secondsLeft), grace: ElapsedFormatter.duration(seconds: grace))
     }
 
     /// The shutdown line while armed and held only by waiting sessions; nil in every other case.
     public static func shutdownDetail(_ state: ShutdownState, agentCount: Int, secondsLeft: Int?) -> String? {
-        guard agentCount == 0, let secondsLeft, case .armed(let grace, true, nil) = state else { return nil }
+        guard let secondsLeft, let grace = holdingGrace(state, agentCount: agentCount, secondsLeft: secondsLeft) else { return nil }
         return shutdownDetail(grace: grace, secondsLeft: secondsLeft)
+    }
+
+    /// The grace of an arming held only by waiting sessions; nil in every other case.
+    public static func holdingGrace(_ state: ShutdownState, agentCount: Int, secondsLeft: Int?) -> TimeInterval? {
+        guard agentCount == 0, secondsLeft != nil, case .armed(let grace, true, nil) = state else { return nil }
+        return grace
     }
 }
 
@@ -291,15 +291,8 @@ public enum ShutdownDisplay: Equatable, Sendable {
         }
     }
 
-    public var detail: String {
-        switch self {
-        case .disarmed: "désarmé"
-        case .waitingForAgent: "armé, attend un agent"
-        case .armed(let grace):
-            "armé, extinction \(ElapsedFormatter.duration(seconds: grace)) après le dernier agent"
-        case .countdown(let secondsLeft): "extinction dans \(secondsLeft) s"
-        }
-    }
+    /// Line under the switch, in the current language.
+    public var detail: String { L10n.current.shutdownDetail(self) }
 
     public var switchIsOn: Bool { self != .disarmed }
 }

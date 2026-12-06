@@ -4,6 +4,12 @@ import Testing
 
 let t0 = Date(timeIntervalSince1970: 1_796_524_340)
 
+/// `body` with French as the current language (task-local: parallel tests are unaffected).
+func french<T>(_ body: () throws -> T) rethrows -> T { try Language.withLanguage(.french, body) }
+
+/// French as the table writes it: ordinary spaces before `:` and `%`, fixed by its typography.
+func fr(_ text: String) -> String { FrenchTypography.apply(text) }
+
 func session(
     _ id: String, status: SessionStatus, since: Date = t0, children: Int = 0, shells: Int = 0
 ) -> AgentSession {
@@ -123,8 +129,10 @@ let tickingCases: [(Double, String)] = [
 
     @Test func footerSummary() {
         let onAC = PowerReadings(onBattery: false, batteryPercent: 82, thermal: .nominal, lidClosed: false, sleepDisabled: false)
-        #expect(onAC.frenchSummary == "Secteur · 82 % · température normale")
-        #expect(PowerReadings.unknown.frenchSummary == "Secteur · température normale")
+        #expect(onAC.summary == "Power adapter · 82% · temperature normal")
+        #expect(PowerReadings.unknown.summary == "Power adapter · temperature normal")
+        #expect(french { onAC.summary } == fr("Secteur · 82 % · température normale"))
+        #expect(french { PowerReadings.unknown.summary } == "Secteur · température normale")
     }
 }
 

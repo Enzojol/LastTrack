@@ -1,0 +1,275 @@
+import AgentWakeCore
+import Foundation
+import Testing
+
+/// Every string a language produces, labelled: its stored constants found by reflection (so a new
+/// constant is covered without touching this file), then every method called with sample values.
+private func everyString(_ strings: any Localization) -> [(label: String, text: String)] {
+    var found: [(String, String)] = []
+    func collect(_ value: Any, _ label: String) {
+        if let text = value as? String {
+            found.append((label, text))
+            return
+        }
+        for (index, child) in Mirror(reflecting: value).children.enumerated() {
+            collect(child.value, "\(label).\(child.label ?? String(index))")
+        }
+    }
+    collect(strings, "")
+
+    func add(_ label: String, _ text: String) { found.append((label, text)) }
+    add("stuckDoctorNote", strings.stuckDoctorNote)
+    add("permissionMissingReply", strings.permissionMissingReply)
+    add("sudoersMissingNote", strings.sudoersMissingNote)
+    add("colon", strings.colon("x"))
+    for count in [0, 1, 2, 12] {
+        add("agentsAtWork(\(count))", strings.agentsAtWork(count))
+        add("waitingHoldHeadline(\(count))", strings.waitingHoldHeadline(sessions: count, remaining: "7 min"))
+        add("moreChildren(\(count))", strings.moreChildren(count))
+        add("moreChildrenAccessibility(\(count))", strings.moreChildrenAccessibility(count))
+        add("backgroundCommands(\(count))", strings.backgroundCommands(count))
+        add("idleCommands(\(count))", strings.idleCommands(count))
+        add("sessionCount(\(count))", strings.sessionCount(count))
+        add("uncertainSessions(\(count))", strings.uncertainSessions(count))
+        add("uncertainNote(\(count))", strings.uncertainNote(count))
+        add("countdownSpoken(\(count))", strings.countdownSpoken(secondsLeft: count, pending: false))
+        add("countdownSpoken(\(count), pending)", strings.countdownSpoken(secondsLeft: count, pending: true))
+    }
+    for flag in [false, true] {
+        add("sectionAccessibility(\(flag))", strings.sectionAccessibility("SWITCHES", dryRun: flag))
+        add("pendingSleepDetail(\(flag))", strings.pendingSleepDetail(secondsLeft: 90, resetFailed: flag))
+        add("countdownTitle(\(flag))", strings.countdownTitle(pending: flag))
+        add("countdownSubtitle(\(flag), dry)", strings.countdownSubtitle(pending: flag, dryRun: true))
+        add("countdownSubtitle(\(flag))", strings.countdownSubtitle(pending: flag, dryRun: false))
+        add("countdownCancelAccessibility(\(flag))", strings.countdownCancelAccessibility(pending: flag))
+        add("statusTitle(\(flag))", strings.statusTitle(running: flag))
+        add("bootReset(\(flag))", strings.bootReset(installed: flag))
+    }
+    add("workingFor", strings.workingFor("12 min"))
+    add("idleFor", strings.idleFor("12 min"))
+    add("childAccessibility", strings.childAccessibility(name: "build:ui", elapsed: "12 min"))
+    add("waitingAccessibility", strings.waitingAccessibility(name: "Gym tracker", elapsed: "3 min"))
+    for thermal in [ThermalLevel.nominal, .fair, .serious, .critical] {
+        for (percent, unreadable) in [(Int?.some(82), false), (nil, true), (nil, false)] {
+            for onBattery in [false, true] {
+                add("powerSummary", strings.powerSummary(onBattery: onBattery, percent: percent, unreadable: unreadable, thermal: thermal))
+            }
+        }
+    }
+    add("powerAccessibility", strings.powerAccessibility("x"))
+    for symbol in [BarSymbol.idle, .working, .shutdownArmed, .heldAwake] {
+        add("barAccessibility(\(symbol))", strings.barAccessibility(symbol: symbol, count: nil))
+        add("barAccessibility(\(symbol), 3)", strings.barAccessibility(symbol: symbol, count: 3))
+    }
+    let lidStates: [LidAwakeState] = [.off, .needsPermission, .ready, .holding, .releasedBattery(percent: 12), .releasedBattery(percent: nil), .releasedThermal]
+    for state in lidStates { add("lidAwakeDetail(\(state))", strings.lidAwakeDetail(state)) }
+    for scope in [LidAwakeScope.agents, .always] { add("lidScope(\(scope))", strings.lidScope(scope)) }
+    for problem in [SleepDisabledProblem.stuck, .releaseDidNotTake(retryIn: 30), .commandFailed(retryIn: 30)] {
+        add("sleepDisabledProblem(\(problem))", strings.sleepDisabledProblem(problem))
+    }
+    let idleStates: [IdleAwakeState] = [.off, .ready, .holding, .releasedBattery(percent: 9), .releasedBattery(percent: nil), .releasedThermal]
+    for state in idleStates { add("idleSleepDetail(\(state))", strings.idleSleepDetail(state)) }
+    for display in [ShutdownDisplay.disarmed, .waitingForAgent, .armed(grace: 120), .countdown(secondsLeft: 43)] {
+        add("shutdownDetail(\(display))", strings.shutdownDetail(display))
+    }
+    add("waitingHoldShutdownDetail", strings.waitingHoldShutdownDetail(remaining: "7 min", grace: "2 min"))
+    add("shutdownHeldOff", strings.shutdownHeldOff("x"))
+    add("unknownState", strings.unknownState("x"))
+    add("graceIgnored", strings.graceIgnored(kept: "2 min", requested: 10))
+    for status in [PrivilegeStatus.installed, .missing, .unknown] { add("privilegeStatus(\(status))", strings.privilegeStatus(status)) }
+    for permission in [AppleEventPermission.granted, .denied, .wouldPrompt, .unknown] {
+        add("appleEventStatus(\(permission))", strings.appleEventStatus(permission))
+    }
+    for status in [LoginItemStatus.enabled, .disabled, .unknown] { add("loginItemStatus(\(status))", strings.loginItemStatus(status)) }
+    let problems: [UsageProblem] = [
+        .noCommand, .alwaysWithIdle, .idleExpectsOnOff(got: nil), .idleExpectsOnOff(got: "x"),
+        .extraArguments(command: "status", extra: "x"), .alwaysOnlyWithOn, .awakeExpectsOnOff(got: "x"), .graceOnlyWithArm,
+        .shutdownExpectsAction(got: "x"), .unknownCommand("x"), .graceRange(min: 0, max: 3600), .timeoutNotPositive,
+        .missingValue(option: "--grace"), .unknownOption(command: "status", option: "-x"), .missingArgument(command: "awake"),
+    ]
+    for problem in problems { add("usageProblem(\(problem))", strings.usageProblem(problem)) }
+    add("warning", strings.warning("x"))
+    add("bootResetMissingNote", strings.bootResetMissingNote(path: "/x"))
+    add("ruleKept", strings.ruleKept("/x"))
+    add("bootResetKept", strings.bootResetKept("/x"))
+    add("adminWindowWillOpen", strings.adminWindowWillOpen(removing: "/x", and: "/y"))
+    return found
+}
+
+@Suite struct LocalizationTables {
+    @Test(arguments: Language.allCases)
+    func noStringIsBlank(language: Language) {
+        let strings = everyString(language.strings)
+        #expect(strings.count > 250, "reflection found too few strings: \(strings.count)")
+        for (label, text) in strings {
+            #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(language): \(label) is blank")
+        }
+    }
+
+    @Test(arguments: Language.allCases)
+    func apostrophesAreTypographic(language: Language) {
+        for (label, text) in everyString(language.strings) {
+            #expect(!text.contains("'"), "\(language): \(label) has a straight apostrophe: \(text)")
+        }
+    }
+
+    @Test func frenchHasANoBreakSpaceBeforeDoublePunctuation() {
+        for (label, text) in everyString(French()) {
+            for mark in [":", ";", "?", "!", "%", "»"] {
+                #expect(!text.contains(" " + mark), "French \(label) has a breakable space before \(mark): \(text)")
+            }
+            #expect(!text.contains("« "), "French \(label) has a breakable space after «: \(text)")
+        }
+    }
+
+    @Test func englishHasNoSpaceBeforeColons() {
+        for (label, text) in everyString(English()) {
+            #expect(!text.contains(" :") && !text.contains("\u{00A0}"), "English \(label): \(text)")
+        }
+    }
+
+    /// A language copied from English and left untranslated would pass every other check.
+    @Test(arguments: Language.allCases.filter { $0 != .english })
+    func everyConstantIsTranslated(language: Language) {
+        // Words that are the same in both: product names, commands, units.
+        let sameEverywhere: Set<String> = [
+            "Claude Code", "macOS", "--version", "--help", "--json", "--grace", "--timeout", "--dry-run", "0  ok",
+            // Words French shares with English.
+            "USAGE", "OPTIONS", "App", "switches",
+        ]
+        let english = Dictionary(everyString(English()).map { ($0.label, $0.text) }, uniquingKeysWith: { first, _ in first })
+        var untranslated: [String] = []
+        for (label, text) in everyString(language.strings) where english[label] == text {
+            if !sameEverywhere.contains(text), !text.hasPrefix("status ["), !text.hasPrefix("agents ["),
+               !text.hasPrefix("awake "), !text.hasPrefix("shutdown "), !text.hasPrefix("wait ["), !text.hasPrefix("doctor ["),
+               !label.hasPrefix("sessionCount("), !label.contains("helpCommands") || !label.hasSuffix(".usage") {
+                untranslated.append("\(label) = \(text)")
+            }
+        }
+        #expect(untranslated.isEmpty, "\(language) leaves these in English: \(untranslated)")
+    }
+
+    @Test func pluralsFollowEachLanguagesRule() {
+        #expect(English().sessionCount(0) == "0 sessions")
+        #expect(English().sessionCount(1) == "1 session")
+        #expect(French().sessionCount(0) == "0 session")
+        #expect(French().sessionCount(2) == "2 sessions")
+        #expect(English().countdownSpoken(secondsLeft: 1, pending: false) == "Shutting down in 1 second")
+        #expect(French().countdownSpoken(secondsLeft: 0, pending: false) == "Extinction dans 0 seconde")
+    }
+
+    @Test func elapsedTimeIsWrittenTheSameWayInEveryLanguage() {
+        for language in Language.allCases {
+            Language.withLanguage(language) {
+                #expect(ElapsedFormatter.duration(seconds: 45) == "45 s")
+                #expect(ElapsedFormatter.duration(seconds: 720) == "12 min")
+                #expect(ElapsedFormatter.duration(seconds: 3840) == "1 h 04")
+            }
+        }
+    }
+
+    @Test func theProtocolKeepsTheEnglishReferenceTone() {
+        let english = English()
+        #expect(english.shutdownSwitchTitle == "Shut down when everyone is done")
+        #expect(english.lidAwakeSwitchTitle == "Stay awake with the lid closed")
+        #expect(english.waitingForYou == "waiting for you")
+        #expect(French().shutdownSwitchTitle == "Éteindre le Mac quand tout est fini")
+    }
+}
+
+@Suite struct LanguageResolution {
+    @Test(arguments: [
+        ("en", Language.english), ("fr", .french), ("FR", .french), ("fr-CA", .french), ("fr_FR", .french),
+        ("en-GB", .english), (" fr ", .french), ("fr_FR.UTF-8", .french),
+    ])
+    func identifiersNameALanguage(identifier: String, expected: Language) {
+        #expect(Language(identifier: identifier) == expected)
+    }
+
+    @Test(arguments: ["", "system", "de", "es-ES", "french", "zz"])
+    func otherIdentifiersNameNone(identifier: String) {
+        #expect(Language(identifier: identifier) == nil)
+    }
+
+    @Test func theEnvironmentWinsThenThePreferenceThenThePreferredList() {
+        let env = [Language.environmentKey: "fr"]
+        #expect(Language.resolve(environment: env, preference: "en", preferredLanguages: ["en-US"]) == .french)
+        #expect(Language.resolve(environment: [Language.environmentKey: "en"], preference: "fr", preferredLanguages: ["fr-FR"]) == .english)
+        #expect(Language.resolve(environment: [:], preference: "fr", preferredLanguages: ["en-US"]) == .french)
+        #expect(Language.resolve(environment: [:], preference: nil, preferredLanguages: ["fr-FR", "en-US"]) == .french)
+        #expect(Language.resolve(environment: [:], preference: nil, preferredLanguages: ["en-US", "fr-FR"]) == .english)
+    }
+
+    @Test func anUnsupportedFirstChoiceFallsThroughToTheNextSupportedOne() {
+        // German first, French second: French, as macOS would pick for a French-and-English app.
+        #expect(Language.resolve(environment: [:], preference: nil, preferredLanguages: ["de-DE", "fr-FR", "en"]) == .french)
+        #expect(Language.resolve(environment: [Language.environmentKey: "system"], preference: "", preferredLanguages: ["fr"]) == .french)
+        #expect(Language.resolve(environment: [Language.environmentKey: "de"], preference: "zz", preferredLanguages: []) == .english)
+    }
+
+    @Test func nothingSetMeansEnglish() {
+        #expect(Language.resolve(environment: [:], preference: nil, preferredLanguages: []) == .english)
+        #expect(Language.resolve(environment: [:], preference: nil, preferredLanguages: ["ja-JP"]) == .english)
+    }
+
+    @Test func theEnvironmentOverridesTheProcessResolution() {
+        #expect(Language.resolveForProcess(environment: [Language.environmentKey: "fr"]) == .french)
+        #expect(Language.resolveForProcess(environment: [Language.environmentKey: "en"]) == .english)
+    }
+
+    @Test func aScopedLanguageAppliesOnlyInsideItsScope() async {
+        #expect(Language.current == .english)
+        Language.withLanguage(.french) { #expect(Language.current == .french) }
+        await Language.withLanguage(.french) {
+            await Task.yield()
+            #expect(L10n.current.nobodyAtWork == "Personne au travail")
+        }
+        #expect(Language.current == .english)
+    }
+}
+
+@Suite struct LanguageOnTheWire {
+    @Test func aRequestCarriesItsLanguageAndKeepsItsOwnKeys() throws {
+        let line = try ControlWire.encodeLine(.armShutdown(grace: 300), language: .french)
+        #expect(String(decoding: line, as: UTF8.self).contains(#""language":"fr""#))
+        #expect(line.last == 0x0A)
+        #expect(ControlWire.language(of: line) == .french)
+        #expect(try ControlWire.decodeLine(ControlRequest.self, from: line) == .armShutdown(grace: 300))
+    }
+
+    @Test func noLanguageMeansEnglishAndTheLineIsUnchanged() throws {
+        let plain = try ControlWire.encodeLine(ControlRequest.status)
+        #expect(try ControlWire.encodeLine(.status, language: nil) == plain)
+        #expect(ControlWire.language(of: plain) == .english)
+        #expect(ControlWire.language(of: Data(#"{"command":"status","language":"de"}"#.utf8)) == .english)
+        #expect(ControlWire.language(of: Data("not json".utf8)) == .english)
+    }
+
+    @Test func machineFieldsAreTheSameInEveryLanguage() throws {
+        func object(_ language: Language) throws -> [String: Any] {
+            let report = Language.withLanguage(language) {
+                StatusReport(
+                    app: .running, snapshot: .sampleBusyNight(now: t0), now: t0, settings: Settings(lidAwake: true),
+                    policy: PolicyState(lidAwake: .holding, shutdown: .countdown(grace: 120, endsAt: t0 + 30)),
+                    power: .unknown, dryRun: false)
+            }
+            let data = try ControlWire.encodeLine(report)
+            return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        /// The object with its sentences (`detail`, `problem`, `warning`) taken out.
+        func machinePart(_ value: Any) -> Any {
+            if let dictionary = value as? [String: Any] {
+                return dictionary.filter { !["detail", "problem", "warning"].contains($0.key) }.mapValues(machinePart)
+            }
+            if let array = value as? [Any] { return array.map(machinePart) }
+            return value
+        }
+        let english = try object(.english)
+        for language in Language.allCases {
+            let other = try object(language)
+            #expect(Set(other.keys) == Set(english.keys))
+            #expect(NSDictionary(dictionary: machinePart(other) as! [String: Any]).isEqual(to: machinePart(english) as! [String: Any]))
+        }
+        #expect((english["shutdown"] as? [String: Any])?["state"] as? String == "countdown")
+    }
+}

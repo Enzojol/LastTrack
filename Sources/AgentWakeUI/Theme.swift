@@ -65,7 +65,7 @@ struct SectionLabel: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(stamp == nil ? title.lowercased() : "\(title.lowercased()), mode simulation")
+        .accessibilityLabel(L10n.current.sectionAccessibility(title, dryRun: stamp != nil))
         .accessibilityAddTraits(.isHeader)
     }
 }
