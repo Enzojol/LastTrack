@@ -1738,3 +1738,25 @@ private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Ha
     let doctor = await h.store.doctorReport()
     #expect(doctor.notes.contains(L10n.current.skippedClaudeRootNote(path: "/Volumes/External/claude")))
 }
+
+@MainActor
+@Test func notificationsCannotBeTurnedOnFromTheSocketBeforeMacOSWasAsked() async throws {
+    let notifier = TextNotifier()
+    let h = try Harness(notifier: notifier)
+    defer { h.cleanUp() }
+    let on = try ConfigAssignment(.notifications, .bool(true))
+    let refused = await h.store.respond(to: .setConfig(on))
+    #expect(!refused.ok && refused.error?.code == .refused)
+    #expect(refused.error?.message == L10n.current.notificationsNeedSettingsReply)
+    #expect(!h.store.settings.notificationsEnabled)
+    #expect(h.store.popover.showsNotificationHint, "the panel still offers them")
+    #expect(notifier.requests == 0, "the socket never asks macOS")
+
+    // Once the Settings window asked, the socket may switch them off and on again.
+    await h.store.setNotifications(true)
+    await tick(h)
+    #expect(h.store.settings.notificationsEnabled && notifier.requests == 1)
+    #expect(await h.store.respond(to: .setConfig(try ConfigAssignment(.notifications, .bool(false)))).ok)
+    #expect(await h.store.respond(to: .setConfig(on)).ok)
+    #expect(h.store.settings.notificationsEnabled && notifier.requests == 1)
+}

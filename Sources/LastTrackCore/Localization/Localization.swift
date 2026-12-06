@@ -319,6 +319,8 @@ public protocol Localization: Sendable {
     func sleepCountdownSubtitle(dryRun: Bool) -> String
     /// Reply when the action is changed while a countdown runs.
     var endActionLocked: String { get }
+    /// `config set notifications on` while macOS has not been asked: only the Settings window asks.
+    var notificationsNeedSettingsReply: String { get }
 
     // MARK: Manual hold
 

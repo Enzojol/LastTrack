@@ -496,6 +496,12 @@ final class AppStore {
         notificationAuthorization = shown
     }
 
+    /// macOS has not been asked about notifications yet (read without asking).
+    private func notificationsNotYetAsked() async -> Bool {
+        await refreshNotificationAuthorization()
+        return notificationAuthorization == .notDetermined
+    }
+
     /// The master switch in Settings. Turning it on is the one moment macOS is asked; whatever it
     /// answers, the setting follows the owner's choice and the window says plainly when macOS
     /// refuses.
@@ -906,6 +912,13 @@ final class AppStore {
             return .failure(.refused, text.endActionLocked)
         case .setLidAwake, .setKeepAwakeWhileWorking, .armShutdown, .disarmShutdown, .cancelCountdown,
              .startManualHold, .stopManualHold, .setConfig:
+            if case .setConfig(let assignment) = request, assignment.key == .notifications,
+               assignment.value == .bool(true), !settings.notificationsEnabled, await notificationsNotYetAsked() {
+                // Turned on here, nothing would ever ask macOS and every notification would be
+                // dropped while the switch says on.
+                log.log("control: notifications on refused, macOS not asked yet")
+                return .failure(.refused, text.notificationsNeedSettingsReply)
+            }
             if case .setLidAwake(true, _) = request {
                 if privilege != .installed { await refreshPrivilege() }
                 guard privilege == .installed else {

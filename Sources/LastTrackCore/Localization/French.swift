@@ -557,6 +557,8 @@ public struct French: Localization {
     }
 
     public let endActionLocked = "L’action de fin ne peut pas changer pendant le compte à rebours."
+    public let notificationsNeedSettingsReply =
+        fr("Activez les notifications la première fois dans la fenêtre Réglages : c’est là que macOS doit être interrogé.")
 
     // MARK: Manual hold
 

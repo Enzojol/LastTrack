@@ -529,6 +529,8 @@ public struct English: Localization {
     }
 
     public let endActionLocked = "The end action cannot change during the countdown."
+    public let notificationsNeedSettingsReply =
+        "Turn notifications on in the Settings window the first time: macOS must be asked there."
 
     // MARK: Manual hold
 

@@ -63,7 +63,7 @@ A manual hold lives in the app's memory only: quitting or relaunching the app en
 | `waitingPatience` | seconds, 0 to 86400 (default 600) |
 | `lidHoldCapHours` | hours, 1 to 72, or 0 for no limit (default 12): a continuous lid-closed hold longer than this is released with the state `releasedTimeLimit` |
 | `keepAwakeWhileWorking`, `keepDisplayOn`, `lockOnLidClose`, `countdownSound` | `on` or `off` (also `true`/`false`, `yes`/`no`, `1`/`0`) |
-| `notifications` | `on` or `off`. Turning it on from the CLI never asks macOS for permission: only the Settings window does (`doctor` shows the state) |
+| `notifications` | `on` or `off`. The CLI never asks macOS for permission: only the Settings window does (`doctor` shows the state). Until it has been asked there, `config set notifications on` is refused (exit 3): tell the user to turn notifications on in Settings |
 | `notifyAllDone`, `notifyWaiting`, `notifyLidReleased`, `notifyEndActionCancelled`, `notificationsHideNames` | `on` or `off` |
 | `customAgentNames` | command names to watch by their process, comma-separated (up to 16); an empty string clears the list |
 | `extraClaudeRoots` | Claude Code folders used with `CLAUDE_CONFIG_DIR`, comma-separated absolute or `~/` paths (up to 7); an empty string clears the list |
