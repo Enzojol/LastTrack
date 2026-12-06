@@ -19,11 +19,11 @@ let agentScan = AgentScan(paths: paths, processes: SystemProcessInspector())
 
 // The app keeps its settings in its own preferences domain; reading it needs no running app.
 // Inside the app bundle (the installed symlink points there) that domain is already `.standard`,
-// and Foundation refuses a suite named after the main bundle.
+// and Foundation refuses a suite named after the main bundle. A dry run has a domain of its own
+// (`CLIEnvironment.settingsDefaults`), so neither the scan nor `config list` ever uses the
+// installed app's settings as a dry-run instance's.
 @Sendable func loadSettings() -> Settings {
-    let defaults = Bundle.main.bundleIdentifier == LastTrackVersion.bundleIdentifier
-        ? .standard : UserDefaults(suiteName: LastTrackVersion.bundleIdentifier) ?? .standard
-    return Settings.load(from: defaults)
+    Settings.load(from: CLIEnvironment.settingsDefaults(paths: paths))
 }
 
 let environment = CLIEnvironment(

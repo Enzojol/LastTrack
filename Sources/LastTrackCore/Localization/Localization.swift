@@ -350,6 +350,8 @@ public protocol Localization: Sendable {
     var showOwnerAppAction: String { get }
     /// `lidHoldCapHours` of 0: "no limit"
     var noLimit: String { get }
+    /// After the lid row's scope in `lasttrack status`: "time limit 12 h", "no time limit".
+    func lidCapNote(hours: Int) -> String
     /// Footer while the display assertion is held: "display kept on: agents at work"
     var displayHeldLine: String { get }
 

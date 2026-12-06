@@ -157,6 +157,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     for error in configErrors { add("configProblem(\(error))", strings.configProblem(error)) }
     for flag in [false, true] { add("configListTitle(\(flag))", strings.configListTitle(running: flag)) }
     add("notImplementedYet", strings.notImplementedYet("hold"))
+    for hours in [0, 12] { add("lidCapNote(\(hours))", strings.lidCapNote(hours: hours)) }
     for value in [Bool?.some(true), false, nil] {
         add("passwordAfterSleep(\(String(describing: value)))", strings.passwordAfterSleep(value))
     }

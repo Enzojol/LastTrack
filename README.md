@@ -135,7 +135,9 @@ lasttrack status [--json]                     app state, switches, power reading
 lasttrack agents [--json]                     working agents and waiting sessions only
 lasttrack awake on|off [--always]             lid-closed switch (--always: not only while agents work)
 lasttrack awake idle on|off                   idle-sleep prevention while agents work (on by default)
-lasttrack shutdown arm [--grace <s>] | disarm | cancel
+lasttrack shutdown arm [--grace <s>] [--action shutdown|sleep] | disarm | cancel
+lasttrack hold on|off | for <duration> | until <HH:MM>   keep the Mac awake with no agent (30m, 2h, 1h30m)
+lasttrack config list|get <key>|set <key> <value>        the settings, as in the Settings window
 lasttrack wait [--timeout <s>]                exit 0 once no work is present
 lasttrack doctor [--json]                     sudoers rule, Apple-event permission, login item, versions
 ```
@@ -147,12 +149,15 @@ lasttrack awake on                    # keep the Mac awake lid closed, while age
 lasttrack awake on --always           # ... or until you run: lasttrack awake off
 lasttrack awake idle off              # allow idle sleep again while agents work
 lasttrack shutdown arm --grace 300    # shut down 5 minutes after the last agent finishes
+lasttrack shutdown arm --action sleep # sleep instead of shutting down, once, after the last agent
 lasttrack shutdown disarm             # change your mind
+lasttrack hold for 2h                 # keep the Mac awake for two hours, agents or not
+lasttrack config set grace 600        # change a setting; `config list` shows them all
 lasttrack wait --timeout 3600         # block until nothing is working (exit 1 on timeout)
 lasttrack doctor                      # what is installed and what is missing
 ```
 
-`lasttrack --help` prints the full usage, including how to choose the language. `status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. Commands that change a switch need the app, and start it from `~/Applications` if it is not running.
+`lasttrack --help` prints the full usage, including how to choose the language. `status`, `agents` and `wait` work without the app: the client scans by itself and reports that the app is not running. `config list` and `config get` read the settings file when it is not running. Commands that change a switch or a setting need the app, and start it from `~/Applications` if it is not running.
 
 Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 
@@ -177,6 +182,8 @@ Never test switching against the installed app. The app and the client both take
 ## Using it from an agent
 
 `scripts/install.sh` links the skill into `~/.claude/skills/lasttrack`. Once it is there, you can ask Claude Code things like "what is running right now?", "keep the Mac awake lid closed while this runs", or "shut the Mac down when everything is finished", and it will use the client. The skill sets two rules for the agent: arm the shutdown only when you explicitly asked for it, and never change a switch you did not mention. The full text is in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md).
+
+The repository is also a Claude Code plugin marketplace (`.claude-plugin/`), so once it is hosted the skill can be installed without cloning it: `/plugin marketplace add <owner>/<repo>`, then `/plugin install lasttrack@lasttrack`. The plugin carries the skill only; the app and the `lasttrack` client still come from `scripts/install.sh`.
 
 ## FAQ
 

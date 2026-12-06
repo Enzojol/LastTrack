@@ -597,6 +597,7 @@ public struct French: Localization {
     public func profileAccessibility(_ profile: String) -> String { "profil \(profile)" }
     public let showOwnerAppAction = "Afficher son app"
     public let noLimit = "sans limite"
+    public func lidCapNote(hours: Int) -> String { fr(hours == 0 ? "sans limite de durée" : "limite de \(hours) h") }
     public let displayHeldLine = fr("écran maintenu allumé : agents au travail")
 
     // MARK: Notifications

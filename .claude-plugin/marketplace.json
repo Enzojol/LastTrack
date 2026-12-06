@@ -1,0 +1,12 @@
+{
+  "name": "lasttrack",
+  "description": "The Last Track skill for Claude Code",
+  "owner": { "name": "the Last Track authors" },
+  "plugins": [
+    {
+      "name": "lasttrack",
+      "source": "./",
+      "description": "Lets an agent see which agents are working on the Mac and drive Last Track's keep-awake, sleep and shutdown switches through the lasttrack command. Needs the Last Track app installed."
+    }
+  ]
+}

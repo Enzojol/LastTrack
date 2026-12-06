@@ -69,11 +69,17 @@ enum CLIRender {
             let cancel = shutdown.pendingFallback == nil ? "" : " · \(t.pendingFallbackHint)"
             rows.append((t.rowShutdown, shutdown.detail + cancel))
         }
+        // Only while it runs: an "off" row on every status would be noise.
+        if let hold = report.manualHold, hold.active { rows.append((t.rowManualHold, hold.detail)) }
         if let lid = report.lidAwake {
-            rows.append((t.rowLidClosed, lid.enabled ? "\(lid.detail) · \(t.lidScope(lid.scope))" : lid.detail))
+            rows.append((t.rowLidClosed, lidLine(lid)))
             if let problem = lid.problem { rows.append((t.rowWarning, problem)) }
         }
-        if let idle = report.idleSleep { rows.append((t.rowIdleSleep, idleSleepLine(idle))) }
+        if let idle = report.idleSleep {
+            var line = idleSleepLine(idle)
+            if report.display?.held == true { line += " · " + t.displayHeldLine }
+            rows.append((t.rowIdleSleep, line))
+        }
         if let power = report.power { rows.append((t.rowPower, power.summary)) }
         lines += aligned(rows)
 
@@ -106,6 +112,12 @@ enum CLIRender {
         return t.shutdownHeldOff(parts.joined(separator: " · "))
     }
 
+    /// The lid row: the state, then, while the switch is on, its scope and its time limit.
+    private static func lidLine(_ lid: StatusReport.LidAwake) -> String {
+        guard lid.enabled else { return lid.detail }
+        return "\(lid.detail) · \(t.lidScope(lid.scope)) · \(t.lidCapNote(hours: lid.capHours))"
+    }
+
     /// The line for the idle-sleep state of a report.
     static func idleSleepLine(_ idle: StatusReport.IdleSleep) -> String {
         idle.prevented ? IdleAwakeState.preventedLine : idle.detail
@@ -121,8 +133,19 @@ enum CLIRender {
     /// to list; otherwise the first line is blank.
     private static func agentLines(_ report: StatusReport) -> [String] {
         var working: [Row] = []
+        // As the panel does: the tool on each row once more than one is present, the profile once
+        // sessions come from more than one Claude Code folder.
+        let tools = Set(report.sessions.map(\.tool) + report.waiting.map(\.tool))
+        let profiles = Set(report.sessions.compactMap(\.profile) + report.waiting.compactMap(\.profile))
+        func tags(tool: AgentKind, profile: String?) -> String {
+            var text = ""
+            if tools.count > 1 { text += " · " + t.agentKindBadge(tool) }
+            if profiles.count > 1, let profile { text += " · " + profile }
+            return text
+        }
         for session in report.sessions {
-            var label = clip(session.name)
+            var label = clip(session.name) + tags(tool: session.tool, profile: session.profile)
+            if session.source == .process { label += " · " + t.processOnlyNote }
             if session.suspended { label += " · \(PopoverState.SessionRow.suspendedLabel)" }
             if let shells = PopoverState.SessionRow.backgroundShellsLabel(session.activeShells) { label += " · " + shells }
             if let idle = PopoverState.SessionRow.idleShellsLabel(session.idleShells) { label += " · " + idle }
@@ -139,7 +162,7 @@ enum CLIRender {
             }
         }
         let waiting = report.waiting.map {
-            Row(label: clip($0.name), elapsed: elapsed($0.elapsedSeconds), detail: PopoverState.WaitingRow.detail)
+            Row(label: clip($0.name) + tags(tool: $0.tool, profile: $0.profile), elapsed: elapsed($0.elapsedSeconds), detail: PopoverState.WaitingRow.detail)
         }
         guard !working.isEmpty || !waiting.isEmpty else { return [] }
 
@@ -179,9 +202,47 @@ enum CLIRender {
 
     static func shutdownConfirmation(_ report: StatusReport) -> String {
         guard let shutdown = report.shutdown else { return t.unknownState(t.shutdownSwitchTitle) + "\n" }
-        var text = t.colon(t.shutdownSwitchTitle) + shutdown.detail + simulationSuffix(report) + "\n"
-        if shutdown.state != "disarmed" { text += t.shutdownArmedReminder + "\n" }
+        let title = t.endActionSwitchTitle(shutdown.endAction)
+        var text = t.colon(title) + shutdown.detail + simulationSuffix(report) + "\n"
+        if shutdown.state != "disarmed" { text += t.endActionArmedReminder(shutdown.endAction) + "\n" }
         return text
+    }
+
+    /// "Keep awake: on, 1 h 59 left" after `hold` and `hold off`.
+    static func manualHoldConfirmation(_ report: StatusReport) -> String {
+        guard let hold = report.manualHold else { return t.unknownState(t.rowManualHold) + "\n" }
+        return t.colon(t.rowManualHold) + hold.detail + simulationSuffix(report) + "\n"
+    }
+
+    // MARK: Settings
+
+    /// `config list`: the settings by window section, each with its name (what `config set` takes),
+    /// its value and its label.
+    static func configList(_ report: ConfigReport) -> String {
+        var lines = [t.configListTitle(running: report.app == .running)]
+        let rows = ConfigKey.allCases.map { key in (key, valueText(key, report)) }
+        let keyWidth = rows.map { $0.0.rawValue.count }.max() ?? 0
+        let valueWidth = rows.map { $0.1.count }.max() ?? 0
+        for section in ConfigSection.allCases {
+            lines += ["", section.title]
+            for key in section.keys {
+                let value = valueText(key, report)
+                lines.append(
+                    ("  " + key.rawValue.padding(toLength: keyWidth, withPad: " ", startingAt: 0) + "  "
+                        + value.padding(toLength: valueWidth, withPad: " ", startingAt: 0) + "  " + key.title)
+                        .trimmingTrailingSpaces())
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func valueText(_ key: ConfigKey, _ report: ConfigReport) -> String {
+        t.configValueText(key, report.value(key) ?? key.defaultValue)
+    }
+
+    /// `config get` and `config set`: "grace: 2 min".
+    static func configEntry(_ key: ConfigKey, _ value: ConfigValue, simulated: Bool = false) -> String {
+        t.colon(key.rawValue) + t.configValueText(key, value) + (simulated ? t.dryRunSuffix : "") + "\n"
     }
 
     /// "already armed (grace 2 min), --grace 10 ignored" when the reply's grace is not the one
@@ -210,6 +271,14 @@ enum CLIRender {
             ("macOS", report.macOSVersion),
             ("Claude Code", report.claudeVersion ?? t.noSession),
         ]
+        if !report.claudeRoots.isEmpty { rows.append((t.rowClaudeRoots, report.claudeRoots.joined(separator: ", "))) }
+        if let authorization = report.notificationAuthorization {
+            rows.append((t.rowNotifications, t.notificationAuthorizationStatus(authorization)))
+        }
+        // Only when macOS lets us read it without privilege.
+        if let immediately = report.passwordRequiredImmediately {
+            rows.append((t.rowPasswordAfterSleep, t.passwordAfterSleep(immediately)))
+        }
         if report.appVersion != report.cliVersion {
             rows.append((t.rowWarning, t.versionsDiffer))
         }

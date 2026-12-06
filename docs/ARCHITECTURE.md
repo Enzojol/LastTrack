@@ -127,7 +127,7 @@ A `shutdown-pending` marker records the fire time and the helper's pid. Any comm
 
 The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [SECURITY.md](../SECURITY.md)). One JSON request line in, one JSON line out. Requests: `status`, `setLidAwake`, `setKeepAwakeWhileWorking`, `armShutdown` (with an optional `action`), `disarmShutdown`, `cancelCountdown`, `startManualHold`, `stopManualHold`, `config`, `setConfig`, `doctor`. The client side lives in the same module, so `lasttrack` is a thin executable.
 
-`status`, `agents` and `wait` work without the app, because the CLI links the scanner and scans for itself, with the same providers and the saved settings (`AgentScan`). Commands that change a switch need the app and start the installed one if it is not running. The CLI never writes a power setting itself; switches change only through the app.
+`status`, `agents` and `wait` work without the app, because the CLI links the scanner and scans for itself, with the same providers and the saved settings (`AgentScan`); `config list` and `config get` read the settings file then (the dry-run domain in a dry run, `CLIEnvironment.settingsDefaults`). Commands that change a switch need the app and start the installed one if it is not running. The CLI never writes a power setting itself; switches change only through the app.
 
 ## Dry run
 
@@ -145,4 +145,5 @@ The app serves a Unix socket (`control.sock`, mode 0600, in a 0700 folder; see [
 | The popover | `LastTrackUI/` |
 | The tick and the wiring | `LastTrackApp/AppStore.swift` |
 | A setting, its range or its name in `lasttrack config` | `LastTrackCore/Config.swift`, `Settings.swift` |
+| The skill and its plugin packaging | `skill/lasttrack/SKILL.md`, `.claude-plugin/plugin.json` and `marketplace.json` (check with `claude plugin validate .`; `scripts/check-version.sh` keeps the plugin version equal to the app's) |
 | Agents other than Claude Code's own folder | `LastTrackCore/AgentProviders.swift`, then a provider in `LastTrackScan/` |

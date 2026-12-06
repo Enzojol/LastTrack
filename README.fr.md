@@ -124,7 +124,9 @@ lasttrack status [--json]                     état de l'app, interrupteurs, én
 lasttrack agents [--json]                     seulement les agents au travail et les sessions en attente
 lasttrack awake on|off [--always]             interrupteur capot fermé (--always : pas seulement pendant le travail)
 lasttrack awake idle on|off                   empêcher la veille automatique pendant le travail (activé par défaut)
-lasttrack shutdown arm [--grace <s>] | disarm | cancel
+lasttrack shutdown arm [--grace <s>] [--action shutdown|sleep] | disarm | cancel
+lasttrack hold on|off | for <durée> | until <HH:MM>      garder le Mac éveillé sans agent (30m, 2h, 1h30m)
+lasttrack config list|get <clé>|set <clé> <valeur>        les réglages, comme dans la fenêtre Réglages
 lasttrack wait [--timeout <s>]                sort avec 0 dès qu'il n'y a plus de travail
 lasttrack doctor [--json]                     règle sudoers, autorisation Apple-event, démarrage à l'ouverture, versions
 ```
@@ -136,12 +138,15 @@ lasttrack awake on                    # garder le Mac éveillé capot fermé, pe
 lasttrack awake on --always           # ... ou jusqu'à : lasttrack awake off
 lasttrack awake idle off              # autoriser de nouveau la veille pendant le travail
 lasttrack shutdown arm --grace 300    # éteindre 5 minutes après la fin du dernier agent
+lasttrack shutdown arm --action sleep # mettre en veille au lieu d'éteindre, une fois, après le dernier agent
 lasttrack shutdown disarm             # changer d'avis
+lasttrack hold for 2h                 # garder le Mac éveillé deux heures, avec ou sans agent
+lasttrack config set grace 600        # changer un réglage ; `config list` les montre tous
 lasttrack wait --timeout 3600         # bloquer jusqu'à ce que plus rien ne travaille (sortie 1 si délai dépassé)
 lasttrack doctor                      # ce qui est installé et ce qui manque
 ```
 
-`lasttrack --help` affiche l'aide complète, y compris le choix de la langue. `status`, `agents` et `wait` fonctionnent sans l'app : le client analyse par lui-même et indique que l'app ne tourne pas. Les commandes qui changent un interrupteur ont besoin de l'app, et la lancent depuis `~/Applications` si elle ne tourne pas.
+`lasttrack --help` affiche l'aide complète, y compris le choix de la langue. `status`, `agents` et `wait` fonctionnent sans l'app : le client analyse par lui-même et indique que l'app ne tourne pas. `config list` et `config get` lisent le fichier de réglages quand l'app ne tourne pas. Les commandes qui changent un interrupteur ou un réglage ont besoin de l'app, et la lancent depuis `~/Applications` si elle ne tourne pas.
 
 Codes de sortie : `0` ok, `1` app injoignable (ou `wait` a dépassé son délai), `2` usage, `3` refusé (par exemple `awake on` sans la règle sudoers), `4` une commande d'interrupteur a dépassé son délai et a peut-être été appliquée. En cas d'échec, la sortie standard reste vide et la raison va sur l'erreur standard.
 
@@ -177,6 +182,8 @@ Relancez l'app après un changement. La sortie destinée aux scripts ne change j
 ## L'utiliser depuis un agent
 
 `scripts/install.sh` lie la skill dans `~/.claude/skills/lasttrack`. Une fois en place, vous pouvez demander à Claude Code « qu'est-ce qui tourne en ce moment ? », « garde le Mac éveillé capot fermé pendant que ça tourne » ou « éteins le Mac quand tout est fini », et il utilisera le client. La skill fixe deux règles à l'agent : n'armer l'extinction que si vous l'avez demandé explicitement, et ne jamais changer un interrupteur que vous n'avez pas mentionné. Le texte complet est dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md).
+
+Le dépôt est aussi une place de marché de plugins Claude Code (`.claude-plugin/`) : une fois hébergé, la skill s'installe sans cloner le dépôt, avec `/plugin marketplace add <propriétaire>/<dépôt>` puis `/plugin install lasttrack@lasttrack`. Le plugin ne contient que la skill ; l'app et le client `lasttrack` viennent toujours de `scripts/install.sh`.
 
 ## FAQ
 

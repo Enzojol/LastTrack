@@ -60,6 +60,19 @@ public struct CLIEnvironment: Sendable {
         self.dryRun = dryRun
     }
 
+    /// Where the app keeps its settings, so the client can read them while the app is not running:
+    /// the app's own domain, or in a dry run the dry-run domain (the one `AppDependencies` opens).
+    public static func settingsDefaults(
+        paths: LastTrackPaths, mainBundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> UserDefaults {
+        if paths.dryRun {
+            return UserDefaults(suiteName: paths.overriddenSettingsSuite ?? LastTrackVersion.bundleIdentifier + ".dry-run")
+                ?? .standard
+        }
+        return mainBundleIdentifier == LastTrackVersion.bundleIdentifier
+            ? .standard : UserDefaults(suiteName: LastTrackVersion.bundleIdentifier) ?? .standard
+    }
+
     /// Opens the app bundle from `~/Applications` (or `/Applications`) through LaunchServices,
     /// without stealing focus. No shell: absolute path and an argument array.
     public static func launchInstalledApp(paths: LastTrackPaths) -> Bool {
@@ -150,16 +163,12 @@ private struct Runner {
             return change(.disarmShutdown, json: json, confirmation: CLIRender.shutdownConfirmation)
         case .shutdownCancel(let json):
             return change(.cancelCountdown, json: json, confirmation: CLIRender.shutdownConfirmation)
-        case .hold, .holdOff:
-            // F2: the control lane sends `startManualHold` / `stopManualHold` (resolving a clock
-            // time with `HoldRequest.span(now:)`) and prints the manual hold from the reply.
-            error(t.notImplementedYet("hold"))
-            return .appUnreachable
-        case .configList, .configGet, .configSet:
-            // F11: the control lane sends `config` / `setConfig`, falls back to the settings file
-            // for list and get when the app does not answer, and prints `ConfigReport`.
-            error(t.notImplementedYet("config"))
-            return .appUnreachable
+        case .hold(let request, let json): return hold(request, json: json)
+        case .holdOff(let json):
+            return change(.stopManualHold, json: json, confirmation: CLIRender.manualHoldConfirmation)
+        case .configList(let json): return configList(json: json)
+        case .configGet(let key, let json): return configGet(key, json: json)
+        case .configSet(let assignment, let json): return configSet(assignment, json: json)
         case .wait(let timeout): return wait(timeout: timeout)
         case .doctor(let json): return doctor(json: json)
         }
@@ -215,6 +224,91 @@ private struct Runner {
         }
         let snapshot = env.localSnapshot()
         return WorkRule.isWorkPresent(snapshot.summary, now: env.now(), waitingPatience: env.settings().waitingPatience)
+    }
+
+    // MARK: Settings (`config`)
+
+    /// The app's settings when it answers, else the settings file marked `notRunning`. The file
+    /// also stands in for an app older than this client, which answers a request it does not know
+    /// with `badRequest`. Any other reply that is not a settings report (an app that knows the
+    /// request but has not implemented it, a refusal) is reported as it is and ends the command.
+    private enum SettingsOutcome {
+        case report(ConfigReport)
+        case failed(CLIExitCode)
+    }
+
+    private func settingsReport(json: Bool) -> SettingsOutcome {
+        do {
+            let response = try env.client.send(.config, language: replyLanguage(json: json), timeout: env.requestTimeout)
+            if response.ok, let config = response.config { return .report(config) }
+            if response.error?.code == .badRequest { return .report(ConfigReport(app: .notRunning, settings: env.settings())) }
+            return .failed(refuse(response))
+        } catch ControlClientError.appUnreachable {
+            return .report(ConfigReport(app: .notRunning, settings: env.settings()))
+        } catch {
+            env.writeError(describe(error))
+            return .failed(.appUnreachable)
+        }
+    }
+
+    private func configList(json: Bool) -> CLIExitCode {
+        switch settingsReport(json: json) {
+        case .failed(let code): return code
+        case .report(let report): return emit(json ? .json(report) : .text(CLIRender.configList(report)))
+        }
+    }
+
+    private func configGet(_ key: ConfigKey, json: Bool) -> CLIExitCode {
+        switch settingsReport(json: json) {
+        case .failed(let code):
+            return code
+        case .report(let report):
+            // An older app that lacks a key falls back to the default rather than failing.
+            let value = report.value(key) ?? key.defaultValue
+            return emit(json ? .json(ConfigEntry(key: key, value: value)) : .text(CLIRender.configEntry(key, value)))
+        }
+    }
+
+    /// Needs the app (it validates again, applies the change on its next tick and owns the
+    /// settings file); the reply carries the setting as the app now holds it.
+    private func configSet(_ assignment: ConfigAssignment, json: Bool) -> CLIExitCode {
+        let request = ControlRequest.setConfig(assignment)
+        switch sendStartingApp(env.dryRun ? request.requiringDryRun() : request, json: json) {
+        case .success(let response):
+            guard response.ok else { return refuse(response) }
+            let value = response.config?.value(assignment.key) ?? assignment.value
+            if !env.dryRun, response.status?.dryRun == true { error(t.answeredByDryRun) }
+            let simulated = response.status?.dryRun == true
+            return emit(
+                json
+                    ? .json(ConfigEntry(key: assignment.key, value: value))
+                    : .text(CLIRender.configEntry(assignment.key, value, simulated: simulated)))
+        case .failure(let failure) where failure.timedOut:
+            // The change may have been applied: say what the settings are now, or that it is unknown.
+            error(t.timedOutCurrentState)
+            if case .report(let report) = settingsReport(json: json), let value = report.value(assignment.key) {
+                _ = emit(json ? .json(ConfigEntry(key: assignment.key, value: value)) : .text(CLIRender.configEntry(assignment.key, value)))
+            } else {
+                error(t.timedOutUnknownState)
+            }
+            return .maybeApplied
+        case .failure(let failure):
+            env.writeError(failure.message)
+            return .appUnreachable
+        }
+    }
+
+    // MARK: Manual hold
+
+    private func hold(_ request: HoldRequest, json: Bool) -> CLIExitCode {
+        guard let span = request.span(now: env.now()) else {
+            // Only an impossible clock time resolves to nothing, and the parser rejects those.
+            if case .clock(let hour, let minute) = request {
+                error(L10n.current.usageProblem(.holdClock(got: String(format: "%d:%02d", hour, minute))))
+            }
+            return .usage
+        }
+        return change(.startManualHold(span), json: json, confirmation: CLIRender.manualHoldConfirmation)
     }
 
     // MARK: Commands that need the app
@@ -277,7 +371,8 @@ private struct Runner {
     private func doctor(json: Bool) -> CLIExitCode {
         switch sendStartingApp(.doctor, json: json) {
         case .success(let response):
-            if let doctor = response.doctor, response.ok {
+            if var doctor = response.doctor, response.ok {
+                addLockNote(to: &doctor, json: json)
                 return emit(json ? .json(doctor) : .text(CLIRender.doctor(doctor)))
             }
             return refuse(response)
@@ -291,6 +386,22 @@ private struct Runner {
             }
             return .appUnreachable
         }
+    }
+
+    /// The lock-on-lid-close setting is on but macOS waits before asking for the password: the lock
+    /// would show the desktop again at once. Said in `notes` unless the app already did.
+    private func addLockNote(to doctor: inout DoctorReport, json: Bool) {
+        guard doctor.passwordRequiredImmediately == false else { return }
+        let lockOn: Bool
+        if let response = try? env.client.send(.config, timeout: env.requestTimeout), response.ok,
+           case .bool(let on)? = response.config?.value(.lockOnLidClose) {
+            lockOn = on
+        } else {
+            lockOn = env.settings().lockOnLidClose
+        }
+        // The notes are in the language the report was asked for: English with --json.
+        let note = replyLanguage(json: json).strings.lockWithoutPasswordNote
+        if lockOn, !doctor.notes.contains(note) { doctor.notes.append(note) }
     }
 
     private struct Unreachable: Error {

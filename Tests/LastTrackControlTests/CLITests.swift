@@ -450,13 +450,16 @@ import Testing
         let socket = TempSocket()
         let armed = PolicyState(shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
         let server = try startServer(on: socket) { request in
-            if case .armShutdown = request { try? await Task.sleep(for: .seconds(2)) }
+            if case .armShutdown = request { try? await Task.sleep(for: .seconds(6)) }
             return .success(sampleReport(policy: armed))
         }
         defer { server.stop() }
         let capture = Capture()
         var env = makeEnvironment(socket: socket.path, capture: capture)
-        env.requestTimeout = 0.3
+        // The same timeout covers the status read that follows the timed-out arm. Under a fully
+        // parallel test run a plain status round trip has taken more than 0.3 s, so the timeout is
+        // a full second and the arm sleeps far beyond it.
+        env.requestTimeout = 1
 
         let arguments = ["shutdown", "arm"] + (json ? ["--json"] : [])
         let code = await offThePool { [env] in CLI.run(arguments: arguments, environment: env) }
@@ -959,8 +962,7 @@ private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: Shutd
     #expect(json.contains(#""waitingHoldSeconds":null"#))
 }
 
-/// The help documents the commands of features F1, F2 and F11 in both languages, and the commands
-/// a lane has not filled yet say so without touching the app.
+/// The help documents the commands of features F1, F2 and F11 in both languages.
 @Suite struct NewCommandHelp {
     @Test(arguments: Language.allCases)
     func helpListsTheNewGrammar(language: Language) async {
@@ -975,15 +977,5 @@ private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: Shutd
         ] {
             #expect(capture.out.contains(needle), "\(language) help is missing \(needle)")
         }
-    }
-
-    @Test(arguments: [["hold", "on"], ["hold", "for", "2h"], ["config", "list"], ["config", "set", "grace", "30"]])
-    func unfilledCommandsSayNotImplementedYet(arguments: [String]) async {
-        let capture = Capture()
-        let code = await offThePool {
-            CLI.run(arguments: arguments, environment: makeEnvironment(socket: TempSocket().path, capture: capture))
-        }
-        #expect(code == CLIExitCode.appUnreachable.rawValue)
-        #expect(capture.err.contains("not implemented yet"))
     }
 }
