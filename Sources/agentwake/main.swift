@@ -1,44 +1,25 @@
 import AgentWakeControl
 import AgentWakeCore
-import AgentWakePower
 import AgentWakeScan
 import Foundation
 
-// Owner of the CLI must implement SPEC.md "Control":
-//   agentwake status [--json]       StatusReport from the app, else scan locally with
-//                                   SessionScanner(paths: .current, processes: SystemProcessInspector())
-//                                   and print StatusReport(app: .notRunning, ...)
-//   agentwake agents [--json]       the report's sessions and waiting lists only
-//   agentwake awake on|off [--always]
-//   agentwake shutdown arm [--grace <seconds>] | disarm | cancel
-//   agentwake wait [--timeout <seconds>]   poll until !WorkRule.isWorkPresent, exit 0
-//   agentwake doctor
-// --json prints exactly one line from ControlWire.encodeLine. Human output is French.
-// Switch commands go through ControlClient(socketPath: AgentWakePaths.current.controlSocket);
-// when unreachable, start the installed app and retry, else exit CLIExitCode.appUnreachable.
-// Exit codes: CLIExitCode (0 ok, 1 app unreachable, 2 usage, 3 refused, see ControlErrorCode.exitCode).
+// Thin shell around AgentWakeControl.CLI: the command logic lives there so the tests can drive it.
+// Without the app, status/agents/wait scan Claude Code's own files through AgentWakeScan.
 
-let usage = """
-    usage: agentwake status [--json]
-           agentwake agents [--json]
-           agentwake awake on|off [--always]
-           agentwake shutdown arm [--grace <secondes>] | disarm | cancel
-           agentwake wait [--timeout <secondes>]
-           agentwake doctor
-           agentwake --version
+let paths = AgentWakePaths.current
+let scanner = SessionScanner(paths: paths, processes: SystemProcessInspector())
 
-    """
+let environment = CLIEnvironment(
+    client: ControlClient(socketPath: paths.controlSocket),
+    localSnapshot: { scanner.scan() },
+    // The app keeps its settings in its own preferences domain; reading it needs no running app.
+    settings: { Settings.load(from: UserDefaults(suiteName: AgentWakeVersion.bundleIdentifier) ?? .standard) },
+    launchApp: { CLIEnvironment.launchInstalledApp(paths: paths) },
+    write: { FileHandle.standardOutput.write(Data($0.utf8)) },
+    writeError: { FileHandle.standardError.write(Data($0.utf8)) },
+    macOSVersion: {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }())
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-
-switch arguments.first {
-case "--version", "version":
-    print("agentwake \(AgentWakeVersion.current)")
-    exit(CLIExitCode.ok.rawValue)
-case "status", "agents", "awake", "shutdown", "wait", "doctor":
-    FileHandle.standardError.write(Data("agentwake : commande pas encore disponible.\n".utf8))
-    exit(CLIExitCode.appUnreachable.rawValue)
-default:
-    FileHandle.standardError.write(Data(usage.utf8))
-    exit(CLIExitCode.usage.rawValue)
-}
+exit(CLI.run(arguments: Array(CommandLine.arguments.dropFirst()), environment: environment))
