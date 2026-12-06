@@ -85,3 +85,8 @@ import Testing
     let view = CountdownPanelView(secondsLeft: 3, kind: .endAction(.sleep), onCancel: {})
     #expect(!view.pending, "the end action's own countdown, not the follow-up")
 }
+
+@Test func theAlertsMarginHoldsItsWholeShadow() {
+    #expect(Metrics.alertMargin >= 2 * Metrics.alertShadowRadius + Metrics.alertShadowOffset)
+    #expect(CountdownPanelView.width == Metrics.alertWidth + 2 * Metrics.alertMargin)
+}

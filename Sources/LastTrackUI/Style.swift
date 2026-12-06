@@ -130,12 +130,15 @@ enum Metrics {
     /// Past this height the agent list scrolls.
     static let listMaxHeight: CGFloat = 360
 
-    /// The countdown alert, its corner, its inner padding, and the transparent margin around it
-    /// that holds its shadow.
+    /// The countdown alert, its corner and its inner padding.
     static let alertWidth: CGFloat = 380
     static let alertRadius: CGFloat = 28
     static let alertPadding: CGFloat = 22
-    static let alertMargin: CGFloat = 28
+    /// The alert's shadow, and the margin that holds all of it: twice the blur radius plus the
+    /// offset, so the window's edge never cuts the shadow.
+    static let alertShadowRadius: CGFloat = 14
+    static let alertShadowOffset: CGFloat = 6
+    static let alertMargin: CGFloat = 2 * alertShadowRadius + alertShadowOffset
 
     /// The Settings window.
     static let settingsWidth: CGFloat = 500

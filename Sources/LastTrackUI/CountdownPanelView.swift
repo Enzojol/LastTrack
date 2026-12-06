@@ -149,7 +149,7 @@ public struct CountdownPanelView: View {
     private var shadow: some View {
         surface
             .fill(.black)
-            .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.4), radius: Metrics.alertShadowRadius, y: Metrics.alertShadowOffset)
             .mask {
                 ZStack {
                     Rectangle().padding(-Metrics.alertMargin)
