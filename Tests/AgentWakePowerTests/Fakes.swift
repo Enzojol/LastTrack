@@ -23,14 +23,20 @@ final class RecordingRunner: CommandRunning {
     let results: [ExternalCommand: CommandResult]
     /// Called after a successful `run`, e.g. to make the fake probe follow a pmset write.
     let onRun: @Sendable (ExternalCommand) -> Void
+    /// A command that blocks: `run` signals `gateEntered`, then waits for `gateRelease`.
+    let gate: ExternalCommand?
+    let gateEntered = DispatchSemaphore(value: 0)
+    let gateRelease = DispatchSemaphore(value: 0)
 
     init(
         clock: ManualWallClock = ManualWallClock(Date(timeIntervalSince1970: 0)),
         results: [ExternalCommand: CommandResult] = [:],
+        gate: ExternalCommand? = nil,
         onRun: @escaping @Sendable (ExternalCommand) -> Void = { _ in }
     ) {
         self.clock = clock
         self.results = results
+        self.gate = gate
         self.onRun = onRun
     }
 
@@ -42,6 +48,10 @@ final class RecordingRunner: CommandRunning {
     func run(_ command: ExternalCommand) -> CommandResult {
         let now = clock.now()
         state.withLock { $0.calls.append(Call(at: now, command: command)) }
+        if command == gate {
+            gateEntered.signal()
+            gateRelease.wait()
+        }
         let result = results[command] ?? CommandResult(status: 0)
         if result.succeeded { onRun(command) }
         return result
@@ -158,15 +168,15 @@ struct ControllerRig {
     /// `followWrites`: a successful pmset write updates the fake IORegistry value.
     init(
         sleepDisabled: Bool? = false, results: [ExternalCommand: CommandResult] = [:], followWrites: Bool = true,
-        userName: String = "alice"
+        userName: String = "alice", gate: ExternalCommand? = nil
     ) throws {
         paths = try temporaryPaths()
         let probe = FakeProbe(.init(sleepDisabled: sleepDisabled, lidClosed: false))
         self.probe = probe
-        runner = RecordingRunner(results: results) { command in
+        runner = RecordingRunner(results: results, gate: gate) { command in
             guard followWrites else { return }
-            if command == PowerCommands.setSleepDisabled(true) { probe.setSleepDisabled(true) }
-            if command == PowerCommands.setSleepDisabled(false) { probe.setSleepDisabled(false) }
+            if command.argv == PowerCommands.setSleepDisabled(true).argv { probe.setSleepDisabled(true) }
+            if command.argv == PowerCommands.setSleepDisabled(false).argv { probe.setSleepDisabled(false) }
         }
         assertions = FakeAssertions()
         log = MemoryEventLog()

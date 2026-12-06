@@ -54,6 +54,11 @@ public final class DryRunPowerController: PowerControlling {
         state.withLock { $0.assertionHeld = held }
     }
 
+    public func releaseForQuit() throws {
+        log.log("dry-run: release for quit: \(PowerCommands.setSleepDisabled(false).commandLine) if owned")
+        state.withLock { $0.readings.sleepDisabled = false }
+    }
+
     public func reconcileAtLaunch(wantSleepDisabled: Bool) throws {
         log.log("dry-run: reconcile at launch, want SleepDisabled \(wantSleepDisabled ? 1 : 0)")
     }

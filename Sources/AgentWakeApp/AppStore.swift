@@ -121,14 +121,13 @@ final class AppStore {
         server?.stop()
         server = nil
         countdown.hide()
-        let flag = dependencies.paths.sleepDisabledOwnershipFlag.path(percentEncoded: false)
-        if policy.sleepDisabledRequested || FileManager.default.fileExists(atPath: flag) {
-            do {
-                let write = try dependencies.power.setSleepDisabled(false)
-                if write.isMismatch { log.log("quit: SleepDisabled still reads 1 after the reset") }
-            } catch {
-                log.log("quit: SleepDisabled reset failed: \(error)")
-            }
+        // Unconditional: it latches the controller so an acquire still in flight on a detached
+        // task is refused or undone, and it is a no-op when nothing is owned. It blocks the main
+        // thread until such an acquire ends, which the command deadlines bound.
+        do {
+            try dependencies.power.releaseForQuit()
+        } catch {
+            log.log("quit: SleepDisabled reset failed: \(error)")
         }
         if policy.idleAssertionHeld {
             try? dependencies.power.setIdleAssertion(false)

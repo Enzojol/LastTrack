@@ -72,6 +72,65 @@ import Testing
         #expect(rig.log.lines.contains("SleepDisabled mismatch: asked 1, reads 0"))
     }
 
+    // MARK: Quit during a write
+
+    @Test func quittingDuringAnAcquireWaitsForItAndEndsAtZero() throws {
+        let rig = try ControllerRig(gate: PowerCommands.setSleepDisabled(true))
+        let controller = rig.controller
+        let acquireDone = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            _ = try? controller.setSleepDisabled(true)
+            acquireDone.signal()
+        }
+        rig.runner.gateEntered.wait()
+
+        let quitDone = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            try? controller.releaseForQuit()
+            quitDone.signal()
+        }
+        #expect(quitDone.wait(timeout: .now() + 0.2) == .timedOut, "the quit waits for the acquire in flight")
+        rig.runner.gateRelease.signal()
+        acquireDone.wait()
+        quitDone.wait()
+
+        #expect(rig.probe.sleepDisabled() == false)
+        #expect(!rig.flagExists)
+        #expect(rig.runner.commands.last == PowerCommands.setSleepDisabled(false).withTimeout(PowerCommands.quitTimeout))
+    }
+
+    @Test func anAcquireAfterTheQuitIsRefusedWithoutTouchingAnything() throws {
+        let rig = try ControllerRig()
+        try rig.controller.releaseForQuit()
+
+        let write = try rig.controller.setSleepDisabled(true)
+
+        #expect(!write.actual)
+        #expect(rig.runner.commands.isEmpty)
+        #expect(rig.runner.spawned.isEmpty)
+        #expect(!rig.flagExists)
+        #expect(rig.probe.sleepDisabled() == false)
+    }
+
+    @Test func theQuitKeepsTheFlagUntilTheFinalReadShowsZero() throws {
+        let rig = try ControllerRig(followWrites: false)
+        try rig.createFlag()
+        rig.probe.setSleepDisabled(true)
+
+        try rig.controller.releaseForQuit()
+
+        #expect(rig.flagExists, "still reads 1: the watchdog or a later launch must still reset it")
+        rig.probe.setSleepDisabled(false)
+        try rig.controller.releaseForQuit()
+        #expect(!rig.flagExists)
+    }
+
+    @Test func quittingWithNothingOwnedRunsNothing() throws {
+        let rig = try ControllerRig()
+        try rig.controller.releaseForQuit()
+        #expect(rig.runner.commands.isEmpty)
+    }
+
     // MARK: Launch-time reset rule
 
     @Test func launchResetsAnOwnedOneThatIsNotWanted() throws {

@@ -51,7 +51,9 @@ public struct SystemPowerEnvironment: Sendable {
 /// - `setIdleAssertion`: one `PreventUserIdleSystemSleep` assertion, created or released once.
 /// - `reconcileAtLaunch`: flag present and 1 not wanted -> write 0 (or just drop a flag already moot).
 /// - `installPrivilegeRule` / `removePrivilegeRule`: the single administrator prompt.
-/// The app resets to 0 on quit and SIGTERM by calling `setSleepDisabled(false)`.
+/// - `releaseForQuit`: latches the controller closed (every later acquire is refused), then resets.
+/// Every write holds one lock, so a quit that lands during an acquire waits for it and then resets.
+/// The app calls `releaseForQuit` on quit and SIGTERM.
 public final class SystemPowerController: PowerControlling {
     public let paths: AgentWakePaths
     public let log: any EventLogging
@@ -62,6 +64,11 @@ public final class SystemPowerController: PowerControlling {
         var assertionID: UInt32?
     }
     private let state = Mutex(State())
+    /// Serialises every SleepDisabled write (acquire, release, launch reconcile, the flag part of
+    /// the rule removal, shutdown tier 1). The value is `closed`: set at quit, after which acquire
+    /// is refused. Separate from `state` because Mutex is not recursive and the watchdog helpers
+    /// take `state`.
+    private let writeLock = Mutex(false)
 
     public static let assertionName = "AgentWake : capot fermé"
 
@@ -95,10 +102,24 @@ public final class SystemPowerController: PowerControlling {
     }
 
     public func setSleepDisabled(_ disabled: Bool) throws -> SleepDisabledWrite {
-        disabled ? try acquire() : try release()
+        try writeLock.withLock { closed in
+            disabled ? try acquire(closed: closed) : try release(command: PowerCommands.setSleepDisabled(false))
+        }
     }
 
-    private func acquire() throws -> SleepDisabledWrite {
+    public func releaseForQuit() throws {
+        try writeLock.withLock { closed in
+            closed = true
+            _ = try release(command: PowerCommands.setSleepDisabled(false).withTimeout(PowerCommands.quitTimeout))
+        }
+    }
+
+    /// Caller holds `writeLock`.
+    private func acquire(closed: Bool) throws -> SleepDisabledWrite {
+        if closed {
+            log.log("SleepDisabled 1 refused: AgentWake is quitting")
+            return SleepDisabledWrite(requested: true, actual: environment.probe.sleepDisabled() ?? false, dryRun: false)
+        }
         let owned = ownsSleepDisabled
         if !owned, environment.probe.sleepDisabled() == true {
             log.log("SleepDisabled is already 1 and was not set by AgentWake: left as is")
@@ -119,14 +140,15 @@ public final class SystemPowerController: PowerControlling {
         return SleepDisabledWrite(requested: true, actual: actual, dryRun: false)
     }
 
-    private func release() throws -> SleepDisabledWrite {
+    /// Caller holds `writeLock`. The flag goes only once the final read shows 0.
+    private func release(command: ExternalCommand) throws -> SleepDisabledWrite {
         guard ownsSleepDisabled else {
             let actual = environment.probe.sleepDisabled() ?? false
             if actual { log.log("SleepDisabled is 1 but was not set by AgentWake: left as is") }
             stopWatchdog()
             return SleepDisabledWrite(requested: false, actual: actual, dryRun: false)
         }
-        try runSudo(PowerCommands.setSleepDisabled(false))
+        try runSudo(command)
         let actual = readBack(expecting: false)
         if !actual {
             removeFlag()
@@ -137,6 +159,11 @@ public final class SystemPowerController: PowerControlling {
     }
 
     public func reconcileAtLaunch(wantSleepDisabled: Bool) throws {
+        try writeLock.withLock { _ in try reconcile(wantSleepDisabled: wantSleepDisabled) }
+    }
+
+    /// Caller holds `writeLock`.
+    private func reconcile(wantSleepDisabled: Bool) throws {
         guard ownsSleepDisabled else {
             if environment.probe.sleepDisabled() == true {
                 log.log("launch: SleepDisabled is 1 without the ownership flag, not ours, left as is")
@@ -150,7 +177,7 @@ public final class SystemPowerController: PowerControlling {
             return
         }
         log.log("launch: resetting SleepDisabled left at 1 by a previous run")
-        _ = try release()
+        _ = try release(command: PowerCommands.setSleepDisabled(false))
     }
 
     /// Polls IORegistry until it shows the requested value; returns what it last saw.
@@ -255,12 +282,16 @@ public final class SystemPowerController: PowerControlling {
         }
     }
 
+    /// The prompt itself runs outside `writeLock` (it stays open while the owner reads it); the
+    /// flag and watchdog cleanup after it takes the lock.
     public func removePrivilegeRule() throws {
-        let owned = ownsSleepDisabled
+        let owned = writeLock.withLock { _ in ownsSleepDisabled }
         try runAdministratorPrompt(SudoersRule.removeScript(resetSleepDisabled: owned), prompt: PrivilegePromptWording.remove)
         if owned {
-            removeFlag()
-            stopWatchdog()
+            writeLock.withLock { _ in
+                removeFlag()
+                stopWatchdog()
+            }
         }
         log.log("sudoers rule removed")
     }

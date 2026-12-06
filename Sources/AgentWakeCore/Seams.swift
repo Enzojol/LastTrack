@@ -124,6 +124,9 @@ public protocol PowerControlling: PowerReading {
     func setIdleAssertion(_ held: Bool) throws
     /// At launch: if we own `SleepDisabled = 1` and do not want it, reset it to 0.
     func reconcileAtLaunch(wantSleepDisabled: Bool) throws
+    /// At quit: from now on refuse every acquire, then reset an owned `SleepDisabled = 1`. Waits for
+    /// a write already in flight, so a quit during an acquire still ends at 0.
+    func releaseForQuit() throws
     /// Installs the sudoers rule through the single administrator prompt.
     func installPrivilegeRule() throws
     /// Removes the sudoers rule through the same prompt.
