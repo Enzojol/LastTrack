@@ -244,7 +244,9 @@ import Testing
 
     @Test func aClientThatConnectsAndGoesSilentDoesNotBlockOthers() async throws {
         let socket = TempSocket()
-        let server = ControlServer(socketPath: socket.path, connectionTimeout: 0.5) { _, _ in .success(sampleReport()) }
+        // The margin between the timeout and the limit below is wide on purpose: under a fully
+        // parallel test run a plain status round trip has taken more than 0.4 s.
+        let server = ControlServer(socketPath: socket.path, connectionTimeout: 2) { _, _ in .success(sampleReport()) }
         try server.start()
         defer { server.stop() }
 
@@ -253,11 +255,11 @@ import Testing
 
         let started = ContinuousClock.now
         #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status).ok)
-        #expect(started.duration(to: .now) < .milliseconds(400))
+        #expect(started.duration(to: .now) < .seconds(1))
 
         // The silent one is told off after the connection timeout, then dropped.
         let reply = await offThePool {
-            SocketSupport.readLine(fd: silent, maxBytes: 4096, deadline: SocketSupport.deadline(after: 3))
+            SocketSupport.readLine(fd: silent, maxBytes: 4096, deadline: SocketSupport.deadline(after: 5))
         }
         guard case .line(let data) = reply else {
             Issue.record("expected a bad-request line, got \(reply)")
