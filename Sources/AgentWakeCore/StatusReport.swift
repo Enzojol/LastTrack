@@ -16,7 +16,7 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///   "generatedAt": "2026-12-06T02:00:00Z",
 ///   "dryRun": false | null,
 ///   "work": {"present": true, "agentCount": 11, "sessionCount": 2, "waitingCount": 1,
-///            "uncertainCount": 0, "scanFailed": false},
+///            "uncertainCount": 0, "scanFailed": false, "waitingHoldSeconds": 420 | null},
 ///   "lidAwake": {"enabled": true, "scope": "agents" | "always",
 ///                "state": "off" | "needsPermission" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
 ///                "detail": "actif", "problem": null | "..."} | null,
@@ -66,10 +66,13 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var uncertainCount: Int
         /// The sessions could not be read: the shutdown is held off.
         public var scanFailed: Bool
+        /// Seconds until the last waiting session stops counting as work (`waitingPatience` minus
+        /// how long it has waited), null when no waiting session counts.
+        public var waitingHoldSeconds: Int?
 
         public init(
             present: Bool, agentCount: Int, sessionCount: Int, waitingCount: Int, uncertainCount: Int = 0,
-            scanFailed: Bool = false
+            scanFailed: Bool = false, waitingHoldSeconds: Int? = nil
         ) {
             self.present = present
             self.agentCount = agentCount
@@ -77,6 +80,22 @@ public struct StatusReport: Codable, Equatable, Sendable {
             self.waitingCount = waitingCount
             self.uncertainCount = uncertainCount
             self.scanFailed = scanFailed
+            self.waitingHoldSeconds = waitingHoldSeconds
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case present, agentCount, sessionCount, waitingCount, uncertainCount, scanFailed, waitingHoldSeconds
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(present, forKey: .present)
+            try c.encode(agentCount, forKey: .agentCount)
+            try c.encode(sessionCount, forKey: .sessionCount)
+            try c.encode(waitingCount, forKey: .waitingCount)
+            try c.encode(uncertainCount, forKey: .uncertainCount)
+            try c.encode(scanFailed, forKey: .scanFailed)
+            try c.encode(waitingHoldSeconds, forKey: .waitingHoldSeconds)
         }
     }
 
@@ -291,7 +310,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
             sessionCount: snapshot.workingSessions.count,
             waitingCount: snapshot.waitingSessions.count,
             uncertainCount: snapshot.uncertainCount,
-            scanFailed: snapshot.scanFailed)
+            scanFailed: snapshot.scanFailed,
+            waitingHoldSeconds: WaitingHold.secondsLeft(snapshot.summary, now: now, waitingPatience: settings.waitingPatience))
         if let policy {
             lidAwake = LidAwake(
                 enabled: policy.lidAwake.switchIsOn, scope: settings.lidAwakeScope,
@@ -307,7 +327,9 @@ public struct StatusReport: Codable, Equatable, Sendable {
             }
             var secondsLeft: Int?
             if case .countdown(let left) = display { secondsLeft = left }
-            shutdown = Shutdown(state: display.code, detail: display.detail, graceSeconds: grace, secondsLeft: secondsLeft)
+            let detail = WaitingHold.shutdownDetail(
+                policy.shutdown, agentCount: work.agentCount, secondsLeft: work.waitingHoldSeconds) ?? display.detail
+            shutdown = Shutdown(state: display.code, detail: detail, graceSeconds: grace, secondsLeft: secondsLeft)
             if let pending = pendingShutdown, policy.shutdown == .disarmed {
                 shutdown?.detail = pending.detail(now: now)
                 shutdown?.pendingFallback = Shutdown.PendingFallback(pid: pending.helper?.pid, firedAt: pending.firedAt)

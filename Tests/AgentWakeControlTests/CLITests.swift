@@ -706,3 +706,36 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
     #expect(text.contains("dev server · 1 commande en arrière-plan · 1 commande inactive (ignorée pour la veille)"))
     #expect(text.contains("paused · suspendue"))
 }
+
+private func waitingOnlyReport(waitingFor seconds: TimeInterval, shutdown: ShutdownState) -> StatusReport {
+    let snapshot = Snapshot(takenAt: referenceDate, sessions: [
+        AgentSession(
+            id: "w", pid: 3, name: "Gym tracker", status: .waiting, since: referenceDate - seconds, cwd: "/w",
+            waitingFor: "input needed"),
+    ])
+    return sampleReport(snapshot: snapshot, policy: PolicyState(shutdown: shutdown))
+}
+
+@Test func statusExplainsTheWaitWhenAWaitingSessionAloneHoldsTheWork() throws {
+    let report = waitingOnlyReport(waitingFor: 180, shutdown: .armed(grace: 120, workSeen: true, idleSince: nil))
+    #expect(report.work.waitingHoldSeconds == 420)
+    let text = CLIRender.status(report)
+    #expect(text.contains("Travail      Personne au travail · 1 session en attente (encore 7 min)"))
+    #expect(text.contains("Extinction   armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min"))
+    #expect(report.shutdown?.state == "armed")
+
+    let json = String(decoding: try ControlWire.encodeLine(report), as: UTF8.self)
+    #expect(json.contains(#""waitingHoldSeconds":420"#))
+}
+
+@Test func statusKeepsItsStringsWhenNoWaitingSessionHoldsTheWork() throws {
+    let report = waitingOnlyReport(waitingFor: 900, shutdown: .armed(grace: 120, workSeen: true, idleSince: referenceDate - 30))
+    #expect(report.work.waitingHoldSeconds == nil)
+    let text = CLIRender.status(report)
+    #expect(text.contains("Travail      Personne au travail\n"))
+    #expect(text.contains("Extinction   armé, extinction 2 min après le dernier agent"))
+    let busy = CLIRender.status(sampleReport())
+    #expect(busy.contains("12 agents au travail · 2 sessions"))
+    let json = String(decoding: try ControlWire.encodeLine(report), as: UTF8.self)
+    #expect(json.contains(#""waitingHoldSeconds":null"#))
+}

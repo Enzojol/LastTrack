@@ -224,6 +224,41 @@ public struct PolicyStep: Equatable, Sendable {
     }
 }
 
+/// Work present only because sessions are waiting for the user (no agent at work): display
+/// helpers that say how much longer the shutdown waits for them (`Settings.waitingPatience`).
+public enum WaitingHold {
+    /// Seconds until the last waiting session stops counting as work, nil when none counts.
+    public static func secondsLeft(_ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval) -> Int? {
+        summary.waiting
+            .map { waitingPatience - now.timeIntervalSince($0.since) }
+            .filter { $0 > 0 }
+            .max()
+            .map { max(0, Int($0.rounded(.up))) }
+    }
+
+    /// "12 min", rounded up; "45 s" under a minute.
+    public static func remaining(_ seconds: Int) -> String {
+        seconds < 60 ? "\(max(0, seconds)) s" : "\((seconds + 59) / 60) min"
+    }
+
+    /// "Personne au travail · 1 session en attente (encore 7 min)".
+    public static func headline(waitingSessions: Int, secondsLeft: Int) -> String {
+        let count = max(1, waitingSessions)
+        return "Personne au travail · \(count) \(Wording.plural(count, "session")) en attente (encore \(remaining(secondsLeft)))"
+    }
+
+    /// "armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min".
+    public static func shutdownDetail(grace: TimeInterval, secondsLeft: Int) -> String {
+        "armé, attend la fin de l’attente (encore \(remaining(secondsLeft))), puis extinction après \(ElapsedFormatter.duration(seconds: grace))"
+    }
+
+    /// The shutdown line while armed and held only by waiting sessions; nil in every other case.
+    public static func shutdownDetail(_ state: ShutdownState, agentCount: Int, secondsLeft: Int?) -> String? {
+        guard agentCount == 0, let secondsLeft, case .armed(let grace, true, nil) = state else { return nil }
+        return shutdownDetail(grace: grace, secondsLeft: secondsLeft)
+    }
+}
+
 /// Shutdown switch line, derived from `ShutdownState` and the current time.
 public enum ShutdownDisplay: Equatable, Sendable {
     case disarmed

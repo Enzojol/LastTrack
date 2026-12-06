@@ -100,10 +100,12 @@ enum CLIRender {
 
     private static func workLine(_ report: StatusReport) -> String {
         let count = report.work.agentCount
+        if count == 0, report.work.present, let left = report.work.waitingHoldSeconds, report.work.waitingCount > 0 {
+            return WaitingHold.headline(waitingSessions: report.work.waitingCount, secondsLeft: left)
+        }
         var line = switch count {
         case 0: "Personne au travail"
-        case 1: "1 agent au travail"
-        default: "\(count) agents au travail"
+        default: "\(count) \(Wording.plural(count, "agent")) au travail"
         }
         if count > 0 {
             let sessions = report.work.sessionCount

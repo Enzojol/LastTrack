@@ -10,7 +10,7 @@ struct SwitchesSection: View {
         VStack(spacing: 0) {
             SwitchRow(
                 title: Wording.shutdownSwitchTitle,
-                detail: state.pendingShutdownDetail ?? state.shutdown.detail,
+                detail: state.pendingShutdownDetail ?? state.shutdownDetail,
                 isOn: state.shutdown.switchIsOn,
                 dimmed: false,
                 emphasis: state.pendingShutdownDetail == nil ? shutdownEmphasis : .lit,

@@ -53,7 +53,7 @@ public struct PopoverActions: Sendable {
 /// `hiddenChildrenLabel` row) and `state.waiting` (muted, `PopoverState.WaitingRow.detail`), max
 /// about 360 pt then scroll, elapsed ticking every second with `TimelineView` and
 /// `ElapsedFormatter`, monospaced tabular digits; the two large custom slider switches titled
-/// `Wording.shutdownSwitchTitle` / `Wording.lidAwakeSwitchTitle` with `state.shutdown.detail` /
+/// `Wording.shutdownSwitchTitle` / `Wording.lidAwakeSwitchTitle` with `state.shutdownDetail` /
 /// `state.lidAwake.detail` under them (tapping `.needsPermission` calls `requestPermission`);
 /// `state.controlSocketProblem` above the footer when set; the footer with `state.idleSleepLine` when set, `state.power.frenchSummary` and a menu
 /// (`Wording.keepAwakeWhileWorking`, `Wording.launchAtLogin`, `Wording.quit`).

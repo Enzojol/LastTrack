@@ -1,7 +1,8 @@
 import AgentWakeCore
 import SwiftUI
 
-/// Working sessions with their subagents, then waiting sessions. Scrolls past about 360 pt.
+/// Working sessions with their subagents (and their note: suspended, background shells), then
+/// waiting sessions. Scrolls past about 360 pt.
 /// One timeline drives every elapsed time in the list.
 struct AgentList: View {
     let state: PopoverState
@@ -71,8 +72,7 @@ private struct SessionRowView: View {
             }
             .frame(minHeight: 24)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                "\(row.name), \(row.note.map { "\($0), " } ?? "")au travail depuis \(ElapsedFormatter.string(from: row.since, to: now))")
+            .accessibilityLabel(row.accessibilityLabel(now: now))
 
             if let note = row.note {
                 Text(note)

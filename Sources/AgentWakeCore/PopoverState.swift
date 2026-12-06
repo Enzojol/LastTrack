@@ -66,11 +66,15 @@ public struct PopoverState: Equatable, Sendable {
         public var suspended: Bool
         /// Background shells ignored for the holds (no CPU for a long while).
         public var idleShellCount: Int
+        /// The session's own status: an idle or unknown one is working through its children or shells.
+        public var status: SessionStatus
 
         public init(
             id: String, name: String, since: Date, children: [ChildRow] = [], hiddenChildCount: Int = 0,
-            backgroundShellCount: Int = 0, suspended: Bool = false, idleShellCount: Int = 0
+            backgroundShellCount: Int = 0, suspended: Bool = false, idleShellCount: Int = 0,
+            status: SessionStatus = .busy
         ) {
+            self.status = status
             self.suspended = suspended
             self.idleShellCount = idleShellCount
             self.id = id
@@ -85,11 +89,43 @@ public struct PopoverState: Equatable, Sendable {
         public var note: String? {
             var parts: [String] = []
             if suspended { parts.append(Self.suspendedLabel) }
+            if let shells = Self.backgroundShellsLabel(activeShellCount) { parts.append(shells) }
             if let idle = Self.idleShellsLabel(idleShellCount) { parts.append(idle) }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
 
+        /// Background shells that count as activity; with `idleShellCount` they make up
+        /// `backgroundShellCount`, so the note never counts a shell twice (as the CLI).
+        public var activeShellCount: Int { max(0, backgroundShellCount - idleShellCount) }
+
+        /// Idle or unknown, no subagent, background shells only: since the session went idle, not
+        /// since work began, so VoiceOver says "inactive depuis".
+        var worksThroughShellsOnly: Bool {
+            (status == .idle || status == .unknown) && children.isEmpty && hiddenChildCount == 0 && backgroundShellCount > 0
+        }
+
+        /// VoiceOver label of the row: "nom, note, au travail depuis 12 min", or for a session
+        /// working through background shells only "nom, inactive depuis 12 min, 2 commandes en
+        /// arrière-plan".
+        public func accessibilityLabel(now: Date) -> String {
+            let elapsed = ElapsedFormatter.string(from: since, to: now)
+            guard worksThroughShellsOnly else {
+                return "\(name), \(note.map { "\($0), " } ?? "")au travail depuis \(elapsed)"
+            }
+            var parts = [name]
+            if suspended { parts.append(Self.suspendedLabel) }
+            parts.append("inactive depuis \(elapsed)")
+            if let shells = Self.backgroundShellsLabel(activeShellCount) { parts.append(shells) }
+            if let idle = Self.idleShellsLabel(idleShellCount) { parts.append(idle) }
+            return parts.joined(separator: ", ")
+        }
+
         public static let suspendedLabel = "suspendue"
+
+        /// "1 commande en arrière-plan", nil for none.
+        public static func backgroundShellsLabel(_ count: Int) -> String? {
+            count < 1 ? nil : "\(count) \(Wording.plural(count, "commande")) en arrière-plan"
+        }
 
         /// "1 commande inactive (ignorée pour la veille)", nil for none.
         public static func idleShellsLabel(_ count: Int) -> String? {
@@ -142,6 +178,9 @@ public struct PopoverState: Equatable, Sendable {
     public var keepAwakeWhileWorking: Bool
     /// `StuckAwake`: the lid row says the Mac cannot sleep and offers the reset prompt.
     public var sleepDisabledStuck: Bool
+    /// Seconds until the last waiting session stops counting as work, nil when none counts
+    /// (see `WaitingHold`).
+    public var waitingHoldSeconds: Int?
     /// Shown above the footer when the control socket could not be opened (the app keeps running
     /// without it); nil when it answers.
     public var controlSocketProblem: String?
@@ -155,8 +194,9 @@ public struct PopoverState: Equatable, Sendable {
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingShutdownDetail: String? = nil,
         automationConsentLine: String? = nil, idleSleepLine: String? = nil, keepAwakeWhileWorking: Bool = true,
-        sleepDisabledStuck: Bool = false, controlSocketProblem: String? = nil
+        sleepDisabledStuck: Bool = false, controlSocketProblem: String? = nil, waitingHoldSeconds: Int? = nil
     ) {
+        self.waitingHoldSeconds = waitingHoldSeconds
         self.sleepDisabledStuck = sleepDisabledStuck
         self.controlSocketProblem = controlSocketProblem
         self.idleSleepLine = idleSleepLine
@@ -204,7 +244,11 @@ public struct PopoverState: Equatable, Sendable {
             keepAwakeWhileWorking: settings.keepAwakeWhileWorking,
             sleepDisabledStuck: StuckAwake.isStuck(
                 privilege: privilege, ownsSleepDisabled: ownsSleepDisabled, sleepDisabled: power.sleepDisabled),
-            controlSocketProblem: controlSocketProblem)
+            controlSocketProblem: controlSocketProblem,
+            waitingHoldSeconds: WaitingHold.secondsLeft(snapshot.summary, now: now, waitingPatience: settings.waitingPatience))
+        if let detail = WaitingHold.shutdownDetail(policy.shutdown, agentCount: agentCount, secondsLeft: waitingHoldSeconds) {
+            waitingHoldShutdownDetail = detail
+        }
     }
 
     static func consentLine(_ permission: AppleEventPermission) -> String? {
@@ -227,17 +271,30 @@ public struct PopoverState: Equatable, Sendable {
             hiddenChildCount: sorted.count - shown.count,
             backgroundShellCount: session.backgroundShellCount,
             suspended: session.suspended,
-            idleShellCount: session.idleShellCount)
+            idleShellCount: session.idleShellCount,
+            status: session.status)
     }
 
-    /// Status line at the top: "3 agents au travail", "1 agent au travail", "Personne au travail".
+    /// Status line at the top: "3 agents au travail", "1 agent au travail", "Personne au travail",
+    /// or "Personne au travail · 1 session en attente (encore 7 min)" while waiting sessions alone
+    /// hold the work present.
     public var headline: String {
         switch agentCount {
-        case 0: "Personne au travail"
-        case 1: "1 agent au travail"
-        default: "\(agentCount) agents au travail"
+        case 0:
+            if let left = waitingHoldSeconds, !waiting.isEmpty {
+                WaitingHold.headline(waitingSessions: waiting.count, secondsLeft: left)
+            } else {
+                "Personne au travail"
+            }
+        default: "\(agentCount) \(Wording.plural(agentCount, "agent")) au travail"
         }
     }
+
+    /// Set while armed and held only by waiting sessions (`WaitingHold.shutdownDetail`).
+    public var waitingHoldShutdownDetail: String?
+
+    /// Line under the shutdown switch: the waiting-hold variant when set, else the state's detail.
+    public var shutdownDetail: String { waitingHoldShutdownDetail ?? shutdown.detail }
 
     public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
 
@@ -267,4 +324,10 @@ public enum Wording {
     public static let waitingSection = "EN ATTENTE"
     public static let switchesSection = "INTERRUPTEURS"
     public static let dryRunBadge = "SIMULATION"
+
+    /// French plural of a regular noun: singular for 0 and 1, `plural` (default `singular + "s"`)
+    /// from 2. Shared by every count shown to the owner.
+    public static func plural(_ count: Int, _ singular: String, _ plural: String? = nil) -> String {
+        abs(count) <= 1 ? singular : (plural ?? singular + "s")
+    }
 }

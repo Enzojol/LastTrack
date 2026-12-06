@@ -83,7 +83,71 @@ func lidDetailSaysAlwaysOnlyWhileItHoldsWithThatScope(_ lid: LidAwakeState, _ sc
     #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, backgroundShellCount: 1, idleShellCount: 1).note
         == "1 commande inactive (ignorée pour la veille)")
     #expect(PopoverState.SessionRow(id: "a", name: "a", since: t0, backgroundShellCount: 3, suspended: true, idleShellCount: 2).note
-        == "suspendue · 2 commandes inactives (ignorées pour la veille)")
+        == "suspendue · 1 commande en arrière-plan · 2 commandes inactives (ignorées pour la veille)")
+}
+
+@Test func sessionRowsShowBackgroundShells() {
+    let busy = PopoverState.SessionRow(id: "a", name: "Build", since: t0 - 600, backgroundShellCount: 1)
+    #expect(busy.note == "1 commande en arrière-plan")
+    #expect(busy.accessibilityLabel(now: t0) == "Build, 1 commande en arrière-plan, au travail depuis 10 min")
+    let two = PopoverState.SessionRow(id: "a", name: "Build", since: t0, backgroundShellCount: 2)
+    #expect(two.note == "2 commandes en arrière-plan")
+    // Nothing in the background: the existing label.
+    #expect(PopoverState.SessionRow(id: "a", name: "Build", since: t0 - 60).accessibilityLabel(now: t0)
+        == "Build, au travail depuis 1 min")
+}
+
+@Test func anIdleSessionWorkingThroughShellsOnlyIsReadAsInactiveSince() {
+    for status in [SessionStatus.idle, .unknown] {
+        let row = PopoverState.SessionRow(id: "a", name: "Serveur", since: t0 - 1200, backgroundShellCount: 2, status: status)
+        #expect(row.accessibilityLabel(now: t0) == "Serveur, inactive depuis 20 min, 2 commandes en arrière-plan")
+    }
+    // With a subagent, or busy, the stretch of work is what `since` measures.
+    let withChild = PopoverState.SessionRow(
+        id: "a", name: "Serveur", since: t0 - 1200,
+        children: [.init(id: "c", name: "c", kind: .agent, since: t0 - 60)], backgroundShellCount: 2, status: .idle)
+    #expect(withChild.accessibilityLabel(now: t0).hasSuffix("au travail depuis 20 min"))
+    // A session's status reaches its row.
+    let snapshot = Snapshot(takenAt: t0, sessions: [
+        AgentSession(id: "s", pid: 1, name: "Serveur", status: .idle, since: t0 - 1200, cwd: "/w", backgroundShellCount: 1),
+    ])
+    let state = PopoverState(
+        snapshot: snapshot, policy: .initial, settings: .defaults, power: .unknown, now: t0, launchAtLogin: false, dryRun: false)
+    #expect(state.sessions.first?.accessibilityLabel(now: t0) == "Serveur, inactive depuis 20 min, 1 commande en arrière-plan")
+}
+
+private func waitingState(waitingFor seconds: TimeInterval, shutdown: ShutdownState) -> PopoverState {
+    let snapshot = Snapshot(takenAt: t0, sessions: [
+        AgentSession(id: "w", pid: 2, name: "Gym tracker", status: .waiting, since: t0 - seconds, cwd: "/w", waitingFor: "input needed"),
+    ])
+    return PopoverState(
+        snapshot: snapshot, policy: PolicyState(shutdown: shutdown), settings: .defaults, power: .unknown, now: t0,
+        launchAtLogin: false, dryRun: false)
+}
+
+@Test func aWaitingSessionHoldingTheWorkIsExplainedInTheHeadlineAndTheShutdownRow() {
+    let armed = ShutdownState.armed(grace: 120, workSeen: true, idleSince: nil)
+    let state = waitingState(waitingFor: 180, shutdown: armed)
+    #expect(state.waitingHoldSeconds == 420)
+    #expect(state.headline == "Personne au travail · 1 session en attente (encore 7 min)")
+    #expect(state.shutdownDetail == "armé, attend la fin de l’attente (encore 7 min), puis extinction après 2 min")
+    #expect(state.shutdown.code == "armed")
+
+    // Disarmed: only the headline changes.
+    let disarmed = waitingState(waitingFor: 580, shutdown: .disarmed)
+    #expect(disarmed.headline == "Personne au travail · 1 session en attente (encore 20 s)")
+    #expect(disarmed.shutdownDetail == "désarmé")
+}
+
+@Test func theExistingStringsStayWhenNoWaitingSessionHoldsTheWork() {
+    let armed = ShutdownState.armed(grace: 120, workSeen: true, idleSince: t0 - 30)
+    let past = waitingState(waitingFor: 900, shutdown: armed)
+    #expect(past.waitingHoldSeconds == nil)
+    #expect(past.headline == "Personne au travail")
+    #expect(past.shutdownDetail == "armé, extinction 2 min après le dernier agent")
+    let busy = PopoverState.sampleBusyNight(now: t0)
+    #expect(busy.headline == "12 agents au travail")
+    #expect(busy.shutdownDetail == "armé, extinction 2 min après le dernier agent")
 }
 
 @Test func theLidRowSaysTheMacCannotSleepWhileOurOneCannotBeReset() {
