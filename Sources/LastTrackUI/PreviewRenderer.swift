@@ -352,6 +352,96 @@ public enum PreviewRenderer {
         return jobs
     }
 
+    // MARK: Captures
+
+    /// The states `LastTrackApp --capture-review` puts on screen, each in both languages and both
+    /// appearances. The file of a case is `<rawValue>-<language>-<light|dark>.png`.
+    public enum CaptureCase: String, CaseIterable, Sendable {
+        case busy
+        case empty
+        case waiting
+        case armedLid = "armed-lid"
+        case warning
+        case countdown = "countdown-panel"
+        case sleepCountdown = "sleep-countdown-panel"
+        case settings
+        case clockChooser = "clock-chooser"
+
+        /// The window a case is shown in, as the app shows it.
+        public enum Window: Sendable, Equatable {
+            /// The menu-bar panel: a clear borderless window, the content on one glass surface, as
+            /// `MenuBarExtra` gives it on macOS 26.
+            case menuBarPanel
+            /// The countdown alert: a clear borderless window in the dark appearance; the view
+            /// draws its own glass.
+            case alert
+            /// A standard titled window (Settings, the clock chooser).
+            case titled
+        }
+
+        public var window: Window {
+            switch self {
+            case .busy, .empty, .waiting, .armedLid, .warning: .menuBarPanel
+            case .countdown, .sleepCountdown: .alert
+            case .settings, .clockChooser: .titled
+            }
+        }
+
+        /// The title of a titled window, in the current language.
+        public var title: String? {
+            switch self {
+            case .settings: L10n.current.settingsWindowTitle
+            case .clockChooser: L10n.current.manualHoldClockPrompt
+            default: nil
+            }
+        }
+
+        /// The live view of the case: real controls and real glass, its times frozen at `instant`
+        /// for a state that starts at `stateTime`.
+        @MainActor
+        public func view(stateTime: Date, instant: Date) -> AnyView {
+            switch self {
+            case .busy: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .busy, now: stateTime), now: instant)
+            case .empty: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .empty, now: stateTime), now: instant)
+            case .waiting: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .waiting, now: stateTime), now: instant)
+            case .armedLid: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .armedLid, now: stateTime), now: instant)
+            case .warning: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .warning, now: stateTime), now: instant)
+            case .countdown:
+                AnyView(
+                    CountdownPanelView(secondsLeft: 43, kind: .endAction(.shutdown), onCancel: {})
+                        .environment(\.motionClock, .frozen(at: instant)))
+            case .sleepCountdown:
+                AnyView(
+                    CountdownPanelView(secondsLeft: 43, kind: .endAction(.sleep), onCancel: {})
+                        .environment(\.motionClock, .frozen(at: instant)))
+            case .settings:
+                AnyView(SettingsView(state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop))
+            case .clockChooser:
+                AnyView(
+                    ClockChooserView(initial: stateTime, onStart: { _ in }, onCancel: {})
+                        .environment(\.motionClock, .frozen(at: instant)))
+            }
+        }
+    }
+
+    /// The busy panel of the motion strip at `instant`, for the captured animation.
+    @MainActor
+    public static func capturedMotionFrame(stateTime: Date, instant: Date) -> AnyView {
+        capturedPanel(stripState(now: stateTime), now: instant)
+    }
+
+    /// Backdrop shown around a captured surface, in points: the stage's margin.
+    public static var captureMargin: CGFloat { Stage.margin }
+
+    /// The panel as `MenuBarExtra` hosts it: `Metrics.panelWidth` wide on one glass surface.
+    @MainActor
+    private static func capturedPanel(_ state: PopoverState, now: Date) -> AnyView {
+        AnyView(
+            popover(state, now: now)
+                .frame(width: Metrics.panelWidth)
+                .glassSurface(in: RoundedRectangle(cornerRadius: Stage.panelRadius, style: .continuous)))
+    }
+
     /// The busy night with one agent started 52 s ago, so the strip shows a time ticking over.
     static func stripState(now: Date) -> PopoverState {
         var state = state(for: .busy, now: now)
