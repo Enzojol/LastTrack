@@ -24,6 +24,8 @@ public protocol ProcessInspecting: Sendable {
     /// (the session file's `ps lstart` string), which rules out pid reuse.
     func isClaude(pid: Int32, procStart: String?) -> Bool
     func listProcesses() -> [ProcessEntry]
+    /// Stopped by a signal (SIGSTOP, SIGTSTP, ^Z): it cannot progress until SIGCONT.
+    func isStopped(pid: Int32) -> Bool
 }
 
 /// Test double: answers from fixed sets.
@@ -31,17 +33,22 @@ public struct FakeProcessInspector: ProcessInspecting {
     public var alive: Set<Int32>
     public var claude: Set<Int32>
     public var processes: [ProcessEntry]
+    public var stopped: Set<Int32>
 
     /// `claude` defaults to `alive`.
-    public init(alive: Set<Int32> = [], claude: Set<Int32>? = nil, processes: [ProcessEntry] = []) {
+    public init(
+        alive: Set<Int32> = [], claude: Set<Int32>? = nil, processes: [ProcessEntry] = [], stopped: Set<Int32> = []
+    ) {
         self.alive = alive
         self.claude = claude ?? alive
         self.processes = processes
+        self.stopped = stopped
     }
 
     public func isAlive(pid: Int32) -> Bool { alive.contains(pid) }
     public func isClaude(pid: Int32, procStart: String?) -> Bool { alive.contains(pid) && claude.contains(pid) }
     public func listProcesses() -> [ProcessEntry] { processes }
+    public func isStopped(pid: Int32) -> Bool { alive.contains(pid) && stopped.contains(pid) }
 }
 
 // MARK: Clock

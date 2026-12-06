@@ -31,6 +31,7 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///             "lidClosed": false, "sleepDisabled": true, "batteryUnreadable": false} | null,
 ///   "sessions": [{"id": "...", "pid": 11773, "name": "...", "status": "busy" | "idle" | "waiting" | "unknown",
 ///                 "since": "...", "elapsedSeconds": 3840, "cwd": "/Users/...", "backgroundShells": 0,
+///                 "suspended": false,
 ///                 "children": [{"id": "...", "name": "...", "kind": "agent" | "workflow",
 ///                               "phase": "Build" | null, "since": "...", "elapsedSeconds": 600}]}],
 ///   "waiting": [{"id": "...", "pid": 3220, "name": "...", "since": "...", "elapsedSeconds": 120,
@@ -188,6 +189,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var cwd: String
         public var backgroundShells: Int
         public var children: [Child]
+        /// The process is stopped: listed and holding off the shutdown, keeping nothing awake.
+        public var suspended: Bool
     }
 
     public struct Waiting: Codable, Equatable, Sendable {
@@ -302,7 +305,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
                 elapsedSeconds: elapsed(s.since), cwd: s.cwd, backgroundShells: s.backgroundShellCount,
                 children: s.children.sorted(by: Self.longestFirst).map { c in
                     Child(id: c.id, name: c.name, kind: c.kind, phase: c.phase, since: c.since, elapsedSeconds: elapsed(c.since))
-                })
+                },
+                suspended: s.suspended)
         }
         waiting = snapshot.waitingSessions.sorted(by: Self.longestFirst).map { s in
             Waiting(id: s.id, pid: s.pid, name: s.name, since: s.since, elapsedSeconds: elapsed(s.since), waitingFor: s.waitingFor)

@@ -23,6 +23,27 @@ import Testing
         #expect(!inspector.isClaude(pid: Int32.max, procStart: nil))
     }
 
+    @Test func aStoppedChildReadsAsStoppedUntilItIsContinued() throws {
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        let pid = child.processIdentifier
+        defer {
+            kill(pid, SIGCONT)
+            child.terminate()
+            child.waitUntilExit()
+        }
+        #expect(!inspector.isStopped(pid: pid))
+        #expect(kill(pid, SIGSTOP) == 0)
+        for _ in 0..<100 where !inspector.isStopped(pid: pid) { usleep(10_000) }
+        #expect(inspector.isStopped(pid: pid))
+        #expect(kill(pid, SIGCONT) == 0)
+        for _ in 0..<100 where inspector.isStopped(pid: pid) { usleep(10_000) }
+        #expect(!inspector.isStopped(pid: pid))
+        #expect(!inspector.isStopped(pid: Int32.max))
+    }
+
     @Test func testRunnerIsNotClaude() {
         #expect(!inspector.isClaude(pid: getpid(), procStart: nil))
     }

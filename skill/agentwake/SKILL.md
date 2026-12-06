@@ -75,7 +75,7 @@ One line, keys always present, unknown values `null`:
   "sessions": [
     {"id": "…", "pid": 11773, "name": "Application AgentWake", "status": "busy",
      "since": "2026-12-06T00:55:00Z", "elapsedSeconds": 3840, "cwd": "/Users/…/AgentWake",
-     "backgroundShells": 0,
+     "backgroundShells": 0, "suspended": false,
      "children": [{"id": "a0000000000000001", "name": "build:scan", "kind": "workflow",
                    "phase": "Build", "since": "2026-12-06T01:00:00Z", "elapsedSeconds": 3600}]}
   ],
@@ -93,6 +93,7 @@ One line, keys always present, unknown values `null`:
 - `shutdown.pendingFallback`: `{"pid": …, "firedAt": "…"}` right after a shutdown fired, while a helper may still put the Mac to sleep if an app refused the shutdown (`detail` then reads "veille dans N s si le Mac est encore allumé"). `agentwake shutdown cancel` stops it. Otherwise `null`.
 - `power.thermal`: `nominal`, `fair`, `serious`, `critical`.
 - `sessions` are working sessions only, longest-running first; `children` likewise. A child `kind` is `agent` (Agent-tool subagent) or `workflow`. `phase` is `null` for plain subagents.
+- `suspended: true`: the session's process is stopped (^Z, SIGSTOP). It is listed and holds the shutdown off, but keeps nothing awake.
 - `waiting` sessions are waiting for the user, not working.
 
 ## `agents --json`

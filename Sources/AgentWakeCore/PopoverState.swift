@@ -62,11 +62,14 @@ public struct PopoverState: Equatable, Sendable {
         /// Children not shown; > 0 means a "+ N autres" row.
         public var hiddenChildCount: Int
         public var backgroundShellCount: Int
+        /// The process is stopped (SIGSTOP): shown as "suspendue".
+        public var suspended: Bool
 
         public init(
             id: String, name: String, since: Date, children: [ChildRow] = [], hiddenChildCount: Int = 0,
-            backgroundShellCount: Int = 0
+            backgroundShellCount: Int = 0, suspended: Bool = false
         ) {
+            self.suspended = suspended
             self.id = id
             self.name = name
             self.since = since
@@ -74,6 +77,13 @@ public struct PopoverState: Equatable, Sendable {
             self.hiddenChildCount = hiddenChildCount
             self.backgroundShellCount = backgroundShellCount
         }
+
+        /// The small line under the session name, nil when there is nothing to say.
+        public var note: String? {
+            suspended ? Self.suspendedLabel : nil
+        }
+
+        public static let suspendedLabel = "suspendue"
 
         /// "+ 4 autres", nil when nothing is hidden.
         public var hiddenChildrenLabel: String? {
@@ -184,7 +194,8 @@ public struct PopoverState: Equatable, Sendable {
             id: session.id, name: session.name, since: session.since,
             children: shown.map { ChildRow(id: $0.id, name: $0.name, kind: $0.kind, phase: $0.phase, since: $0.since) },
             hiddenChildCount: sorted.count - shown.count,
-            backgroundShellCount: session.backgroundShellCount)
+            backgroundShellCount: session.backgroundShellCount,
+            suspended: session.suspended)
     }
 
     /// Status line at the top: "3 agents au travail", "1 agent au travail", "Personne au travail".

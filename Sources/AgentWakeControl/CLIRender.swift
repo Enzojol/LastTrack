@@ -147,6 +147,7 @@ enum CLIRender {
         var working: [Row] = []
         for session in report.sessions {
             var label = clip(session.name)
+            if session.suspended { label += " · \(PopoverState.SessionRow.suspendedLabel)" }
             if session.backgroundShells > 0 {
                 label += " · \(session.backgroundShells) commande\(session.backgroundShells > 1 ? "s" : "") en arrière-plan"
             }

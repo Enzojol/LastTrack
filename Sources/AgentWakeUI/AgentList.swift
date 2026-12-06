@@ -71,7 +71,18 @@ private struct SessionRowView: View {
             }
             .frame(minHeight: 24)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(row.name), au travail depuis \(ElapsedFormatter.string(from: row.since, to: now))")
+            .accessibilityLabel(
+                "\(row.name), \(row.note.map { "\($0), " } ?? "")au travail depuis \(ElapsedFormatter.string(from: row.since, to: now))")
+
+            if let note = row.note {
+                Text(note)
+                    .font(.system(size: 11, weight: .regular))
+                    .italic()
+                    .foregroundStyle(Palette.tertiary)
+                    .lineLimit(1)
+                    .padding(.bottom, 2)
+                    .accessibilityHidden(true)
+            }
 
             ForEach(Array(row.children.enumerated()), id: \.element.id) { index, child in
                 ChildRowView(

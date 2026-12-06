@@ -390,3 +390,46 @@ import Testing
     try home.write("sessions/80.json", #"{"pid":80,"sessionId":"s","cwd":"/w/a","status":"idle","statusUpdatedAt":1796520000000}"#)
     #expect(scanner.scan().scanFailed)
 }
+
+// MARK: Suspended sessions
+
+@Test func aStoppedBusySessionIsListedBlocksTheShutdownAndKeepsNothingAwake() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    try home.write("sessions/90.json", #"{"pid":90,"sessionId":"paused","cwd":"/w/a","status":"busy","statusUpdatedAt":1796520000000}"#)
+    let table = [ProcessEntry(pid: 90, parentPID: 1, commandLine: "claude")]
+    let processes = SwitchableProcesses(FakeProcessInspector(alive: [90], processes: table, stopped: [90]))
+    let scanner = SessionScanner(paths: home.paths, processes: processes, clock: ManualWallClock(FixtureHome.now))
+
+    let stopped = scanner.scan()
+    let session = try #require(stopped.session(pid: 90))
+    #expect(session.suspended)
+    #expect(stopped.workingSessions.map(\.pid) == [90], "still listed")
+    #expect(!WorkRule.isHoldWorkPresent(stopped.summary, now: FixtureHome.now, waitingPatience: 600))
+    #expect(WorkRule.isWorkPresent(stopped.summary, now: FixtureHome.now, waitingPatience: 600))
+    #expect(WorkRule.blocksShutdown(stopped.summary, now: FixtureHome.now, waitingPatience: 600))
+    let popover = PopoverState(
+        snapshot: stopped, policy: .initial, settings: .defaults, power: .unknown, now: FixtureHome.now,
+        launchAtLogin: false, dryRun: false)
+    #expect(popover.sessions.first?.note == "suspendue")
+
+    // SIGCONT: back to hold-work.
+    processes.set(FakeProcessInspector(alive: [90], processes: table))
+    let resumed = scanner.scan()
+    #expect(try #require(resumed.session(pid: 90)).suspended == false)
+    #expect(WorkRule.isHoldWorkPresent(resumed.summary, now: FixtureHome.now, waitingPatience: 600))
+}
+
+@Test func aStoppedWaitingSessionKeepsNothingAwakeButHoldsTheShutdownOff() throws {
+    let home = try FixtureHome.empty()
+    defer { home.remove() }
+    let since = Int(FixtureHome.now.addingTimeInterval(-60).timeIntervalSince1970 * 1000)
+    try home.write("sessions/91.json", #"{"pid":91,"sessionId":"asks","cwd":"/w/a","status":"waiting","statusUpdatedAt":\#(since)}"#)
+    let scanner = SessionScanner(
+        paths: home.paths,
+        processes: FakeProcessInspector(alive: [91], processes: [ProcessEntry(pid: 91, parentPID: 1, commandLine: "claude")], stopped: [91]),
+        clock: ManualWallClock(FixtureHome.now))
+    let summary = scanner.scan().summary
+    #expect(!WorkRule.isHoldWorkPresent(summary, now: FixtureHome.now, waitingPatience: 600))
+    #expect(WorkRule.blocksShutdown(summary, now: FixtureHome.now, waitingPatience: 600))
+}

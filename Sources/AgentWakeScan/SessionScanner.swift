@@ -26,6 +26,9 @@ import Synchronization
 ///   has been silent for `staleAfter` while the session is not `busy`. Both checks use `stat` only;
 ///   a meta or journal is opened afterwards, and only when it changed since the previous scan.
 /// - A child's `since` is the first timestamp of its `.jsonl`, else that file's creation time.
+/// - `suspended`: the session's process (the merged group's chosen member) is stopped
+///   (`isStopped`). Still listed with its children and shells; it holds off the shutdown but
+///   keeps nothing awake.
 /// - `backgroundShellCount`: processes whose command line holds `/.claude/shell-snapshots/` and
 ///   whose ancestor chain reaches the session pid; a forked copy of a counted shell is not counted again.
 ///
@@ -116,7 +119,8 @@ public final class SessionScanner: Sendable {
                 waitingFor: file.status == .waiting ? file.waitingFor : nil,
                 entrypoint: file.entrypoint,
                 backgroundShellCount: members.reduce(0) { $0 + (shells[$1.file.pid] ?? 0) },
-                children: children
+                children: children,
+                suspended: processes.isStopped(pid: file.pid)
             ))
         }
         return Snapshot(

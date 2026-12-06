@@ -12,6 +12,7 @@ import Foundation
 ///   record (pid-reuse guard). Claude Code writes `procStart` as `ps -o lstart=` output in UTC and
 ///   the C locale; local time is accepted too. A `procStart` that cannot be parsed is not held
 ///   against the process.
+/// - `isStopped`: the kernel's `p_stat` is `SSTOP` (4), as after SIGSTOP or ^Z.
 /// - `listProcesses`: every process of the current user with pid, parent pid and argv
 ///   (`KERN_PROCARGS2`). When argv is unreadable the process is still listed under its short name,
 ///   so parent chains stay intact for the shell count.
@@ -21,6 +22,14 @@ public struct SystemProcessInspector: ProcessInspecting {
     public func isAlive(pid: Int32) -> Bool {
         guard pid > 0 else { return false }
         return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    /// `SSTOP` in `<sys/proc.h>`.
+    static let stoppedState: Int8 = 4
+
+    public func isStopped(pid: Int32) -> Bool {
+        guard pid > 0, let info = Self.kernelInfo(pid: pid) else { return false }
+        return info.state == Self.stoppedState
     }
 
     public func isClaude(pid: Int32, procStart: String?) -> Bool {
@@ -108,7 +117,7 @@ public struct SystemProcessInspector: ProcessInspecting {
         return Int(value)
     }()
 
-    private static func kernelInfo(pid: Int32) -> (name: String, start: Date?)? {
+    private static func kernelInfo(pid: Int32) -> (name: String, start: Date?, state: Int8)? {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
@@ -117,7 +126,7 @@ public struct SystemProcessInspector: ProcessInspecting {
         let start = time.tv_sec > 0
             ? Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_usec) / 1_000_000)
             : nil
-        return (name(of: info), start)
+        return (name(of: info), start, info.kp_proc.p_stat)
     }
 
     private static func name(of info: kinfo_proc) -> String {

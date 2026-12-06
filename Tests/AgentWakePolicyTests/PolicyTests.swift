@@ -1169,3 +1169,31 @@ private func summaryInput(_ t: TimeInterval, _ summary: SnapshotSummary, setting
     state = Policy.step(state, summaryInput(4, .none)).state
     #expect(state.shutdown == .armed(grace: 10, workSeen: true, idleSince: at(4)))
 }
+
+// MARK: - Work that holds off the shutdown but keeps nothing awake
+
+@Test func workThatDoesNotCountForTheHoldsBlocksTheCountdownAndHoldsNothing() {
+    // One working session that does not count for the holds (suspended, or idle shells only).
+    let paused = SnapshotSummary(workingCount: 1, holdWorkingCount: 0)
+    var state = PolicyState()
+    var effects: [PolicyEffect] = []
+    let settings = lidSettings()
+    for t in stride(from: 0.0, through: 400, by: 2) {
+        let step = Policy.step(
+            state, PolicyInput(
+                now: at(t), work: paused, power: .unknown, settings: settings, privilege: .installed,
+                commands: t == 0 ? [.armShutdown(grace: 10)] : []))
+        effects += step.effects
+        state = step.state
+    }
+    #expect(state.shutdown == .armed(grace: 10, workSeen: true, idleSince: nil), "the countdown never starts")
+    #expect(!effects.contains(.countdownStarted(endsAt: at(10))))
+    #expect(idleEffects(effects).isEmpty)
+    #expect(sleepDisabledEffects(effects).isEmpty)
+    #expect(state.lidAwake == .ready && state.idleAwake == .ready)
+
+    // A suspended waiting session alike.
+    let waiting = SnapshotSummary(workingCount: 0, waiting: [WaitingSession(sessionID: "w", since: at(0), countsForHolds: false)])
+    #expect(!WorkRule.isHoldWorkPresent(waiting, now: at(10), waitingPatience: 600))
+    #expect(WorkRule.blocksShutdown(waiting, now: at(10), waitingPatience: 600))
+}

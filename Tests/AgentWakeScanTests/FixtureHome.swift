@@ -149,6 +149,7 @@ final class SwitchableProcesses: ProcessInspecting {
         current.withLock { $0.isClaude(pid: pid, procStart: procStart) }
     }
     func listProcesses() -> [ProcessEntry] { current.withLock { $0.listProcesses() } }
+    func isStopped(pid: Int32) -> Bool { current.withLock { $0.isStopped(pid: pid) } }
 }
 
 extension Snapshot {

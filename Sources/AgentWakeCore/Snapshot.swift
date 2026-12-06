@@ -65,12 +65,16 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
     public var backgroundShellCount: Int
     /// Running subagents, any order; views sort them.
     public var children: [AgentChild]
+    /// The Claude process is stopped (SIGSTOP, ^Z): still listed and still holding off the
+    /// shutdown (the owner may resume it), but its work cannot progress, so it keeps nothing awake.
+    public var suspended: Bool
 
     public init(
         id: String, pid: Int32, name: String, status: SessionStatus, since: Date, cwd: String,
         waitingFor: String? = nil, entrypoint: String? = nil, backgroundShellCount: Int = 0,
-        children: [AgentChild] = []
+        children: [AgentChild] = [], suspended: Bool = false
     ) {
+        self.suspended = suspended
         self.id = id
         self.pid = pid
         self.name = name
@@ -91,6 +95,11 @@ public struct AgentSession: Codable, Equatable, Sendable, Identifiable {
     /// Waiting for the user, and not working through children or shells.
     public var isWaiting: Bool {
         status == .waiting && !isWorking
+    }
+
+    /// Working in a way that may keep the Mac awake (both holds): not suspended.
+    public var countsForHolds: Bool {
+        isWorking && !suspended
     }
 }
 
@@ -134,9 +143,10 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var summary: SnapshotSummary {
         SnapshotSummary(
             workingCount: workingSessions.count,
-            waiting: waitingSessions.map { WaitingSession(sessionID: $0.id, since: $0.since) },
+            waiting: waitingSessions.map { WaitingSession(sessionID: $0.id, since: $0.since, countsForHolds: !$0.suspended) },
             uncertainCount: uncertainCount,
-            scanFailed: scanFailed
+            scanFailed: scanFailed,
+            holdWorkingCount: sessions.filter(\.countsForHolds).count
         )
     }
 }
@@ -145,10 +155,13 @@ public struct WaitingSession: Codable, Equatable, Sendable {
     public var sessionID: String
     /// When it started waiting (`statusUpdatedAt`).
     public var since: Date
+    /// False when the session is suspended: it still holds off the shutdown, but keeps nothing awake.
+    public var countsForHolds: Bool
 
-    public init(sessionID: String, since: Date) {
+    public init(sessionID: String, since: Date, countsForHolds: Bool = true) {
         self.sessionID = sessionID
         self.since = since
+        self.countsForHolds = countsForHolds
     }
 }
 
@@ -182,7 +195,8 @@ public struct SnapshotSummary: Codable, Equatable, Sendable {
 
 public enum WorkRule {
     /// Work present = any working session, or a session that started waiting less than
-    /// `waitingPatience` ago. Shared by the policy and `agentwake wait`.
+    /// `waitingPatience` ago, suspended ones included: what the shutdown waits for. Shared by the
+    /// policy and `agentwake wait`.
     public static func isWorkPresent(
         _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
     ) -> Bool {
@@ -191,13 +205,13 @@ public enum WorkRule {
     }
 
     /// What may keep the Mac awake (both holds): a working session that counts for the holds, or
-    /// a session that started waiting less than `waitingPatience` ago. Uncertain sessions and a
-    /// blind scan never count.
+    /// a session that started waiting less than `waitingPatience` ago, neither suspended.
+    /// Uncertain sessions and a blind scan never count.
     public static func isHoldWorkPresent(
         _ summary: SnapshotSummary, now: Date, waitingPatience: TimeInterval
     ) -> Bool {
         if summary.holdWorkingCount > 0 { return true }
-        return summary.waiting.contains { now.timeIntervalSince($0.since) < waitingPatience }
+        return summary.waiting.contains { $0.countsForHolds && now.timeIntervalSince($0.since) < waitingPatience }
     }
 
     /// What holds off the shutdown: work present, or a session whose state cannot be told, or a
