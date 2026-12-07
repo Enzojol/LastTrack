@@ -92,6 +92,7 @@ public struct CountdownPanelView: View {
             Button(action: { onCancel() }) {
                 Text(L10n.current.cancel)
                     .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Tone.onFill)
                     .frame(maxWidth: .infinity)
             }
             .glassButton(prominent: true, tint: Tone.cautionFill)

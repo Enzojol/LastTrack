@@ -22,10 +22,11 @@ extension View {
     }
 
     /// Styles a button as glass on macOS 26 (`glass`, or `glassProminent` when `prominent`), as a
-    /// bordered button before it and in a static render. `tint` colours a prominent button and its
-    /// label then draws white, so give it a colour that carries white text (`Tone.cautionFill`);
-    /// without a tint the system picks the label colour. Keep prominence for the one action of a
-    /// surface that deserves it.
+    /// bordered button before it and in a static render. `tint` colours a prominent button. The system
+    /// recolours the label of a prominent glass button from that tint, whatever is set on the
+    /// button from outside, so a label that must be white sets `Tone.onFill` on its own text, inside
+    /// the button, over a tint that carries white (`Tone.cautionFill`). Keep prominence for the one
+    /// action of a surface that deserves it.
     func glassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
         modifier(GlassButton(prominent: prominent, tint: tint))
     }
@@ -77,19 +78,14 @@ private struct GlassButton: ViewModifier {
     @ViewBuilder private func styled(_ content: Content) -> some View {
         if !staticRender, #available(macOS 26.0, *) {
             if prominent {
-                label(content.buttonStyle(.glassProminent))
+                content.buttonStyle(.glassProminent)
             } else {
                 content.buttonStyle(.glass)
             }
         } else if prominent {
-            label(content.buttonStyle(.borderedProminent))
+            content.buttonStyle(.borderedProminent)
         } else {
             content.buttonStyle(.bordered)
         }
-    }
-
-    /// White only on a tint, which is chosen to carry it; otherwise the system's own label colour.
-    @ViewBuilder private func label<V: View>(_ content: V) -> some View {
-        if tint != nil { content.foregroundStyle(.white) } else { content }
     }
 }

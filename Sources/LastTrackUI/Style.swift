@@ -99,6 +99,9 @@ enum Tone {
         return orange
     }
 
+    /// Text on a tinted fill such as `cautionFill`: white, set on the label itself.
+    static let onFill = Color.white
+
     /// Working: the small status mark of a session at work, never text.
     static let working = Color(nsColor: .systemGreen)
 
