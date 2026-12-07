@@ -85,6 +85,35 @@ public enum PrivilegeStatus: String, Codable, Equatable, Sendable {
     case installed, missing, unknown
 }
 
+/// Why the permission could not be installed, for the line under the lid-closed switch. A cancelled
+/// administrator prompt is not a problem: the owner chose it.
+public enum PrivilegeInstallProblem: Equatable, Sendable {
+    /// The login name cannot be written into the sudoers rule.
+    case invalidUserName(String)
+    /// The home folder cannot be written into the boot-reset daemon.
+    case invalidHomeFolder
+    /// The rule was written but sudo still refuses the pmset write.
+    case ruleNotActive
+    /// The administrator prompt ended with this exit status.
+    case promptFailed(status: Int32)
+    case unexpected
+
+    /// Nil for a cancelled prompt.
+    public init?(_ error: any Error) {
+        switch error as? PowerControlError {
+        case .userCancelled: return nil
+        case .invalidUserName(let name): self = .invalidUserName(name)
+        case .invalidHomeFolder: self = .invalidHomeFolder
+        case .ruleNotActive, .permissionMissing: self = .ruleNotActive
+        case .commandFailed(_, let status): self = .promptFailed(status: status)
+        case nil: self = .unexpected
+        }
+    }
+
+    /// The owner-facing sentence, in the current language.
+    public var line: String { L10n.current.privilegeInstallProblem(self) }
+}
+
 /// Result of probing the shutdown Apple event without prompting.
 public enum AppleEventPermission: String, Codable, Equatable, Sendable {
     case granted

@@ -227,6 +227,10 @@ public enum PowerControlError: Error, Equatable, Sendable {
     case userCancelled
     case commandFailed(command: String, status: Int32)
     case invalidUserName(String)
+    /// The home folder cannot be written into the boot-reset daemon (a quote, a control character).
+    case invalidHomeFolder(String)
+    /// The rule was written but `sudo -n -l` still refuses the pmset write.
+    case ruleNotActive
 }
 
 /// Everything that changes power state. Every method has a dry-run implementation that logs.
@@ -253,7 +257,7 @@ public enum ShutdownTier: String, Codable, Equatable, Sendable {
     case appleEvent
     /// The detached helper that puts the Mac to sleep if it is still up after the graceful request.
     case fallbackHelper
-    case sudoShutdown
+    /// `pmset sleepnow` when the graceful request cannot be used. Nothing ever forces a power-off.
     case sleepNow
 }
 

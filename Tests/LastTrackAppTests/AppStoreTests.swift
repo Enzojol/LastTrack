@@ -333,7 +333,8 @@ private struct Harness {
         try await Task.sleep(for: .milliseconds(20))
     }
     #expect(h.log.lines.contains("dry-run: shutdown tier appleEvent: kAEShutDown to loginwindow"))
-    #expect(h.log.lines.contains { $0.hasPrefix("dry-run: shutdown tier sudoShutdown") })
+    #expect(h.log.lines.contains("dry-run: shutdown tier sleepNow (if the event cannot be sent): /usr/bin/pmset sleepnow"))
+    #expect(!h.log.lines.contains { $0.contains("/sbin/shutdown") })
 }
 
 @MainActor
@@ -721,7 +722,8 @@ private struct NoAssertions: IdleAssertionCreating {
     let power = SystemPowerController(
         paths: paths, log: log,
         environment: SystemPowerEnvironment(
-            runner: HangingRunner(), probe: QuietProbe(), assertions: NoAssertions(), appPID: getpid(), userName: "alice"))
+            runner: HangingRunner(), probe: QuietProbe(), assertions: NoAssertions(), appPID: getpid(), userName: "alice",
+            homeFolder: "/Users/alice"))
     let dependencies = AppDependencies(
         paths: paths, scan: { .empty(at: Date()) }, power: power,
         shutdown: DryRunShutdownExecutor(power: DryRunPowerController(log: log), log: log), log: log,
@@ -1146,6 +1148,8 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     var keepFlagOnStuckRelease = true
     var acquireFails = false
     var releaseNeedsPermission = false
+    /// Thrown by `installPrivilegeRule` instead of installing.
+    var installError: (any Error)?
     private(set) var acquires: [Date] = []
     private(set) var releases: [Date] = []
     private(set) var ruleRemovals = 0
@@ -1202,7 +1206,13 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     func setIdleAssertion(_ held: Bool) throws {}
     func reconcileAtLaunch(wantSleepDisabled: Bool) throws {}
     func releaseForQuit() throws {}
-    func installPrivilegeRule() throws { with { $0.ruleInstalls += 1; $0.privilege = .installed } }
+    func installPrivilegeRule() throws {
+        try with { power in
+            power.ruleInstalls += 1
+            if let error = power.installError { throw error }
+            power.privilege = .installed
+        }
+    }
     func removePrivilegeRule() throws {
         with { power in
             power.ruleRemovals += 1
@@ -1358,6 +1368,47 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(power.ruleInstalls == 1)
     #expect(power.releases.count == 2)
     #expect(!h.store.popover.sleepDisabledStuck)
+}
+
+@MainActor
+@Test func aFailedInstallIsShownUntilTheNextAttemptAndACancelShowsNothing() async throws {
+    let (h, power) = try scriptedHarness(privilege: .missing)
+    defer { h.cleanUp() }
+    func install(_ error: (any Error)?) async {
+        power.with { $0.installError = error }
+        let before = power.with { $0.ruleInstalls }
+        h.store.actions.requestPermission()
+        for _ in 0..<50 where power.with({ $0.ruleInstalls }) == before || h.store.installingPrivilege {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await tick(h)
+    }
+
+    await install(PowerControlError.invalidUserName("john smith"))
+    #expect(h.store.popover.privilegeInstallProblem == .invalidUserName("john smith"))
+    #expect(h.store.popover.privilegeInstallLine == PrivilegeInstallProblem.invalidUserName("john smith").line)
+
+    await install(PowerControlError.userCancelled)
+    #expect(h.store.popover.privilegeInstallProblem == nil, "the next attempt clears it, and a cancel is no failure")
+
+    await install(PowerControlError.ruleNotActive)
+    #expect(h.store.popover.privilegeInstallProblem == .ruleNotActive)
+
+    await install(PowerControlError.commandFailed(command: "/usr/bin/osascript (administrator prompt)", status: 1))
+    #expect(h.store.popover.privilegeInstallProblem == .promptFailed(status: 1))
+
+    await install(nil)
+    #expect(h.store.popover.privilegeInstallProblem == nil, "a success clears it")
+    #expect(h.store.popover.lidAwake != .needsPermission)
+}
+
+@Test func everyInstallFailureButACancelIsAProblem() {
+    #expect(PrivilegeInstallProblem(PowerControlError.userCancelled) == nil)
+    #expect(PrivilegeInstallProblem(PowerControlError.invalidUserName("x y")) == .invalidUserName("x y"))
+    #expect(PrivilegeInstallProblem(PowerControlError.invalidHomeFolder("/a'b")) == .invalidHomeFolder)
+    #expect(PrivilegeInstallProblem(PowerControlError.ruleNotActive) == .ruleNotActive)
+    #expect(PrivilegeInstallProblem(PowerControlError.commandFailed(command: "x", status: 3)) == .promptFailed(status: 3))
+    #expect(PrivilegeInstallProblem(CocoaError(.fileNoSuchFile)) == .unexpected)
 }
 
 @Test func stuckAwakeNeedsOurFlagAOneAndARuleThatDoesNotAnswer() {

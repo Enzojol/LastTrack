@@ -2,8 +2,9 @@ import LastTrackCore
 import SwiftUI
 
 /// The two switch rows of the menu-bar panel, the end-action choice under the first, the
-/// Automation consent warning under it and the control-socket problem at the bottom. It draws no
-/// background and no horizontal padding: the panel owns both.
+/// Automation consent warning under it, a failed install of the permission under the second and
+/// the control-socket problem at the bottom. It draws no background and no horizontal padding: the
+/// panel owns both.
 struct SwitchesSection: View {
     let state: PopoverState
     let model: PanelModel
@@ -36,6 +37,11 @@ struct SwitchesSection: View {
                 onResetSleep: { actions.resetSleep() },
                 onCancelPending: {})
                 .padding(.top, Metrics.sectionSpacing)
+            if let line = model.privilegeLine {
+                WarningLine(text: line)
+                    .padding(.top, Metrics.sectionSpacing)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
+            }
             if let problem = model.problemLine {
                 WarningLine(text: problem)
                     .padding(.top, Metrics.sectionSpacing)

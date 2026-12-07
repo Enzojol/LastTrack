@@ -295,7 +295,7 @@ final class RunnerBox: @unchecked Sendable {
     @Test func installRunsOneAdministratorPromptThenChecks() throws {
         let rig = try ControllerRig()
         try rig.controller.installPrivilegeRule()
-        let prompt = PowerCommands.administratorPrompt(shellScript: try SudoersRule.installScript(for: "alice"), prompt: PrivilegePromptWording.install)
+        let prompt = PowerCommands.administratorPrompt(shellScript: try SudoersRule.installScript(for: "alice", home: "/Users/alice"), prompt: PrivilegePromptWording.install)
         #expect(rig.runner.commands == [prompt, PowerCommands.privilegeCheck])
     }
 
@@ -305,8 +305,24 @@ final class RunnerBox: @unchecked Sendable {
         #expect(rig.runner.commands.isEmpty)
     }
 
+    @Test func installWritesTheNameAndTheHomeTheEnvironmentGives() throws {
+        let rig = try ControllerRig(userName: "john.smith", homeFolder: "/Volumes/Data/Users/john.smith")
+        try rig.controller.installPrivilegeRule()
+        let script = try SudoersRule.installScript(for: "john.smith", home: "/Volumes/Data/Users/john.smith")
+        #expect(script.contains("'john.smith ALL=(root) NOPASSWD: "))
+        #expect(script.contains("/Volumes/Data/Users/john.smith/Library/Application Support/LastTrack"))
+        let prompt = PowerCommands.administratorPrompt(shellScript: script, prompt: PrivilegePromptWording.install)
+        #expect(rig.runner.commands == [prompt, PowerCommands.privilegeCheck])
+    }
+
+    @Test func installRefusesAHomeTheScriptCannotCarryBeforeAnyCommand() throws {
+        let rig = try ControllerRig(homeFolder: "/Users/o'brien")
+        #expect(throws: PowerControlError.invalidHomeFolder("/Users/o'brien")) { try rig.controller.installPrivilegeRule() }
+        #expect(rig.runner.commands.isEmpty)
+    }
+
     @Test func cancelledPromptIsUserCancelled() throws {
-        let prompt = PowerCommands.administratorPrompt(shellScript: try SudoersRule.installScript(for: "alice"), prompt: PrivilegePromptWording.install)
+        let prompt = PowerCommands.administratorPrompt(shellScript: try SudoersRule.installScript(for: "alice", home: "/Users/alice"), prompt: PrivilegePromptWording.install)
         let rig = try ControllerRig(results: [prompt: CommandResult(status: 1, stderr: "0:120: execution error: User canceled. (-128)\n")])
         #expect(throws: PowerControlError.userCancelled) { try rig.controller.installPrivilegeRule() }
         #expect(rig.runner.commands == [prompt])
@@ -314,7 +330,7 @@ final class RunnerBox: @unchecked Sendable {
 
     @Test func installedButInvisibleRuleIsAnError() throws {
         let rig = try ControllerRig(results: [PowerCommands.privilegeCheck: sudoRefusal])
-        #expect(throws: PowerControlError.self) { try rig.controller.installPrivilegeRule() }
+        #expect(throws: PowerControlError.ruleNotActive) { try rig.controller.installPrivilegeRule() }
     }
 
     @Test func removeResetsSleepDisabledInTheSamePromptWhenOwned() throws {

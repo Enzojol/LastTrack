@@ -6,7 +6,6 @@ import Foundation
 public enum PowerCommands {
     public static let sudo = "/usr/bin/sudo"
     public static let pmset = "/usr/bin/pmset"
-    public static let shutdown = "/sbin/shutdown"
     public static let osascript = "/usr/bin/osascript"
     public static let shell = "/bin/sh"
 
@@ -24,8 +23,6 @@ public enum PowerCommands {
 
     /// Exit 0 when the NOPASSWD rule covers the write. Lists only; changes nothing.
     public static let privilegeCheck = ExternalCommand(sudo, ["-n", "-l", pmset, "-a", "disablesleep", "1"], timeout: probeTimeout)
-
-    public static let sudoShutdown = ExternalCommand(sudo, ["-n", shutdown, "-h", "now"])
 
     public static let sleepNow = ExternalCommand(pmset, ["sleepnow"])
 

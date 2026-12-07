@@ -95,6 +95,8 @@ struct PanelModel: Equatable {
     var lid: SwitchModel
     /// Under the shutdown switch: the Automation consent is missing or refused.
     var consentLine: String?
+    /// Under the lid-closed switch: installing the permission failed, and why.
+    var privilegeLine: String?
     /// After the switches: the control socket could not be opened.
     var problemLine: String?
     var idleSleepLine: String?
@@ -184,6 +186,7 @@ struct PanelModel: Equatable {
             caution: false, detail: lidDetail)
 
         consentLine = state.automationConsentLine.map(Self.keepingProductName)
+        privilegeLine = state.privilegeInstallLine.map(Self.keepingProductName)
         problemLine = state.controlSocketProblem.map(Self.keepingProductName)
         // With nobody listed, the manual hold is what prevents idle sleep: the line says so
         // rather than blaming agents.

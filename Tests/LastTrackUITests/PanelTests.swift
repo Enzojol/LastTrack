@@ -47,6 +47,21 @@ import Testing
     }
 }
 
+@Test func aFailedInstallOfThePermissionGetsItsOwnLine() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).privilegeLine == nil)
+
+    state.privilegeInstallProblem = .invalidUserName("john smith")
+    let line = PanelModel(state).privilegeLine
+    #expect(line == PrivilegeInstallProblem.invalidUserName("john smith").line)
+    #expect(line?.contains("“john smith”") == true)
+    #expect(line?.contains("255") == true)
+
+    state.privilegeInstallProblem = .promptFailed(status: 1)
+    #expect(PanelModel(state).privilegeLine == L10n.current.privilegeInstallProblem(.promptFailed(status: 1)))
+    #expect(PanelModel(state).consentLine == nil, "a line of its own, not the consent warning")
+}
+
 @Test func warningsAndPromptsHaveAPlace() {
     var state = PopoverState.sampleBusyNight()
     state.sleepDisabledStuck = true
