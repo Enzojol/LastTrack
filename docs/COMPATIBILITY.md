@@ -137,10 +137,6 @@ The sudoers rule `/etc/sudoers.d/lasttrack` and the boot-reset daemon name one u
 
 The first character is an ASCII letter or an underscore; the rest are ASCII letters, digits, underscores, hyphens or full stops; at most 255 characters. Names such as `john.smith` or `Robin` work. Refused: a name that sudoers would read as an alias (a capital letter followed only by capitals, digits and underscores, such as `ALL`), the sudoers words `Defaults`, `User_Alias`, `Runas_Alias`, `Host_Alias`, `Cmnd_Alias` and `Cmd_Alias`, and any name with a space, an accent or another symbol. The home folder must be an absolute path with no single quote and no `.`, `..` or empty component; a home outside `/Users` works. When the install fails for another reason than cancelling the dialog, the panel shows a line that starts "The permission could not be installed:" and gives the reason.
 
-### A rule from an earlier build
-
-A rule written by an earlier build also allowed `/sbin/shutdown -h now`. It still works for the lid-closed mode, but it is detected (two list-only `sudo -n -l` probes), `lasttrack doctor` says so, and the panel offers "Reinstall permission", which writes the current two-command rule. See [SECURITY.md](../SECURITY.md).
-
 ### Open at Login
 
 - The login item points at the copy that is running (its bundle executable), so a copy in `/Applications` works as well as one in `~/Applications`. `scripts/install.sh` writes the `~/Applications` path with the same keys.
