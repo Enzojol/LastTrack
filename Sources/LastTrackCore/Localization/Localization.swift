@@ -289,6 +289,8 @@ public protocol Localization: Sendable {
     /// A `CLAUDE_CONFIG_DIR` found in a process's environment that points outside the home folder
     /// or into a folder macOS guards (Documents, Desktop, Downloads, iCloud Drive, a volume).
     func skippedClaudeRootNote(path: String) -> String
+    /// A `CODEX_HOME` found in a Codex process's environment and left unread for the same reasons.
+    func skippedCodexRootNote(path: String) -> String
     var sudoersMissingNote: String { get }
     /// This copy cannot be an Open at Login item (translocated, on a volume, in a build folder).
     var notInstalledCopyNote: String { get }

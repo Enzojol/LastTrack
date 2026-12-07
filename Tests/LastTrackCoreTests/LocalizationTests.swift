@@ -97,6 +97,8 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     for problem in problems { add("usageProblem(\(problem))", strings.usageProblem(problem)) }
     add("warning", strings.warning("x"))
     add("bootResetMissingNote", strings.bootResetMissingNote(path: "/x"))
+    add("skippedClaudeRootNote", strings.skippedClaudeRootNote(path: "/x"))
+    add("skippedCodexRootNote", strings.skippedCodexRootNote(path: "/x"))
     add("olderRuleNote", strings.olderRuleNote)
     add("ruleKept", strings.ruleKept("/x"))
     add("bootResetKept", strings.bootResetKept("/x"))

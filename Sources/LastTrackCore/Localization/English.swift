@@ -467,6 +467,10 @@ public struct English: Localization {
         "Not read: \(path), a Claude Code folder in a place macOS guards or outside your home folder. Its sessions are watched by their process only; to read it anyway, add it in Settings."
     }
 
+    public func skippedCodexRootNote(path: String) -> String {
+        "Not read: \(path), a Codex folder in a place macOS guards or outside your home folder. The Codex that uses it is watched by its process only."
+    }
+
     public func bootResetMissingNote(path: String) -> String {
         "Reset at boot missing (\(path)): if the Mac shuts down while the lid-closed switch holds it awake, SleepDisabled stays at 1 until \(app) starts again. Reinstall the permission to add it."
     }

@@ -431,6 +431,7 @@ final class AppStore {
             unrecognizedSessionCount: remembers ? snapshot.unrecognizedSessionCount : 0,
             scanFailed: true, claudeRoots: snapshot.claudeRoots)
         blind.skippedClaudeRoots = snapshot.skippedClaudeRoots
+        blind.skippedCodexRoots = snapshot.skippedCodexRoots
         return blind
     }
 
@@ -1106,6 +1107,9 @@ final class AppStore {
         }
         for root in snapshot.skippedClaudeRoots {
             notes.append(t.skippedClaudeRootNote(path: root))
+        }
+        for root in snapshot.skippedCodexRoots {
+            notes.append(t.skippedCodexRootNote(path: root))
         }
         switch policy.idleAwake {
         case .holding: notes.append(t.idlePreventedNote)

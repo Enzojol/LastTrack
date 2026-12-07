@@ -2000,6 +2000,20 @@ private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Ha
 }
 
 @MainActor
+@Test func doctorNamesACodexFolderLeftUnread() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    var snapshot = Snapshot.empty(at: h.clock.now())
+    snapshot.skippedCodexRoots = ["/Volumes/External/codex"]
+    h.snapshots.set(snapshot)
+    await tick(h)
+    let doctor = await h.store.doctorReport()
+    #expect(doctor.notes.contains(Language.english.strings.skippedCodexRootNote(path: "/Volumes/External/codex")))
+    let french = await h.store.doctorReport(language: .french)
+    #expect(french.notes.contains(Language.french.strings.skippedCodexRootNote(path: "/Volumes/External/codex")))
+}
+
+@MainActor
 @Test func notificationsCannotBeTurnedOnFromTheSocketBeforeMacOSWasAsked() async throws {
     let notifier = TextNotifier()
     let h = try Harness(notifier: notifier)

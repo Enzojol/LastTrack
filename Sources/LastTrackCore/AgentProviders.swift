@@ -56,6 +56,9 @@ public struct AgentProviderResult: Equatable, Sendable {
     /// Claude Code folders found in a process's environment and left unread because macOS guards
     /// them or they are outside the home folder (absolute paths), for doctor.
     public var skippedClaudeRoots: [String] = []
+    /// Codex folders named by a Codex process's `CODEX_HOME` and left unread for the same reasons
+    /// (absolute paths), for doctor.
+    public var skippedCodexRoots: [String] = []
 
     public init(
         sessions: [AgentSession] = [], claimedPIDs: Set<Int32> = [], uncertainCount: Int = 0, failed: Bool = false,
@@ -99,8 +102,8 @@ public enum AgentScanComposer {
 }
 
 extension Snapshot {
-    /// Adds a provider's findings: new sessions (by id), its uncertain count, its blindness and
-    /// its scanned folders.
+    /// Adds a provider's findings: new sessions (by id), its uncertain count, its blindness, its
+    /// scanned folders and the folders it left unread.
     public mutating func merge(_ result: AgentProviderResult) {
         let known = Set(sessions.map(\.id))
         sessions += result.sessions.filter { !known.contains($0.id) }
@@ -111,6 +114,9 @@ extension Snapshot {
         }
         for root in result.skippedClaudeRoots where !skippedClaudeRoots.contains(root) {
             skippedClaudeRoots.append(root)
+        }
+        for root in result.skippedCodexRoots where !skippedCodexRoots.contains(root) {
+            skippedCodexRoots.append(root)
         }
     }
 }

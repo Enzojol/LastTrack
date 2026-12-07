@@ -114,6 +114,7 @@ import Testing
         #expect(result.claimedPIDs == [90], "the others are left to the process-only watcher")
         #expect(provider.lastRoots == [root + "/.codex"])
         #expect(!provider.lastStatistics.opened.contains(documents))
+        #expect(result.skippedCodexRoots == [root + "/Documents/codex", volume], "named for doctor")
     }
 
     @Test func aProcessWhoseFolderIsRefusedIsNeverGivenAnotherFoldersFile() throws {
@@ -152,7 +153,9 @@ import Testing
         try FileManager.default.createSymbolicLink(atPath: root + "/codex-link", withDestinationPath: root + "/Documents/codex")
         processes.set(inspector([(70, "codex")], environment: [70: "~/codex-link"], held: [70: documents]))
         let provider = provider()
-        #expect(scan(provider) == .empty)
+        var expected = AgentProviderResult.empty
+        expected.skippedCodexRoots = [root + "/codex-link"]
+        #expect(scan(provider) == expected)
         #expect(provider.lastRoots == [root + "/.codex"])
     }
 

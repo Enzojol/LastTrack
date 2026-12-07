@@ -14,11 +14,11 @@ import Foundation
 ///   their links followed). A Codex process is what the process-only watcher recognizes as `codex`:
 ///   the native binary, or the package run by a script host (`node .../@openai/codex/...`). The
 ///   folder of a process is read only when it lies under the home folder and outside the places
-///   macOS guards with a privacy prompt (`ProtectedFolders`), as for the extra Claude folders; no
-///   more than `Tunables.maxClaudeRoots` folders in all. A process with a folder of its own is
-///   matched only to files in that folder; one whose folder is left unread (guarded, outside the
-///   home folder, or past the limit) is matched to no file at all, held or not, and is left to the
-///   process-only watcher.
+///   macOS guards with a privacy prompt (`ProtectedFolders`), as for the extra Claude folders, and
+///   a folder refused for that is named in doctor; no more than `Tunables.maxClaudeRoots` folders
+///   in all. A process with a folder of its own is matched only to files in that folder; one whose
+///   folder is left unread (guarded, outside the home folder, or past the limit) is matched to no
+///   file at all, held or not, and is left to the process-only watcher.
 /// - Its files: the `rollout-*.jsonl` files under a Codex sessions folder that the process (or a
 ///   `codex` process below it) holds open: Codex keeps a session's file open while the session
 ///   lives, so a file nobody holds is an ended session (a finished or killed `codex exec`, a crashed
@@ -168,6 +168,7 @@ public final class CodexRolloutProvider: AgentProviding {
         }
 
         var result = AgentProviderResult()
+        result.skippedCodexRoots = folders.skipped
         for pid in instances {
             guard let sessions = sessionsByInstance[pid], !sessions.isEmpty else { continue }
             result.sessions += sessions
@@ -193,6 +194,8 @@ public final class CodexRolloutProvider: AgentProviding {
         var rootOfPID: [Int32: String] = [:]
         /// Processes that name a folder left unread: no file of another folder is theirs.
         var refusedPIDs: Set<Int32> = []
+        /// The folders left unread because macOS guards them or they lie outside the home folder.
+        var skipped: [String] = []
     }
 
     private func folders(
@@ -221,6 +224,7 @@ public final class CodexRolloutProvider: AgentProviding {
             guard let path = RootFolders.normalized(value, home: home) else { continue }
             if RootFolders.isGuarded(path, home: home) {
                 folders.refusedPIDs.insert(pid)
+                if !folders.skipped.contains(path) { folders.skipped.append(path) }
                 continue
             }
             let key = RootFolders.resolved(path)
