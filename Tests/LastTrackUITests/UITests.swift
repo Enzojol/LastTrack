@@ -183,10 +183,10 @@ func visiblyDifferentBytes(_ a: Data, _ b: Data) -> Int {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lasttrack-review-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     let files = try await PreviewRenderer.renderReviewSet(to: folder, now: Date(timeIntervalSinceReferenceDate: 800_000_000))
-    // Per case: two languages, two appearances. Then per language the three countdown alerts, per
+    // Per case: two languages, two appearances. Then per language the four countdown alerts, per
     // appearance the frames of the busy panel and the controls probe, and one sheet of glyphs.
     let perCase = PreviewRenderer.ReviewCase.allCases.count * Language.allCases.count * 2
-    let alerts = Language.allCases.count * 3
+    let alerts = Language.allCases.count * 4
     #expect(files.count == perCase + alerts + 2 + 1 + 2)
     for file in files {
         #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
@@ -253,6 +253,19 @@ func visiblyDifferentBytes(_ a: Data, _ b: Data) -> Int {
     #expect(PreviewRenderer.state(for: .manualHold, now: now).manualHold != nil)
     #expect(PreviewRenderer.state(for: .capReleased, now: now).lidAwake == .releasedTimeLimit)
     #expect(PreviewRenderer.state(for: .sleepSelected, now: now).endAction == .sleep)
+    // The warning lines and the sleep wording that had never been drawn.
+    #expect(PreviewRenderer.state(for: .permissionProblem, now: now).privilegeInstallLine != nil)
+    let older = PreviewRenderer.state(for: .olderRule, now: now)
+    #expect(older.olderRuleLine != nil && PanelModel(older).olderRuleLine != nil)
+    #expect(PreviewRenderer.state(for: .loginRefused, now: now).loginItemLine == L10n.current.loginItemRefusedLine)
+    let instead = PreviewRenderer.state(for: .sleepInstead, now: now)
+    #expect(instead.endAction == .shutdown && instead.endActionWillSleep)
+    #expect(instead.shutdownDetail.contains("sleeps") && !instead.shutdownDetail.contains("shuts down"))
+    #expect(instead.automationConsentLine != nil)
+    let insteadCountdown = PreviewRenderer.state(for: .sleepInsteadCountdown, now: now)
+    #expect(insteadCountdown.countdownKind == .endAction(.sleep))
+    #expect(insteadCountdown.automationConsentLine == AutomationConsent.notGrantedWarning)
+    #expect(insteadCountdown.shutdownDetail == "going to sleep in 43 s")
     // Only its own case shows the notification offer, so the older renders keep their look.
     for reviewCase in Case.allCases {
         #expect(PreviewRenderer.state(for: reviewCase, now: now).showsNotificationHint == (reviewCase == .notificationHint))
