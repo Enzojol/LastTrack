@@ -31,7 +31,9 @@ struct AgentSection: View {
 }
 
 /// The sessions at work, each with its notes, subagents and "+ N more" under it, then the sessions
-/// waiting for you. Scrolls past `maxHeight`.
+/// waiting for you. As tall as its rows, up to `maxHeight` and whatever height it is offered, so a
+/// window that sizes itself from the smallest height of its content cannot squeeze the list; past
+/// `maxHeight` it scrolls.
 struct AgentList: View {
     let state: PopoverState
     let now: Date
@@ -57,11 +59,12 @@ struct AgentList: View {
                     .frame(maxHeight: Self.maxHeight, alignment: .top)
                     .clipped()
             } else {
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView(.vertical) { content }
+                CappedHeight(cap: Self.maxHeight) {
+                    ViewThatFits(in: .vertical) {
+                        content
+                        ScrollView(.vertical) { content }
+                    }
                 }
-                .frame(maxHeight: Self.maxHeight)
             }
         }
         // The fills of hovered rows reach a little past the text, which stays aligned with the
@@ -91,6 +94,36 @@ struct AgentList: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Sizes its one subview to its own natural height, at most `cap`, whatever height it is offered.
+///
+/// A `ViewThatFits` that falls back to a `ScrollView` answers a small offered height with a small
+/// view, because a scroll view can be any height. A window sized from its content's smallest
+/// height then squeezes the list to a sliver while every other section keeps its size. Asked for
+/// its natural height instead, the list answers with its rows' height, and it is placed in the
+/// height it got so that the plain rows show when they fit and the scroll view when they do not.
+struct CappedHeight: Layout {
+    let cap: CGFloat
+
+    /// Rows a fraction of a point taller than their bounds (pixel rounding) still count as fitting,
+    /// so that a list exactly as tall as it is allowed to be never turns into a scroll view.
+    static let tolerance: CGFloat = 0.5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let natural = subview.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: natural.width, height: min(natural.height, cap))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        let natural = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        // Rows that fit are offered their own height, so the plain rows show; rows that do not are
+        // offered exactly the bounds, so the scroll view fills them and draws nothing past them.
+        let height = natural.height <= bounds.height + Self.tolerance ? natural.height : bounds.height
+        subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }
 
