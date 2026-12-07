@@ -252,7 +252,7 @@ Non. Rien ne quitte le Mac : pas de télémétrie, pas de vérification de mise
 - Pas notarisée : macOS bloque le premier lancement d’une copie téléchargée (voir « Pourquoi macOS dit que l’app ne peut pas être ouverte ? »).
 - Pas de version Intel, et seul Apple silicon est testé. macOS 14 et 15 ne sont pas testés.
 - Un seul compte par Mac pour l’autorisation capot fermé : le fichier de règle est commun à tous les comptes, et le dernier compte qui l’installe en devient le titulaire.
-- « Lancer au démarrage » demande que l’app soit sur un disque interne : une copie sur une image disque, un disque externe ou un volume en lecture seule est refusée.
+- « Lancer au démarrage » demande que l’app soit sur un disque interne : une copie sur une image disque, un disque externe ou un volume en lecture seule est refusée.
 - Un agent suivi uniquement par son processus est compté comme terminé après 10 minutes calmes.
 - Les agents dans un conteneur, une machine virtuelle, en SSH, ou absents de la liste de [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ne sont pas vus (voir « Comment elle trouve les agents »).
 - VoiceOver et l’usage au clavier seul n’ont pas encore été testés à la main.
