@@ -87,6 +87,16 @@ public enum PreviewRenderer {
         case capReleased = "cap-released"
         case uncertain
         case notificationHint = "notification-hint"
+        /// The permission could not be installed: the line under the lid-closed switch says why.
+        case permissionProblem = "permission-problem"
+        /// A rule from an earlier version is still in place: its line and the reinstall button.
+        case olderRule = "older-rule"
+        /// Open at Login was refused for this copy.
+        case loginRefused = "login-refused"
+        /// Armed to shut down without the Automation permission: everything says sleep.
+        case sleepInstead = "sleep-instead"
+        /// The same, counting down.
+        case sleepInsteadCountdown = "sleep-instead-countdown"
     }
 
     /// The popover state of a review case, relative to `now`.
@@ -224,6 +234,31 @@ public enum PreviewRenderer {
         case .notificationHint:
             state = .sampleEmpty(now: now)
             state.displayHeld = false
+        case .permissionProblem:
+            state = .sampleEmpty(now: now)
+            state.lidAwake = .needsPermission
+            state.privilegeInstallProblem = .invalidUserName("john smith")
+        case .olderRule:
+            state = .sampleEmpty(now: now)
+            state.lidAwake = .ready
+            state.olderRuleGrantsShutdown = true
+        case .loginRefused:
+            state = .sampleEmpty(now: now)
+            state.loginItemRefused = true
+        case .sleepInstead:
+            // The end action is shut down, the permission is refused: the Mac will sleep.
+            state = reviewState(for: .armedLid, now: now)
+            state.endAction = .shutdown
+            state.shutdownFallsBackToSleep = true
+            state.automationConsentIssue = .denied
+        case .sleepInsteadCountdown:
+            state = .sampleEmpty(now: now)
+            state.endAction = .shutdown
+            state.shutdownFallsBackToSleep = true
+            state.automationConsentIssue = .unknown
+            state.shutdown = .countdown(secondsLeft: 43)
+            state.endActionLocked = true
+            state.bar = BarItemState(symbol: .shutdownArmed, count: nil)
         }
         return state
     }
@@ -333,6 +368,11 @@ public enum PreviewRenderer {
                 }
             }
             job("countdown-panel-\(language.rawValue).png", language) { try renderCountdownPNG(secondsLeft: 43, to: $0) }
+            // The alert of the shutdown that will be a sleep, worded from the state that says so.
+            job("sleep-instead-countdown-panel-\(language.rawValue).png", language) {
+                try renderCountdownPNG(
+                    secondsLeft: 43, kind: state(for: .sleepInsteadCountdown, now: stateTime).countdownKind, to: $0)
+            }
             job("countdown-blocked-panel-\(language.rawValue).png", language) {
                 try renderCountdownPNG(secondsLeft: 74, pending: true, to: $0)
             }
@@ -354,6 +394,10 @@ public enum PreviewRenderer {
 
     // MARK: Captures
 
+    /// The Settings form is taller than a screen, so its captures show it in three parts: together
+    /// they hold every section, once.
+    public static let settingsCaptureSections: [[ConfigSection]] = [[.endAction, .power], [.notifications], [.agents, .general]]
+
     /// The states `LastTrackApp --capture-review` puts on screen, each in both languages and both
     /// appearances. The file of a case is `<rawValue>-<language>-<light|dark>.png`.
     public enum CaptureCase: String, CaseIterable, Sendable {
@@ -366,7 +410,14 @@ public enum PreviewRenderer {
         case countdown = "countdown-panel"
         case sleepCountdown = "sleep-countdown-panel"
         case settings
+        case settingsNotifications = "settings-notifications"
+        case settingsMore = "settings-more"
         case clockChooser = "clock-chooser"
+        case permissionProblem = "permission-problem"
+        case olderRule = "older-rule"
+        case loginRefused = "login-refused"
+        case sleepInstead = "sleep-instead"
+        case sleepInsteadCountdown = "sleep-instead-countdown-panel"
 
         /// The window a case is shown in, as the app shows it.
         public enum Window: Sendable, Equatable {
@@ -382,16 +433,17 @@ public enum PreviewRenderer {
 
         public var window: Window {
             switch self {
-            case .busy, .empty, .waiting, .armedLid, .warning, .manualHold: .menuBarPanel
-            case .countdown, .sleepCountdown: .alert
-            case .settings, .clockChooser: .titled
+            case .busy, .empty, .waiting, .armedLid, .warning, .manualHold, .permissionProblem, .olderRule, .loginRefused,
+                 .sleepInstead: .menuBarPanel
+            case .countdown, .sleepCountdown, .sleepInsteadCountdown: .alert
+            case .settings, .settingsNotifications, .settingsMore, .clockChooser: .titled
             }
         }
 
         /// The title of a titled window, in the current language.
         public var title: String? {
             switch self {
-            case .settings: L10n.current.settingsWindowTitle
+            case .settings, .settingsNotifications, .settingsMore: L10n.current.settingsWindowTitle
             case .clockChooser: L10n.current.manualHoldClockPrompt
             default: nil
             }
@@ -408,6 +460,17 @@ public enum PreviewRenderer {
             case .armedLid: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .armedLid, now: stateTime), now: instant)
             case .warning: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .warning, now: stateTime), now: instant)
             case .manualHold: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .manualHold, now: stateTime), now: instant)
+            case .permissionProblem:
+                PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .permissionProblem, now: stateTime), now: instant)
+            case .olderRule: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .olderRule, now: stateTime), now: instant)
+            case .loginRefused: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .loginRefused, now: stateTime), now: instant)
+            case .sleepInstead: PreviewRenderer.capturedPanel(PreviewRenderer.state(for: .sleepInstead, now: stateTime), now: instant)
+            case .sleepInsteadCountdown:
+                AnyView(
+                    CountdownPanelView(
+                        secondsLeft: 43, kind: PreviewRenderer.state(for: .sleepInsteadCountdown, now: stateTime).countdownKind,
+                        onCancel: {})
+                        .environment(\.motionClock, .frozen(at: instant)))
             case .countdown:
                 AnyView(
                     CountdownPanelView(secondsLeft: 43, kind: .endAction(.shutdown), onCancel: {})
@@ -417,7 +480,20 @@ public enum PreviewRenderer {
                     CountdownPanelView(secondsLeft: 43, kind: .endAction(.sleep), onCancel: {})
                         .environment(\.motionClock, .frozen(at: instant)))
             case .settings:
-                AnyView(SettingsView(state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop))
+                AnyView(
+                    SettingsView(
+                        state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop,
+                        sections: PreviewRenderer.settingsCaptureSections[0]))
+            case .settingsNotifications:
+                AnyView(
+                    SettingsView(
+                        state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop,
+                        sections: PreviewRenderer.settingsCaptureSections[1]))
+            case .settingsMore:
+                AnyView(
+                    SettingsView(
+                        state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop,
+                        sections: PreviewRenderer.settingsCaptureSections[2]))
             case .clockChooser:
                 AnyView(
                     ClockChooserView(initial: stateTime, onStart: { _ in }, onCancel: {})

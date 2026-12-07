@@ -68,6 +68,16 @@ import Testing
     #expect(Motion.levels(count: 5, now: start + 0.01) == Motion.levels(count: 5, now: start + 0.13))
 }
 
+/// The two instants the frame test renders, half a second apart: no rendering is needed to know
+/// that the moving bars differ between them.
+@MainActor
+@Test func theLevelsDifferBetweenTheTwoInstantsTheFrameTestRenders() {
+    let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    let count = ActivityBars.count
+    #expect(Motion.levels(count: count, now: start + 0.6) != Motion.levels(count: count, now: start + 1.1))
+    #expect(Motion.levels(count: count, now: start + 0.6) == Motion.levels(count: count, now: start + 0.6))
+}
+
 @MainActor
 @Test func theStillPoseFitsTheBarsAndTheLevelRange() {
     #expect(Motion.stillLevels.count >= ActivityBars.count)

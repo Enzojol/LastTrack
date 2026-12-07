@@ -823,14 +823,16 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
     let code = await offThePool { CLI.run(arguments: ["shutdown", "arm"], environment: env) }
 
     #expect(code == 0)
-    #expect(capture.out.hasSuffix("Warning: Automation permission requested: answer the dialog\n"))
+    #expect(capture.out.hasSuffix(
+        "Warning: Automation permission requested: answer the dialog. Without it, the Mac will sleep instead of shutting down.\n"))
 
     // The reply carries English text; the CLI rewords the consent in its own language.
     let inFrench = Capture()
     _ = await offThePool {
         CLI.run(arguments: ["shutdown", "arm"], environment: makeEnvironment(socket: socket.path, capture: inFrench, language: .french))
     }
-    #expect(inFrench.out.hasSuffix(fr("Attention : autorisation d’automatisation demandée : répondez à la fenêtre\n")))
+    #expect(inFrench.out.hasSuffix(fr(
+        "Attention : Autorisation d’automatisation demandée : répondez à la fenêtre. Sans elle, le Mac se mettra en veille au lieu de s’éteindre.\n")))
 }
 
 @Test func withJSONTheWarningGoesToStandardErrorAndStdoutStaysOneLine() async throws {
@@ -860,7 +862,7 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
     let code = await offThePool { CLI.run(arguments: ["shutdown", "arm", "--json"], environment: env) }
 
     #expect(code == 0)
-    #expect(capture.err.contains(fr("autorisation d’automatisation demandée : répondez à la fenêtre")))
+    #expect(capture.err.contains(fr("Autorisation d’automatisation demandée : répondez à la fenêtre")))
     let object = try #require(JSONSerialization.jsonObject(with: Data(capture.out.utf8)) as? [String: Any])
     #expect(object["automationConsent"] as? String == "requested")
 }
@@ -896,10 +898,10 @@ private func armReply(_ consent: AutomationConsent) -> ControlResponse {
             cliVersion: "1", macOSVersion: "26.6.1", claudeVersion: nil, dryRun: false, ownsSleepDisabled: false)
     }
     #expect(CLIRender.doctor(report(.denied))
-        .contains("Apple event          denied: the Mac sleeps instead (forced shutdown with the sudoers rule)"))
+        .contains("Apple event          denied: the Mac sleeps instead of shutting down"))
     #expect(CLIRender.doctor(report(.wouldPrompt)).contains("not granted yet: asked for when you arm the shutdown"))
     #expect(french { CLIRender.doctor(report(.denied)) }
-        .contains(fr("Événement Apple             refusé : veille à la place (extinction forcée avec la règle sudoers)")))
+        .contains(fr("Événement Apple             refusé : le Mac se met en veille au lieu de s’éteindre")))
     #expect(french { CLIRender.doctor(report(.wouldPrompt)) }
         .contains(fr("pas encore accordé : demandé quand vous armez l’extinction")))
 }

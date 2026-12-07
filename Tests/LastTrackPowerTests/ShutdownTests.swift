@@ -8,6 +8,7 @@ import Testing
 
     private struct Rig {
         let executor: SystemShutdownExecutor
+        let log: MemoryEventLog
         let runner: RecordingRunner
         let events: FakeAppleEvents
         let power: DryRunPowerController
@@ -21,20 +22,29 @@ import Testing
         var count: Int? { value.withLock { $0 } }
     }
 
+    /// What the SleepDisabled reset of tier 1 does.
+    enum ResetBehaviour { case works, readsBackOne, throwsError }
+
     /// Delegates to a dry-run controller and runs `onWrite` inside the SleepDisabled write, to
     /// land a cancel while tier 1 is still running.
     private final class WriteHookPower: PowerControlling {
         let base: DryRunPowerController
         let onWrite: @Sendable () -> Void
-        init(base: DryRunPowerController, onWrite: @escaping @Sendable () -> Void) {
+        let reset: ResetBehaviour
+        init(base: DryRunPowerController, onWrite: @escaping @Sendable () -> Void, reset: ResetBehaviour = .works) {
             self.base = base
             self.onWrite = onWrite
+            self.reset = reset
         }
         func readings() -> PowerReadings { base.readings() }
         func privilegeStatus() -> PrivilegeStatus { base.privilegeStatus() }
         func setSleepDisabled(_ disabled: Bool) throws -> SleepDisabledWrite {
             defer { onWrite() }
-            return try base.setSleepDisabled(disabled)
+            switch reset {
+            case .works: return try base.setSleepDisabled(disabled)
+            case .readsBackOne: return SleepDisabledWrite(requested: disabled, actual: true, dryRun: false)
+            case .throwsError: throw PowerControlError.permissionMissing
+            }
         }
         func setIdleAssertion(_ held: Bool) throws { try base.setIdleAssertion(held) }
         func reconcileAtLaunch(wantSleepDisabled: Bool) throws { try base.reconcileAtLaunch(wantSleepDisabled: wantSleepDisabled) }
@@ -46,20 +56,21 @@ import Testing
     private func rig(
         privilege: PrivilegeStatus, permission: AppleEventPermission = .granted,
         results: [ExternalCommand: CommandResult] = [:], eventFailure: AppleEventSendError? = nil,
-        onWrite: @escaping @Sendable () -> Void = {}, onSpawn: @escaping @Sendable () -> Void = {}
+        onWrite: @escaping @Sendable () -> Void = {}, onSpawn: @escaping @Sendable () -> Void = {},
+        onRun: @escaping @Sendable (ExternalCommand) -> Void = { _ in }, reset: ResetBehaviour = .works
     ) -> Rig {
         let clock = ManualWallClock(start)
         let log = MemoryEventLog()
         let power = DryRunPowerController(log: log, base: PowerReadings(onBattery: false, batteryPercent: nil, thermal: .nominal, lidClosed: false, sleepDisabled: true), privilege: privilege)
-        let runner = RecordingRunner(clock: clock, results: results, onSpawn: onSpawn)
+        let runner = RecordingRunner(clock: clock, results: results, onRun: onRun, onSpawn: onSpawn)
         let spawnedAtSend = Box()
         let events = FakeAppleEvents(clock: clock, failure: eventFailure, answer: permission) {
             spawnedAtSend.set(runner.spawned.count)
         }
         let executor = SystemShutdownExecutor(
-            power: WriteHookPower(base: power, onWrite: onWrite), log: log, fallbackDelay: 90, runner: runner, appleEvents: events,
+            power: WriteHookPower(base: power, onWrite: onWrite, reset: reset), log: log, fallbackDelay: 90, runner: runner, appleEvents: events,
             appPath: "/Users/me/Applications/Last Track.app", logPath: "/Users/me/Library/Logs/LastTrack/lasttrack.log")
-        return Rig(executor: executor, runner: runner, events: events, power: power, spawnedAtSend: spawnedAtSend)
+        return Rig(executor: executor, log: log, runner: runner, events: events, power: power, spawnedAtSend: spawnedAtSend)
     }
 
     // MARK: Delivered
@@ -78,67 +89,95 @@ import Testing
         #expect(!r.power.readings().sleepDisabled, "SleepDisabled reset before anything else")
         #expect(r.spawnedAtSend.count == 1, "the helper exists before loginwindow can quit the app")
         #expect(r.runner.spawned == [r.executor.fallbackCommand])
-        #expect(r.runner.commands.isEmpty, "no sudo shutdown and no sleepnow from the app")
+        #expect(r.runner.commands.isEmpty, "no sleepnow from the app")
         #expect(r.runner.terminated.isEmpty)
     }
 
-    @Test func aFailedSendTerminatesTheHelperThenForcesWithTheRule() async {
-        let r = rig(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
+    @Test(arguments: [PrivilegeStatus.installed, .missing, .unknown])
+    func aFailedSendTerminatesTheHelperThenOnlySleeps(_ privilege: PrivilegeStatus) async {
+        let r = rig(privilege: privilege, eventFailure: AppleEventSendError(code: -1743))
 
         let results = await r.executor.execute(cancellation: ShutdownCancellation())
 
         #expect(r.runner.terminated == [4242])
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sleepNow])
         #expect(results[1].outcome == .failed("AppleEventSendError(code: -1743)"))
         #expect(results.delegatedHelperPID == nil)
-        #expect(r.runner.commands == [PowerCommands.sudoShutdown])
-        #expect(results.last?.outcome == .skipped("sudo shutdown accepted"))
-    }
-
-    @Test func aFailedSendWithoutTheRuleSleeps() async {
-        let r = rig(privilege: .missing, eventFailure: AppleEventSendError(code: -1743))
-
-        let results = await r.executor.execute(cancellation: ShutdownCancellation())
-
-        #expect(r.runner.terminated == [4242])
-        #expect(r.runner.commands == [PowerCommands.sleepNow])
+        #expect(r.runner.commands == [PowerCommands.sleepNow], "a sleep, never a forced shutdown")
         #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .performed))
     }
 
     // MARK: Not sent
 
-    @Test(arguments: [AppleEventPermission.wouldPrompt, .denied, .unknown])
-    func withoutAGrantedConsentTheEventIsNeverSent(_ permission: AppleEventPermission) async {
-        let r = rig(privilege: .installed, permission: permission)
+    @Test(arguments: [AppleEventPermission.wouldPrompt, .denied, .unknown], [PrivilegeStatus.installed, .missing, .unknown])
+    func withoutAGrantedConsentTheMacOnlySleeps(_ permission: AppleEventPermission, _ privilege: PrivilegeStatus) async {
+        let r = rig(privilege: privilege, permission: permission)
 
         let results = await r.executor.execute(cancellation: ShutdownCancellation())
 
         #expect(r.events.sentAt.isEmpty)
         #expect(r.runner.spawned.isEmpty, "no helper when nothing was sent")
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sleepNow])
         #expect(results[1].outcome == .skipped("consent \(permission.rawValue)"))
-        #expect(r.runner.commands == [PowerCommands.sudoShutdown])
+        #expect(r.runner.commands == [PowerCommands.sleepNow], "a sleep, never a forced shutdown")
+        #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .performed))
     }
 
-    @Test func notSentAndNoRuleGoesStraightToSleep() async {
-        let r = rig(privilege: .missing, permission: .denied)
+    @Test(arguments: [ResetBehaviour.readsBackOne, .throwsError], [AppleEventPermission.denied, .unknown, .granted])
+    func aSleepAfterAFailedResetIsRecordedAsPossiblyBlocked(_ reset: ResetBehaviour, _ permission: AppleEventPermission) async {
+        let r = rig(
+            privilege: .installed, permission: permission,
+            eventFailure: permission == .granted ? AppleEventSendError(code: -1743) : nil, reset: reset)
+
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
+
+        #expect(results.first?.isFailure == true, "the reset is reported as failed")
+        #expect(r.runner.commands == [PowerCommands.sleepNow], "the sleep is still asked for, once, and nothing is retried")
+        #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .failed(SystemShutdownExecutor.sleepMayBeBlocked)))
+        #expect(SystemShutdownExecutor.sleepMayBeBlocked.contains("may still be awake"))
+        #expect(r.log.lines.contains { $0.contains("may still be awake") })
+    }
+
+    @Test func aFailedResetFollowedByAFailedSleepKeepsTheCommandsOwnFailure() async {
+        let r = rig(
+            privilege: .installed, permission: .denied, results: [PowerCommands.sleepNow: CommandResult(status: 1)],
+            reset: .readsBackOne)
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
+        #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .failed("exit 1")))
+    }
+
+    @Test func aDeliveredEventAfterAFailedResetStillHandsTheFollowUpToTheHelper() async {
+        let r = rig(privilege: .installed, reset: .readsBackOne)
+        let results = await r.executor.execute(cancellation: ShutdownCancellation())
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .fallbackHelper])
+        #expect(results.first?.isFailure == true)
+        #expect(results.delegatedHelperPID == 4242)
+    }
+
+    @Test(arguments: [AppleEventPermission.denied, .granted])
+    func theResetComesBeforeTheSleep(_ permission: AppleEventPermission) async {
+        let order = Locked<[String]>([])
+        let r = rig(
+            privilege: .installed, permission: permission,
+            eventFailure: permission == .granted ? AppleEventSendError(code: -1743) : nil,
+            onWrite: { order.withLock { $0.append("resetSleepDisabled") } },
+            onRun: { command in order.withLock { $0.append(command.commandLine) } })
+
+        _ = await r.executor.execute(cancellation: ShutdownCancellation())
+
+        #expect(order.withLock { $0 } == ["resetSleepDisabled", PowerCommands.sleepNow.commandLine])
+    }
+
+    @Test func aFailedSleepIsReportedAndNothingElseIsTried() async {
+        let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sleepNow: CommandResult(status: 1)])
         let results = await r.executor.execute(cancellation: ShutdownCancellation())
         #expect(r.runner.commands == [PowerCommands.sleepNow])
-        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent, .sudoShutdown, .sleepNow])
-        #expect(results[2].outcome == .skipped("sudoers rule missing"))
+        #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .failed("exit 1")))
     }
 
-    @Test func aRefusedSudoShutdownFallsBackToSleepNow() async {
-        let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sudoShutdown: sudoRefusal])
-        let results = await r.executor.execute(cancellation: ShutdownCancellation())
-        #expect(results[2].outcome == .failed("exit 1"))
-        #expect(results[3].outcome == .performed)
-        #expect(r.runner.commands == [PowerCommands.sudoShutdown, PowerCommands.sleepNow])
-    }
-
-    @Test func aTimedOutSudoShutdownIsNeverRetried() async {
-        let r = rig(privilege: .installed, permission: .denied, results: [PowerCommands.sudoShutdown: .timeout])
-        let results = await r.executor.execute(cancellation: ShutdownCancellation())
-        #expect(r.runner.commands == [PowerCommands.sudoShutdown])
-        #expect(results.last?.outcome == .skipped("sudo shutdown timed out"))
+    @Test func noTierForcesAShutdown() {
+        #expect(ShutdownTier(rawValue: "sudoShutdown") == nil)
+        #expect(!SudoersRule.allowedCommands.contains { $0.contains("shutdown") })
     }
 
     // MARK: Cancelled while the tiers run
@@ -152,7 +191,7 @@ import Testing
 
         #expect(r.runner.spawned.isEmpty, "no follow-up helper after a cancel")
         #expect(r.events.sentAt.isEmpty, "no kAEShutDown after a cancel")
-        #expect(r.runner.commands.isEmpty, "no sudo shutdown and no sleepnow after a cancel")
+        #expect(r.runner.commands.isEmpty, "no sleepnow after a cancel")
         #expect(results.delegatedHelperPID == nil)
         #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent])
         #expect(results[1].outcome == .skipped("cancelled"))
@@ -172,10 +211,10 @@ import Testing
         #expect(results.last == ShutdownTierResult(tier: .appleEvent, outcome: .skipped("cancelled")))
     }
 
-    @Test func aCancelAfterAFailedSendForcesNothing() async {
+    @Test func aCancelAfterAFailedSendRunsNoSleep() async {
         let cancellation = ShutdownCancellation()
         let r = rig(privilege: .installed, eventFailure: AppleEventSendError(code: -1743))
-        // The send fails; the cancel lands before the forced tiers would run.
+        // The send fails; the cancel lands before the sleep would run.
         let events = FakeAppleEvents(clock: r.runner.clock, failure: AppleEventSendError(code: -1743)) { cancellation.cancel() }
         let executor = SystemShutdownExecutor(
             power: r.power, log: MemoryEventLog(), fallbackDelay: 90, runner: r.runner, appleEvents: events,
@@ -184,11 +223,8 @@ import Testing
         let results = await executor.execute(cancellation: cancellation)
 
         #expect(r.runner.terminated == [4242])
-        #expect(r.runner.commands.isEmpty, "no sudo shutdown and no sleepnow after a cancel")
-        #expect(results.suffix(2) == [
-            ShutdownTierResult(tier: .sudoShutdown, outcome: .skipped("cancelled")),
-            ShutdownTierResult(tier: .sleepNow, outcome: .skipped("cancelled")),
-        ])
+        #expect(r.runner.commands.isEmpty, "no sleepnow after a cancel")
+        #expect(results.last == ShutdownTierResult(tier: .sleepNow, outcome: .skipped("cancelled")))
     }
 
     @Test func permissionProbeIsDelegated() {
@@ -222,21 +258,27 @@ import Testing
 
         let results = await executor.execute(cancellation: ShutdownCancellation())
 
-        #expect(results.map(\.tier) == [.resetSleepDisabled, .fallbackHelper, .appleEvent, .sudoShutdown, .sleepNow])
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .fallbackHelper, .appleEvent, .sleepNow])
+        #expect(results.allSatisfy { $0.outcome == .loggedOnly })
         #expect(results.delegatedHelperPID == nil)
-        #expect(results[0].outcome == .loggedOnly)
-        #expect(results[1].outcome == .loggedOnly)
-        #expect(results[2].outcome == .loggedOnly)
-        let forced = privilege == .installed ? results[3] : results[4]
-        #expect(forced.outcome == .loggedOnly)
         #expect(log.lines.allSatisfy { $0.hasPrefix("dry-run: ") })
+        #expect(!log.lines.contains { $0.contains("/sbin/shutdown") })
         #expect(log.lines.first == "dry-run: shutdown tier resetSleepDisabled")
         #expect(log.lines.contains("dry-run: /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0"))
         #expect(log.lines.contains { $0.contains("lasttrack-shutdown-fallback 90 /A.app /l.log") })
-        let expectedLast = privilege == .installed
-            ? "dry-run: shutdown tier sudoShutdown (if the event cannot be sent): /usr/bin/sudo -n /sbin/shutdown -h now"
-            : "dry-run: shutdown tier sleepNow (if the event cannot be sent): /usr/bin/pmset sleepnow"
-        #expect(log.lines.last == expectedLast)
+        #expect(log.lines.last == "dry-run: shutdown tier sleepNow (if the event cannot be sent): /usr/bin/pmset sleepnow")
+    }
+
+    @Test func dryRunCancelledLogsNoSleep() async {
+        let log = MemoryEventLog()
+        let cancellation = ShutdownCancellation()
+        cancellation.cancel()
+        let executor = DryRunShutdownExecutor(power: DryRunPowerController(log: log), log: log)
+
+        let results = await executor.execute(cancellation: cancellation)
+
+        #expect(results.map(\.tier) == [.resetSleepDisabled, .appleEvent])
+        #expect(!log.lines.contains { $0.contains("sleepnow") })
     }
 
     @Test func dryRunFactoryNeverHandsARealControllerToTheShutdown() async throws {

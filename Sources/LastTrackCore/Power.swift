@@ -85,6 +85,35 @@ public enum PrivilegeStatus: String, Codable, Equatable, Sendable {
     case installed, missing, unknown
 }
 
+/// Why the permission could not be installed, for the line under the lid-closed switch. A cancelled
+/// administrator prompt is not a problem: the owner chose it.
+public enum PrivilegeInstallProblem: Equatable, Sendable {
+    /// The login name cannot be written into the sudoers rule.
+    case invalidUserName(String)
+    /// The home folder cannot be written into the boot-reset daemon.
+    case invalidHomeFolder
+    /// The rule was written but sudo still refuses the pmset write.
+    case ruleNotActive
+    /// The administrator prompt ended with this exit status.
+    case promptFailed(status: Int32)
+    case unexpected
+
+    /// Nil for a cancelled prompt.
+    public init?(_ error: any Error) {
+        switch error as? PowerControlError {
+        case .userCancelled: return nil
+        case .invalidUserName(let name): self = .invalidUserName(name)
+        case .invalidHomeFolder: self = .invalidHomeFolder
+        case .ruleNotActive, .permissionMissing: self = .ruleNotActive
+        case .commandFailed(_, let status): self = .promptFailed(status: status)
+        case nil: self = .unexpected
+        }
+    }
+
+    /// The owner-facing sentence, in the current language.
+    public var line: String { L10n.current.privilegeInstallProblem(self) }
+}
+
 /// Result of probing the shutdown Apple event without prompting.
 public enum AppleEventPermission: String, Codable, Equatable, Sendable {
     case granted
@@ -102,7 +131,8 @@ public enum AutomationConsent: String, Codable, Equatable, Sendable {
     case denied
     case unknown
 
-    /// The owner-facing sentence for a consent that is missing or refused, nil otherwise. The same
+    /// The owner-facing sentence for a consent that is missing or refused, nil otherwise (an
+    /// unread consent is worded by `notGrantedWarning`, since a dry run reports it too). The same
     /// words go under the shutdown switch, in the arm reply and (adapted) in doctor.
     public var warning: String? {
         switch self {
@@ -114,6 +144,8 @@ public enum AutomationConsent: String, Codable, Equatable, Sendable {
 
     public static var requestedWarning: String { L10n.current.consentRequested }
     public static var deniedWarning: String { L10n.current.consentDenied }
+    /// The consent could not be read: it is treated as not granted.
+    public static var notGrantedWarning: String { L10n.current.consentNotGranted }
     /// Doctor, before any arm has asked.
     public static var notYetAskedNote: String { L10n.current.consentNotYetAskedNote }
     public static var deniedNote: String { L10n.current.consentDeniedNote }

@@ -66,11 +66,21 @@ From the process table of your own user: pids, parent pids and short names; CPU 
 
 ### Other Claude Code folders
 
-A Claude Code process started with `CLAUDE_CONFIG_DIR` keeps its sessions in that folder. For each live process named `claude` that no folder already accounts for, that one variable is read from its environment (same-user process information, read once per process; no other variable is kept). A folder found this way is read only if it lies in the home folder and outside the places macOS guards with a privacy prompt (`~/Documents`, `~/Desktop`, `~/Downloads`, iCloud Drive, cloud storage, other apps' containers); otherwise doctor names it and its process is watched by CPU, so no prompt appears without the owner asking. Those folders, and the ones listed in the `extraClaudeRoots` setting (read wherever they are), are scanned with exactly the rules above, up to 8 folders with the default one. Their rows carry the folder's name once more than one folder is in use. A Claude process with no session file in any folder is watched by its process, as below.
+A Claude Code process started with `CLAUDE_CONFIG_DIR` keeps its sessions in that folder. This is how Last Track finds them, and the behaviour is fixed:
+
+- The variable is read from the environment of each live Claude Code process that no folder already accounts for (same-user process information, read once per process; no other variable is kept). The process can be the native `claude` binary, or Claude Code run through a script host: `node`, `bun`, `deno` or `python` running the `@anthropic-ai/claude-code` package, for example an npm install shown as `node .../@anthropic-ai/claude-code/...`.
+- A folder found this way is read only if it lies in the home folder and outside the places macOS guards with a privacy prompt (`~/Desktop`, `~/Documents`, `~/Downloads`, iCloud Drive, `~/Library/CloudStorage`, `~/Library/Containers`, `~/Library/Group Containers`). Links are followed, so a link into one of those places is refused too. Otherwise `lasttrack doctor` names it ("Not read: ...") and its process is watched by CPU, so no prompt appears without the owner asking.
+- Those folders, and the ones listed in the `extraClaudeRoots` setting (read wherever they are), are scanned with exactly the rules above, up to 8 folders with the default one. Their rows carry the folder's name once more than one folder is in use.
+- A Claude process with no session file in any folder is watched by its process, as below.
+- `CLAUDE_CONFIG_DIR` set only in a shell profile is found as well, because the variable is read from the running process and not from the app's own environment, which never sees the profile.
 
 ### Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`
 
-Under `$CODEX_HOME` when it is set. Only while a process named `codex` is running, and only the plain `.jsonl` files that process holds open (Codex keeps a session's file open while the session lives; the list of open files is same-user process information, read without privilege). A file no live codex holds open is an ended session and is not read. If a process's open files cannot be listed, the files written since it started are used instead. The compressed `.jsonl.zst` archives are skipped. Each file is read incrementally (bytes appended since the last scan, cached by inode and offset; a file that shrinks or is replaced is read again, and a partial last line waits for its end). From each line only the routing fields are kept:
+Codex folders are read from three places, and this is fixed: `~/.codex`, the `CODEX_HOME` of the app's own environment when it is set, and the `CODEX_HOME` of each running Codex process (read from that process's environment, that one variable only). A `CODEX_HOME` exported in a shell profile is therefore found although the menu-bar app never sees that profile. A Codex process is recognized as in the table below: the native `codex` binary, or the `@openai/codex` package run by `node`, `bun`, `deno` or `python`.
+
+A folder taken from a running process follows the rules of the Claude Code folders: it is read only when it lies in the home folder and outside the guarded places (links followed), and `lasttrack doctor` names a folder it left unread ("Not read: ..., a Codex folder ..."). The Codex that uses it is then watched by its CPU only. Two spellings of one folder (a trailing slash, `~`, a link) count once, and at most 8 Codex folders are scanned. A Codex process that names its own `CODEX_HOME` is matched only to session files in that folder. A folder beyond the limit of 8 is not named in doctor, as on the Claude Code side. In a dry run, `LASTTRACK_CODEX_ROOT` replaces both `~/.codex` and the environment's `CODEX_HOME`.
+
+Only while a process named `codex` is running, and only the plain `.jsonl` files that process holds open (Codex keeps a session's file open while the session lives; the list of open files is same-user process information, read without privilege). A file no live codex holds open is an ended session and is not read. If a process's open files cannot be listed, the files written since it started are used instead. The compressed `.jsonl.zst` archives are skipped. Each file is read incrementally (bytes appended since the last scan, cached by inode and offset; a file that shrinks or is replaced is read again, and a partial last line waits for its end). From each line only the routing fields are kept:
 
 | Line | Fields | Used for |
 |---|---|---|
@@ -102,9 +112,41 @@ A process is matched by its name (the kernel keeps 16 characters of it), or, whe
 
 A row shows the tool's name, the time since its process started and its working folder. One row per tool and process tree: a helper or native child under a process of the same tool folds into it, and anything under a Claude Code or Codex session already listed is skipped. A row works while its process tree uses CPU by the background-command rule above, is idle after 10 quiet minutes (a process seen for the first time counts as working), and is uncertain when its CPU cannot be read. It is never "waiting". An empty process table is a blind scan and holds the end action off.
 
+### What is not seen
+
+Last Track reads the process table and the folders of the Mac it runs on, as your user. It does not see:
+
+- an agent that runs in a container or a virtual machine (Docker, Lima, Parallels, a development container), because its process and its files are not on this Mac's process table or in these folders. The Mac does not count it as work and may sleep or shut down under it;
+- an agent that runs on another machine over SSH (the local `ssh` process is not an agent, and the remote files are not read);
+- an agent tool that is not in the table of "Other agent tools" and not named in the `customAgentNames` setting;
+- a session in a folder macOS guards, or outside the home folder, that was found only through an environment variable (see above); such a process is watched by CPU only. A folder you add in `extraClaudeRoots` is read wherever it is.
+
+If you start long work in one of these, keep the Mac awake by hand (`lasttrack hold for 2h`) and do not rely on an armed end action.
+
 ### Not read
 
 `*.key` files, `.credentials.json`, settings, history, the contents of conversations beyond the title lines and timestamps described above, and everything else under `~/.claude`. Under `~/.codex`: everything but the rollout lines above (no `auth.json`, no history, no configuration).
+
+## Setup limits that depend on the Mac
+
+### One account per Mac for the lid-closed mode
+
+The sudoers rule `/etc/sudoers.d/lasttrack` and the boot-reset daemon name one user and that user's support folder. If a second account on the same Mac installs the permission, it replaces the first account's, and the first account's lid-closed switch asks for the administrator prompt again.
+
+### Account names the permission accepts
+
+The first character is an ASCII letter or an underscore; the rest are ASCII letters, digits, underscores, hyphens or full stops; at most 255 characters. Names such as `john.smith` or `Robin` work. Refused: a name that sudoers would read as an alias (a capital letter followed only by capitals, digits and underscores, such as `ALL`), the sudoers words `Defaults`, `User_Alias`, `Runas_Alias`, `Host_Alias`, `Cmnd_Alias` and `Cmd_Alias`, and any name with a space, an accent or another symbol. The home folder must be an absolute path with no single quote and no `.`, `..` or empty component; a home outside `/Users` works. When the install fails for another reason than cancelling the dialog, the panel shows a line that starts "The permission could not be installed:" and gives the reason.
+
+### A rule from an earlier build
+
+A rule written by an earlier build also allowed `/sbin/shutdown -h now`. It still works for the lid-closed mode, but it is detected (two list-only `sudo -n -l` probes), `lasttrack doctor` says so, and the panel offers "Reinstall permission", which writes the current two-command rule. See [SECURITY.md](../SECURITY.md).
+
+### Open at Login
+
+- The login item points at the copy that is running (its bundle executable), so a copy in `/Applications` works as well as one in `~/Applications`. `scripts/install.sh` writes the `~/Applications` path with the same keys.
+- It is refused, with the panel line "Open at Login needs Last Track to stay in one place: move it to the Applications folder first.", for a copy that cannot stay in place: one translocated by Gatekeeper (a path with `/AppTranslocation/`), one inside a folder named `build` or `.build`, or one under `/Volumes/` on a volume that is read-only, removable or ejectable (a disk image, a USB stick, a read-only share). A copy on a second internal volume is accepted. The switch stays off and nothing is written. A dry run is never refused. The line goes away at the next attempt or the next launch.
+- The switch reads on only when the login item file exists, points at an executable that exists, and that executable is the copy that is running. A file that points at a deleted path or at another copy reads as off, and `lasttrack doctor` says which path it points at; turning the switch on again rewrites it for the running copy.
+- The file takes effect at the next login. The app never runs `launchctl` for it.
 
 ## What the maker documents, and what it does not
 

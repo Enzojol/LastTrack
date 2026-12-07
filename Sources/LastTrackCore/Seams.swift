@@ -227,6 +227,10 @@ public enum PowerControlError: Error, Equatable, Sendable {
     case userCancelled
     case commandFailed(command: String, status: Int32)
     case invalidUserName(String)
+    /// The home folder cannot be written into the boot-reset daemon (a quote, a control character).
+    case invalidHomeFolder(String)
+    /// The rule was written but `sudo -n -l` still refuses the pmset write.
+    case ruleNotActive
 }
 
 /// Everything that changes power state. Every method has a dry-run implementation that logs.
@@ -244,6 +248,15 @@ public protocol PowerControlling: PowerReading {
     func installPrivilegeRule() throws
     /// Removes the sudoers rule through the same prompt.
     func removePrivilegeRule() throws
+    /// The sudoers rule of an earlier version is still in place: besides the pmset writes it lets
+    /// any process of the account run `/sbin/shutdown -h now` without a password. Reinstalling the
+    /// permission writes the current rule over it. Lists only; changes nothing.
+    func olderRuleGrantsShutdown() -> Bool
+}
+
+extension PowerControlling {
+    /// A controller that runs no sudo never sees such a rule.
+    public func olderRuleGrantsShutdown() -> Bool { false }
 }
 
 // MARK: Shutdown
@@ -253,7 +266,7 @@ public enum ShutdownTier: String, Codable, Equatable, Sendable {
     case appleEvent
     /// The detached helper that puts the Mac to sleep if it is still up after the graceful request.
     case fallbackHelper
-    case sudoShutdown
+    /// `pmset sleepnow` when the graceful request cannot be used. Nothing ever forces a power-off.
     case sleepNow
 }
 

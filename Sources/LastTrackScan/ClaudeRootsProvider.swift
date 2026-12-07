@@ -10,14 +10,16 @@ import Foundation
 /// Rules:
 /// - At most `Tunables.maxClaudeRoots` folders in all, the default one included; the extra ones
 ///   in the order above, without duplicates (`~` expanded, paths standardized) or the default.
-/// - A Claude process is a process named `claude` that no earlier scan claimed. Its
-///   `CLAUDE_CONFIG_DIR` is read once per process (one same-user sysctl), and only that variable.
+/// - A Claude process is a process the watcher recognizes as `claude` (the native binary, or Claude
+///   Code's package run by a script host: `node .../@anthropic-ai/claude-code/...`) that no earlier
+///   scan claimed. Its `CLAUDE_CONFIG_DIR` is read once per process (one same-user sysctl), and
+///   only that variable.
 /// - A Claude process whose folder is beyond the cap, or that has no session file in any folder,
 ///   is left to the process-only watcher.
 /// - A folder found in a process's environment is read only when it lies under the home folder
-///   and outside the places macOS guards with a privacy prompt (`ProtectedFolders`): reading
-///   `~/Documents/...` or a volume would make macOS ask the owner for access with nobody having
-///   asked for anything. Such a folder is left unread and named in doctor; its process is left to
+///   and outside the places macOS guards with a privacy prompt (`ProtectedFolders`), as written
+///   and with its links followed: reading `~/Documents/...` or a volume would make macOS ask the
+///   owner for access with nobody having asked for anything. Such a folder is left unread and named in doctor; its process is left to
 ///   the process-only watcher. A folder the owner added in Settings is read wherever it is.
 /// - Each folder's unreadable session files count as they do for the default one. A sessions
 ///   folder that cannot be read for lack of permission counts as one uncertain agent of that folder
@@ -36,6 +38,7 @@ public final class ClaudeRootsProvider: AgentProviding {
     private let state = Locked(RootsState())
 
     public static let configDirectoryKey = "CLAUDE_CONFIG_DIR"
+    static let processName = "claude"
 
     public convenience init(paths: LastTrackPaths, processes: any ProcessInspecting, clock: any WallClock = SystemWallClock()) {
         self.init(paths: paths, table: ProcessTableSource(processes: processes), clock: clock)
@@ -85,7 +88,10 @@ public final class ClaudeRootsProvider: AgentProviding {
         var seenPIDs: Set<Int32> = []
         var discovered: [String] = []
         let excluded = tree.subtrees(of: context.claimedPIDs)
-        for process in entries where process.commandLine == "claude" && !excluded.contains(process.pid) {
+        let names = ProcessAgentWatcher.recognizedNames(context.settings)
+        let matcher = ScriptForms.NameMatcher(names)
+        for process in entries where !excluded.contains(process.pid) {
+            guard table.tool(of: process, names: names, matcher: matcher) == Self.processName else { continue }
             seenPIDs.insert(process.pid)
             let value: String?
             if let cached = state.environment[process.pid] {
@@ -106,7 +112,7 @@ public final class ClaudeRootsProvider: AgentProviding {
         let chosen = Set(context.settings.extraClaudeRoots.compactMap(normalized))
         for raw in context.settings.extraClaudeRoots + discovered {
             guard let path = normalized(raw), path != defaultRoot, !paths.contains(path) else { continue }
-            if !chosen.contains(path), ProtectedFolders.isGuarded(path, home: home) {
+            if !chosen.contains(path), RootFolders.isGuarded(path, home: home) {
                 if !skipped.contains(path) { skipped.append(path) }
                 continue
             }
@@ -125,15 +131,7 @@ public final class ClaudeRootsProvider: AgentProviding {
         }
     }
 
-    /// `~` expanded against the scanned home, standardized, without a trailing slash; nil for a
-    /// relative path or an empty one.
-    func normalized(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let expanded = trimmed == "~" ? home : trimmed.hasPrefix("~/") ? home + trimmed.dropFirst(1) : trimmed
-        guard expanded.hasPrefix("/") else { return nil }
-        return SessionScanner.directoryPath(URL(filePath: (expanded as NSString).standardizingPath, directoryHint: .isDirectory))
-    }
+    func normalized(_ raw: String) -> String? { RootFolders.normalized(raw, home: home) }
 }
 
 extension ClaudeRootsProvider {

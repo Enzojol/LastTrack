@@ -533,6 +533,14 @@ private func lidSettings(scope: LidAwakeScope = .agents, floor: Int = 15) -> Set
         ], settings: lidSettings(floor: 30))
 }
 
+@Test func aFloorOfZeroStillReleasesUnderFivePercent() {
+    run(
+        [
+            Row(0, working: 1, power: battery(6), lid: .holding, effects: hold),
+            Row(2, working: 1, power: battery(4), lid: .releasedBattery(percent: 4), effects: release),
+        ], settings: lidSettings(floor: 0))
+}
+
 @Test func thermalGuardReleasesWhenSeriousAndRecoversAtFairOrNominal() {
     run(
         [

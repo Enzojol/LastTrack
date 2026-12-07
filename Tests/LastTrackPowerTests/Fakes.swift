@@ -170,7 +170,8 @@ struct ControllerRig {
     /// `followWrites`: a successful pmset write updates the fake IORegistry value.
     init(
         sleepDisabled: Bool? = false, results: [ExternalCommand: CommandResult] = [:], followWrites: Bool = true,
-        userName: String = "alice", gate: ExternalCommand? = nil, helpers: any HelperProcessControlling = NoHelpers()
+        userName: String = "alice", homeFolder: String = "/Users/alice", gate: ExternalCommand? = nil,
+        helpers: any HelperProcessControlling = NoHelpers()
     ) throws {
         paths = try temporaryPaths()
         let probe = FakeProbe(.init(sleepDisabled: sleepDisabled, lidClosed: false))
@@ -183,7 +184,8 @@ struct ControllerRig {
         assertions = FakeAssertions()
         log = MemoryEventLog()
         let environment = SystemPowerEnvironment(
-            runner: runner, probe: probe, assertions: assertions, appPID: 999, userName: userName, readBackAttempts: 3,
+            runner: runner, probe: probe, assertions: assertions, appPID: 999, userName: userName, homeFolder: homeFolder,
+            readBackAttempts: 3,
             helpers: helpers
         )
         controller = SystemPowerController(paths: paths, log: log, environment: environment)

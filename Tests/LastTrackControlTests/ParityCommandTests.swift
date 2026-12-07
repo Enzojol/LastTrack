@@ -516,7 +516,8 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
             ["config"], ["config", "list", "now"], ["config", "get"], ["config", "get", "nope"], ["config", "get", "grace", "extra"],
             ["config", "set"], ["config", "set", "grace"], ["config", "set", "nope", "1"], ["config", "set", "grace", "99999"],
             ["config", "set", "grace", "soon"], ["config", "set", "endAction", "reboot"], ["config", "set", "keepDisplayOn", "maybe"],
-            ["config", "set", "lidHoldCapHours", "73"], ["config", "set", "batteryFloor", "-1"], ["config", "set", "customAgentNames", "a b"],
+            ["config", "set", "lidHoldCapHours", "73"], ["config", "set", "batteryFloor", "-1"], ["config", "set", "batteryFloor", "0"],
+            ["config", "set", "customAgentNames", "a b"],
             ["config", "set", "extraClaudeRoots", "relative/path"], ["config", "set", "grace", "10", "20"], ["config", "frob"],
         ])
         func aBadConfigCommandIsAUsageMistakeSentNowhere(arguments: [String]) async throws {
@@ -545,6 +546,19 @@ private func run(_ arguments: [String], _ env: CLIEnvironment) async -> Int32 {
                 #expect(code == CLIExitCode.usage.rawValue)
                 let expected = Language.withLanguage(language) {
                     ConfigError.expectsNumber(key: .grace, min: 0, max: 3600).message
+                }
+                #expect(capture.err.contains(expected))
+            }
+        }
+
+        @Test func aBatteryFloorUnderFiveIsRefusedWithItsRangeInBothLanguages() async throws {
+            for language in Language.allCases {
+                let capture = Capture()
+                let code = await run(
+                    ["config", "set", "batteryFloor", "0"], makeEnvironment(socket: TempSocket().path, capture: capture, language: language))
+                #expect(code == CLIExitCode.usage.rawValue)
+                let expected = Language.withLanguage(language) {
+                    ConfigError.expectsNumber(key: .batteryFloor, min: 5, max: 95).message
                 }
                 #expect(capture.err.contains(expected))
             }

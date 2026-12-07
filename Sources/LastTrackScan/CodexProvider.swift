@@ -8,7 +8,18 @@ import Foundation
 ///   Claude session's Bash tool is that session's background command) and that has no `codex`
 ///   ancestor (helpers and the native child of a launcher fold into the topmost one). Without a
 ///   live Codex nothing is read at all.
-/// - Its files: the `rollout-*.jsonl` files under the Codex sessions folder that the process (or a
+/// - The Codex folders: the default one (`~/.codex`), the one `CODEX_HOME` names in the app's own
+///   environment, and the `CODEX_HOME` of every live Codex process (read once per process, one
+///   same-user sysctl, only that variable), one scan of each, without duplicates (compared with
+///   their links followed). A Codex process is what the process-only watcher recognizes as `codex`:
+///   the native binary, or the package run by a script host (`node .../@openai/codex/...`). The
+///   folder of a process is read only when it lies under the home folder and outside the places
+///   macOS guards with a privacy prompt (`ProtectedFolders`), as for the extra Claude folders, and
+///   a folder refused for that is named in doctor; no more than `Tunables.maxClaudeRoots` folders
+///   in all. A process with a folder of its own is matched only to files in that folder; one whose
+///   folder is left unread (guarded, outside the home folder, or past the limit) is matched to no
+///   file at all, held or not, and is left to the process-only watcher.
+/// - Its files: the `rollout-*.jsonl` files under a Codex sessions folder that the process (or a
 ///   `codex` process below it) holds open: Codex keeps a session's file open while the session
 ///   lives, so a file nobody holds is an ended session (a finished or killed `codex exec`, a crashed
 ///   CLI) and is skipped, and two Codex processes in one folder each get their own file. Only for a
@@ -27,11 +38,14 @@ import Foundation
 /// - A Codex whose files are all unreadable or of an unknown format, or that has no file yet, is
 ///   not claimed: the process-only watcher shows it by its CPU (F6). An unknown file beside known
 ///   ones counts as uncertain.
-/// - The process table came back empty while the Codex folder exists: the scan is blind.
+/// - The process table came back empty while a Codex folder exists: the scan is blind.
 /// - The name is the session's working folder name. Only event kinds, turn ids, times, the
 ///   session id and its folder are kept.
 public final class CodexRolloutProvider: AgentProviding {
-    let sessionsDirectory: String
+    /// The folders every pass scans: the default one, then the app's own `CODEX_HOME`, each with
+    /// its links followed (the key used to tell two spellings of one folder apart).
+    let baseRoots: [(path: String, key: String)]
+    let home: String
     let table: ProcessTableSource
     let quietAge: TimeInterval
     private let state = Locked(CodexScanState())
@@ -41,7 +55,14 @@ public final class CodexRolloutProvider: AgentProviding {
     }
 
     init(paths: LastTrackPaths, table: ProcessTableSource, quietAge: TimeInterval = Tunables.busyBackstopAge) {
-        sessionsDirectory = SessionScanner.directoryPath(paths.codexSessions)
+        home = SessionScanner.directoryPath(paths.home)
+        var roots: [(path: String, key: String)] = []
+        for url in [paths.codexDirectory] + [paths.codexEnvironmentDirectory].compactMap({ $0 }) {
+            let path = SessionScanner.directoryPath(url)
+            let key = RootFolders.resolved(path)
+            if !roots.contains(where: { $0.key == key }) { roots.append((path, key)) }
+        }
+        baseRoots = roots
         self.table = table
         self.quietAge = quietAge
     }
@@ -51,6 +72,9 @@ public final class CodexRolloutProvider: AgentProviding {
     /// What the last pass read, for tests and measurements.
     var lastStatistics: ScanStatistics { state.withLock { $0.statistics } }
 
+    /// The Codex folders the last pass scanned; empty when no Codex was live.
+    var lastRoots: [String] { state.withLock { $0.roots } }
+
     public func scan(_ context: AgentScanContext) -> AgentProviderResult {
         let now = context.now
         let (entries, tree) = table.pass(at: now)
@@ -59,7 +83,8 @@ public final class CodexRolloutProvider: AgentProviding {
             defer { state.endPass() }
             guard !entries.isEmpty else {
                 // No process at all cannot be true: a live Codex went unseen.
-                return AgentProviderResult(failed: FileProbe.info(sessionsDirectory)?.isDirectory == true)
+                let exists = baseRoots.contains { FileProbe.info(Self.sessions(in: $0.path))?.isDirectory == true }
+                return AgentProviderResult(failed: exists)
             }
             return scan(entries: entries, tree: tree, context: context, state: &state)
         }
@@ -76,6 +101,8 @@ public final class CodexRolloutProvider: AgentProviding {
             .map(\.pid)
             .sorted()
         guard !instances.isEmpty else { return .empty }
+        let folders = folders(entries: entries, tree: tree, excluded: excluded, context: context, state: &state)
+        state.roots = folders.roots
 
         var info: [Int32: InstanceInfo] = [:]
         for pid in instances {
@@ -88,11 +115,13 @@ public final class CodexRolloutProvider: AgentProviding {
         }
 
         // The rollout files each instance holds open; nil for an instance whose files cannot be listed.
+        // An instance whose own folder is left unread holds none of the folders scanned.
         var held: [Int32: [String: String]] = [:]
         for pid in instances {
-            if let files = heldRollouts(of: pid, tree: tree) { held[pid] = files }
+            let roots = folders.refusedPIDs.contains(pid) ? [] : folders.roots
+            if let files = heldRollouts(of: pid, tree: tree, roots: roots) { held[pid] = files }
         }
-        let unlisted = instances.filter { held[$0] == nil }
+        let unlisted = instances.filter { held[$0] == nil && !folders.refusedPIDs.contains($0) }
         let heldNames = Set(held.values.flatMap(\.keys))
 
         // Which instance each file belongs to, then what it says.
@@ -107,13 +136,16 @@ public final class CodexRolloutProvider: AgentProviding {
             // A day folder more than a day older than every such process cannot hold a file one of
             // them wrote (the folder date is local, the margin covers time zones and midnight).
             let earliest = unlisted.map { info[$0]?.start ?? .distantPast }.min() ?? .distantPast
-            files += rolloutFiles(notBefore: earliest.addingTimeInterval(-86_400), state: &state)
-                .filter { !heldNames.contains($0.name) }.map { ($0, nil) }
+            for root in folders.roots {
+                files += rolloutFiles(in: root, notBefore: earliest.addingTimeInterval(-86_400), state: &state)
+                    .filter { !heldNames.contains($0.name) }.map { ($0, nil) }
+            }
         }
         var sessionsByInstance: [Int32: [AgentSession]] = [:]
         var unknownByInstance: [Int32: Int] = [:]
         for (file, holder) in files {
             let candidates = holder.map { [$0] } ?? unlisted.filter { pid in
+                if let own = folders.rootOfPID[pid], own != file.root { return false }
                 guard let start = info[pid]?.start else { return true }
                 return file.stat.modified >= start.addingTimeInterval(-1)
             }
@@ -136,6 +168,7 @@ public final class CodexRolloutProvider: AgentProviding {
         }
 
         var result = AgentProviderResult()
+        result.skippedCodexRoots = folders.skipped
         for pid in instances {
             guard let sessions = sessionsByInstance[pid], !sessions.isEmpty else { continue }
             result.sessions += sessions
@@ -153,10 +186,66 @@ public final class CodexRolloutProvider: AgentProviding {
 
     static let processName = "codex"
 
+    static func sessions(in root: String) -> String { SessionScanner.join(root, "sessions") }
+
+    /// The folders to scan this pass and the folder each Codex process names for itself.
+    struct CodexFolders {
+        var roots: [String]
+        var rootOfPID: [Int32: String] = [:]
+        /// Processes that name a folder left unread: no file of another folder is theirs.
+        var refusedPIDs: Set<Int32> = []
+        /// The folders left unread because macOS guards them or they lie outside the home folder.
+        var skipped: [String] = []
+    }
+
+    private func folders(
+        entries: [ProcessEntry], tree: ProcessTree, excluded: Set<Int32>, context: AgentScanContext,
+        state: inout CodexScanState
+    ) -> CodexFolders {
+        let names = ProcessAgentWatcher.recognizedNames(context.settings)
+        let matcher = ScriptForms.NameMatcher(names)
+        var named: [(pid: Int32, value: String)] = []
+        for process in entries.sorted(by: { $0.pid < $1.pid }) where !excluded.contains(process.pid) {
+            guard table.tool(of: process, names: names, matcher: matcher) == Self.processName else { continue }
+            state.seen.insert("env:\(process.pid)")
+            let value: String?
+            if let cached = state.environment[process.pid] {
+                value = cached.value
+            } else {
+                value = processes.environmentValue(LastTrackPaths.codexHomeKey, pid: process.pid)
+                state.environment[process.pid] = EnvironmentEntry(value: value)
+            }
+            if let value { named.append((process.pid, value)) }
+        }
+
+        var folders = CodexFolders(roots: baseRoots.map(\.path))
+        var known = Dictionary(baseRoots.map { ($0.key, $0.path) }, uniquingKeysWith: { first, _ in first })
+        for (pid, value) in named {
+            guard let path = RootFolders.normalized(value, home: home) else { continue }
+            if RootFolders.isGuarded(path, home: home) {
+                folders.refusedPIDs.insert(pid)
+                if !folders.skipped.contains(path) { folders.skipped.append(path) }
+                continue
+            }
+            let key = RootFolders.resolved(path)
+            if let root = known[key] {
+                folders.rootOfPID[pid] = root
+            } else if folders.roots.count < Tunables.maxClaudeRoots {
+                known[key] = path
+                folders.roots.append(path)
+                folders.rootOfPID[pid] = path
+            } else {
+                folders.refusedPIDs.insert(pid)
+            }
+        }
+        return folders
+    }
+
     /// File name to path of every rollout file `pid`, or a `codex` process below it (the native
-    /// binary under a launcher, a helper), holds open inside the sessions folder; nil when the
-    /// instance's own files cannot be listed. A file elsewhere is never read, whatever holds it.
-    private func heldRollouts(of pid: Int32, tree: ProcessTree) -> [String: String]? {
+    /// binary under a launcher, a helper), holds open inside the sessions folder of one of `roots`;
+    /// nil when the instance's own files cannot be listed. A file elsewhere is never read, whatever
+    /// holds it.
+    private func heldRollouts(of pid: Int32, tree: ProcessTree, roots: [String]) -> [String: String]? {
         guard let own = processes.openFiles(pid: pid) else { return nil }
         var paths = own
         for child in tree.subtrees(of: [pid]) where child != pid && tree.names[child]?.hasPrefix(Self.processName) == true {
@@ -168,18 +257,13 @@ public final class CodexRolloutProvider: AgentProviding {
             let name = (path as NSString).lastPathComponent
             guard name.hasPrefix("rollout-"), name.hasSuffix(".jsonl") else { continue }
             // The kernel reports the resolved path; the folder may be given through a link.
-            let roots = prefixes ?? [sessionsDirectory, Self.resolved(sessionsDirectory)].map { $0.hasSuffix("/") ? $0 : $0 + "/" }
-            prefixes = roots
-            guard roots.contains(where: path.hasPrefix) else { continue }
+            let accepted = prefixes ?? roots.flatMap { [Self.sessions(in: $0), RootFolders.resolved(Self.sessions(in: $0))] }
+                .map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+            prefixes = accepted
+            guard accepted.contains(where: path.hasPrefix) else { continue }
             found[name] = path
         }
         return found
-    }
-
-    private static func resolved(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
-        defer { free(resolved) }
-        return String(cString: resolved)
     }
 
     private func session(
@@ -228,13 +312,16 @@ public final class CodexRolloutProvider: AgentProviding {
         var path: String
         var name: String
         var stat: FileStat
+        /// The Codex folder it was found in; empty for a file a process was seen holding open.
+        var root = ""
     }
 
     /// Every `rollout-*.jsonl` under `sessions/YYYY/MM/DD`, skipping the day folders dated before
     /// `notBefore`'s local day (a folder whose name is not a date is walked). Folder listings are
     /// cached and taken again only when the folder's modification time changes (a file was added
     /// or removed); the files of the folders walked are stat'ed on every pass.
-    private func rolloutFiles(notBefore: Date, state: inout CodexScanState) -> [RolloutFile] {
+    private func rolloutFiles(in root: String, notBefore: Date, state: inout CodexScanState) -> [RolloutFile] {
+        let sessionsDirectory = Self.sessions(in: root)
         let calendar = Calendar.current
         let floor = calendar.dateComponents([.year, .month, .day], from: notBefore)
         let floorKey = (floor.year ?? 0) * 10_000 + (floor.month ?? 0) * 100 + (floor.day ?? 0)
@@ -252,7 +339,7 @@ public final class CodexRolloutProvider: AgentProviding {
                         let path = SessionScanner.join(dayPath, name)
                         state.statistics.statted += 1
                         guard let stat = FileProbe.info(path), stat.isRegularFile else { continue }
-                        files.append(RolloutFile(path: path, name: name, stat: stat))
+                        files.append(RolloutFile(path: path, name: name, stat: stat, root: root))
                     }
                 }
             }
@@ -316,12 +403,16 @@ struct CodexScanState: Sendable {
     var directories: [String: DirectoryEntry] = [:]
     var instances: [String: InstanceInfo] = [:]
     var activity: [String: CPUActivity] = [:]
+    /// `CODEX_HOME` per live Codex pid, forgotten when the process is gone.
+    var environment: [Int32: EnvironmentEntry] = [:]
+    var roots: [String] = []
     var seen: Set<String> = []
     var statistics = ScanStatistics()
 
     mutating func beginPass() {
         seen.removeAll(keepingCapacity: true)
         statistics = ScanStatistics()
+        roots = []
     }
 
     mutating func endPass() {
@@ -329,5 +420,6 @@ struct CodexScanState: Sendable {
         directories = directories.filter { seen.contains($0.key) }
         instances = instances.filter { seen.contains($0.key) }
         activity = activity.filter { seen.contains($0.key) }
+        environment = environment.filter { seen.contains("env:\($0.key)") }
     }
 }

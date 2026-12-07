@@ -6,7 +6,14 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Se
 
 ## Build and test
 
-Requirements: Xcode 26 or its Command Line Tools (the macOS 26 SDK; developed with Swift 6.3), and Claude Code if you want real data to look at. The app itself runs on macOS 14 and later. A few views use newer SwiftUI behind `#available` checks; keep it that way, so that macOS 26 keeps its look and older systems still build and run.
+Requirements:
+
+- To build the app and the `lasttrack` client: the Command Line Tools for Xcode 26 (`xcode-select --install`) or the full Xcode 26. Both give the macOS 26 SDK and Swift 6 (developed with Swift 6.3). Without the full Xcode the bundle gets the classic icon only, because the layered Liquid Glass icon is compiled by `actool`, which ships only with Xcode; `scripts/build-app.sh` says so on stderr and the app is otherwise the same.
+- To run the tests (`swift test`): the full Xcode 26. The test framework is not in the Command Line Tools.
+- To make a release: the full Xcode 26, because a release must carry the layered icon.
+- Claude Code, if you want real data to look at.
+
+The app itself runs on macOS 14 and later. A few views use newer SwiftUI behind `#available` checks; keep it that way, so that macOS 26 keeps its look and older systems still build and run.
 
 ```sh
 swift build            # debug build of everything
@@ -24,9 +31,12 @@ The `Makefile` wraps the same commands and the other scripts; `make help` lists 
 | `make preview` | `scripts/preview.sh`: renders the popover from sample data to `build/preview.png` |
 | `make screenshots` | `scripts/make-screenshots.sh`: captures the README screenshots and the animation from the built app on screen into `docs/images` (needs `make app`, python3 with Pillow, a screen and Screen Recording permission for the terminal) |
 | `make check-version` | `scripts/check-version.sh`: fails when the bundle or the CLI disagree with the version in the source |
+| `make test-scripts` | `scripts/test-check-icon.sh`: tests the bundle icon check; needs no build and no Xcode |
 | `make release-zip` | `scripts/release.sh`: `dist/LastTrack-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
 | `make install`, `make uninstall` | `scripts/install.sh`, `scripts/uninstall.sh`, with flags passed as `ARGS=...` |
 | `make clean` | removes `build/`, `dist/` and `.build/` |
+
+`scripts/make-brand.sh` redraws the icon, the wordmark, the README banner and the social preview from the sources in `Assets/src`. It is optional: the results are committed, and you only need it if you change the brand artwork. It needs Google Chrome (in `/Applications`, or set `CHROME`), python3 and, the first time, network access to install two pinned Python packages into `build/brand-venv`. It touches nothing outside the repository.
 
 The version lives in one place, `LastTrackVersion.current` in `Sources/LastTrackCore/Basics.swift`; the scripts read it from there, and the minimum macOS from `Package.swift`.
 
@@ -52,7 +62,7 @@ kill -TERM <pid>                                                           # sto
 
 What to know:
 
-- `--dry-run` on the app, or `LASTTRACK_DRY_RUN=1`, turns every system action (pmset writes, the idle assertion, the shutdown tiers, the login-item file, the sudoers install) into a log line.
+- `--dry-run` on the app, or `LASTTRACK_DRY_RUN=1`, turns every system action (pmset writes, the idle assertion, the shutdown steps, the login-item file, the sudoers install) into a log line.
 - A dry-run instance has its own socket, lock, flag names, settings and log, so it runs next to the installed app without answering for it. `LASTTRACK_CLAUDE_ROOT`, `LASTTRACK_CODEX_ROOT` and `LASTTRACK_SUPPORT_DIR` are honoured in dry run only, and so is a `simulated-power.json` file in the support folder that stands in for the lid, battery and heat readings ([docs/TESTING.md](docs/TESTING.md) shows both).
 - `lasttrack --dry-run ...` talks only to the dry-run socket. It never starts the installed app, and it exits 1 when no dry-run instance answers. Its switching requests are marked, and a real instance refuses them.
 - To stop a dry-run instance, signal its pid. Do not run `pkill -x LastTrackApp`: it would also stop the installed app.
@@ -68,7 +78,7 @@ Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | `LastTrackCore` | Models, settings, paths, the control protocol, the seam protocols |
 | `LastTrackScan` | Reads Claude Code's and Codex's files and the process table into a snapshot |
 | `LastTrackPolicy` | The pure decision state machine |
-| `LastTrackPower` | pmset, the idle assertion, battery and thermal readings, the shutdown tiers, the sudoers rule |
+| `LastTrackPower` | pmset, the idle assertion, battery and thermal readings, the shutdown steps, the sudoers rule |
 | `LastTrackControl` | Unix socket server and client, the CLI's parser and output |
 | `LastTrackUI` | SwiftUI views, driven by a plain state value |
 | `LastTrackApp` | The menu-bar app and the tick loop |
@@ -85,7 +95,7 @@ To add a language:
 1. Copy `English.swift` to `<Language>.swift` in the same folder, rename the struct, and translate every member. Plural rules and typography belong in that file too; `French.swift` shows how (singular for 0 and 1, typographic apostrophes, no-break spaces).
 2. In `Language.swift`, add a case to `Language` whose raw value is the ISO 639-1 code, and return your struct from `strings`. Nothing else needs to change: the language resolution, the CLI, the tests and the bundle's `CFBundleLocalizations` (written by `scripts/build-app.sh`) all follow the cases of `Language`.
 3. Run `swift test`. `LocalizationTests` checks every language: it fails on a blank string, on a straight apostrophe, and on a string left identical to English (words that are the same in every language, such as command names, are listed in `everyConstantIsTranslated`; add yours there if a word really does not change).
-4. Look at the result: `LASTTRACK_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, `swift run LastTrackApp --render-review <folder>` draws every popover state, the countdown panel and the menu-bar glyphs in each language and appearance, and `LASTTRACK_LANGUAGE=<code> .build/debug/lasttrack --help` shows the client. Check that nothing is cut off.
+4. Look at the result: `LASTTRACK_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, `swift run LastTrackApp --render-review <folder>` draws every popover state (among them the permission problem, the older rule, the Open at Login refusal and the sleep instead of shutdown), the countdown panel and the menu-bar glyphs in each language and appearance, and `LASTTRACK_LANGUAGE=<code> .build/debug/lasttrack --help` shows the client. Check that nothing is cut off.
 5. Do not translate machine-readable output: JSON keys, state codes, exit codes and log lines are a stable contract, and `--json` replies stay in English.
 6. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`.
 
@@ -121,3 +131,5 @@ Typo fixes, documentation, tests, translations and bug fixes with a test do not 
 ## Pull requests
 
 Keep them small and focused. The template asks for what changed, how you tested it (dry-run, never against a real instance), and whether it touches anything in the list above. A maintainer may ask for a change to be split.
+
+Fork the repository, push a branch to your fork and open the pull request against `main`. CI (`.github/workflows/ci.yml`) runs on every pull request and builds, tests and checks the bundle on a hosted macOS 26 runner. For a first pull request from someone who has not contributed before, GitHub may hold the run until a maintainer approves it; that is a setting of GitHub, not a judgement of your change. A maintainer then reads the change, may ask for edits, and merges it once CI is green. Reviews are by volunteers, so it can take some days.

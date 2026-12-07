@@ -55,6 +55,7 @@ final class ProcessTableSource: Sendable {
     let processes: any ProcessInspecting
     let primary: SessionScanner?
     private let memo = Locked<(at: Date, table: [ProcessEntry], tree: ProcessTree)?>(nil)
+    private let scripts = Locked<[Int32: ScriptRecognition]>([:])
 
     init(processes: any ProcessInspecting, primary: SessionScanner? = nil) {
         self.processes = processes
@@ -81,8 +82,28 @@ final class ProcessTableSource: Sendable {
         }
         let tree = ProcessTree(table)
         memo.withLock { $0 = (now, table, tree) }
+        scripts.withLock { known in known = known.filter { tree.names[$0.key] == $0.value.host } }
         return (table, tree)
     }
+
+    /// The tool `process` is among `names`: by its name, or for a script host by the script it
+    /// runs (`ScriptForms`). A host's argv is read once per process and name list, and only the
+    /// matched name is kept; every provider that asks with the same list shares the answer.
+    func tool(of process: ProcessEntry, names: [String], matcher: ScriptForms.NameMatcher) -> String? {
+        let name = process.commandLine
+        if let match = matcher.match(name) { return match }
+        guard ScriptForms.isHost(name) else { return nil }
+        if let known = scripts.withLock({ $0[process.pid] }), known.host == name, known.names == names { return known.tool }
+        let tool = processes.arguments(pid: process.pid).flatMap { ScriptForms.tool(arguments: $0, names: names) }
+        scripts.withLock { $0[process.pid] = ScriptRecognition(host: name, names: names, tool: tool) }
+        return tool
+    }
+}
+
+struct ScriptRecognition: Equatable, Sendable {
+    var host: String
+    var names: [String]
+    var tool: String?
 }
 
 /// Parent and child links of one process table.

@@ -21,6 +21,10 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     add("stuckDoctorNote", strings.stuckDoctorNote)
     add("permissionMissingReply", strings.permissionMissingReply)
     add("sudoersMissingNote", strings.sudoersMissingNote)
+    let installProblems: [PrivilegeInstallProblem] = [
+        .invalidUserName("john smith"), .invalidHomeFolder, .ruleNotActive, .promptFailed(status: 1), .unexpected,
+    ]
+    for problem in installProblems { add("privilegeInstallProblem(\(problem))", strings.privilegeInstallProblem(problem)) }
     add("colon", strings.colon("x"))
     for count in [0, 1, 2, 12] {
         add("agentsAtWork(\(count))", strings.agentsAtWork(count))
@@ -93,6 +97,9 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     for problem in problems { add("usageProblem(\(problem))", strings.usageProblem(problem)) }
     add("warning", strings.warning("x"))
     add("bootResetMissingNote", strings.bootResetMissingNote(path: "/x"))
+    add("skippedClaudeRootNote", strings.skippedClaudeRootNote(path: "/x"))
+    add("skippedCodexRootNote", strings.skippedCodexRootNote(path: "/x"))
+    add("olderRuleNote", strings.olderRuleNote)
     add("ruleKept", strings.ruleKept("/x"))
     add("bootResetKept", strings.bootResetKept("/x"))
     add("adminWindowWillOpen", strings.adminWindowWillOpen(removing: "/x", and: "/y"))
@@ -379,4 +386,31 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     #expect(Language.english.strings.configProblem(.expectsNumber(key: .grace, min: 0, max: 3600)).contains("seconds"))
     #expect(Language.french.strings.configProblem(.expectsNumber(key: .grace, min: 0, max: 3600)).contains("secondes"))
     #expect(!Language.english.strings.configProblem(.expectsNumber(key: .batteryFloor, min: 5, max: 50)).contains("seconds"))
+}
+
+@Test(arguments: Language.allCases)
+func aMissingConsentSaysTheMacSleepsInsteadAndNothingIsForced(_ language: Language) {
+    let strings = language.strings
+    let willSleep = language == .french ? "veille au lieu de s’éteindre" : "sleep instead of shutting down"
+    let sleeps = language == .french ? "veille au lieu de s’éteindre" : "sleeps instead of shutting down"
+    for text in [strings.consentRequested, strings.consentDenied, strings.consentDeniedNote] {
+        #expect(text.contains(willSleep), "\(text)")
+    }
+    for text in [strings.consentNotYetAskedNote, strings.appleEventStatus(.denied)] {
+        #expect(text.contains(sleeps), "\(text)")
+    }
+    for (label, text) in everyString(strings) {
+        #expect(!text.lowercased().contains("forced") && !text.lowercased().contains("forcée"), "\(label): \(text)")
+    }
+    for text in [strings.installPrompt, strings.removePrompt, strings.sudoersMissingNote] {
+        #expect(!text.contains("shutdown") && !text.contains("extinction"), "the rule no longer grants a shutdown: \(text)")
+    }
+}
+
+@Test(arguments: Language.allCases)
+func aRefusedUserNameNamesTheLimit(_ language: Language) {
+    let line = language.strings.privilegeInstallProblem(.invalidUserName("john smith"))
+    #expect(line.contains("john smith"))
+    #expect(line.contains("255"))
+    #expect(line.contains("“.”") || line.contains("«\u{00A0}.\u{00A0}»"))
 }

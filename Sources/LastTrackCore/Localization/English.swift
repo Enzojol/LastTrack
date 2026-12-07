@@ -105,11 +105,30 @@ public struct English: Localization {
     }
 
     public let permissionPromptHelp = "Opens the administrator prompt that grants the permission"
+
+    public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
+        let reason = switch problem {
+        case .invalidUserName(let name):
+            "the account name “\(name)” cannot go into the sudoers rule. Start it with a letter or “_”, then use only letters a–z and A–Z, digits, “_”, “-” and “.”, 255 characters at most. A name that starts with a capital and holds only capitals, digits and “_” (like “ADMIN”) is refused, and so are sudoers keywords such as “Defaults”."
+        case .invalidHomeFolder:
+            "the home folder path cannot be used: it must start with “/” and hold no straight apostrophe, no control character and no “.”, “..” or empty (“//”) part."
+        case .ruleNotActive: "the rule was written, but sudo does not use it."
+        case .promptFailed(let status): "the administrator prompt failed (exit \(status))."
+        case .unexpected: "unexpected error, see the log."
+        }
+        return "The permission could not be installed: " + reason
+    }
+
+    public let olderRuleLine =
+        "The permission from an earlier version also lets any app shut the Mac down without a password. Reinstall it to remove that."
+
     public let resetSleepHelp = "Opens the administrator prompt that resets SleepDisabled to 0"
     public let permissionNeededAccessibility = "Permission needed"
     public let cancelSleepAccessibility = "Cancel sleep"
     public let controlSocketUnavailable =
         "The \(cli) command is unavailable: the control socket could not be opened. Restart \(app)."
+    public let loginItemRefusedLine =
+        "Open at Login needs \(app) to stay in one place: move it to the Applications folder first."
 
     // MARK: Lid-closed switch
 
@@ -184,13 +203,16 @@ public struct English: Localization {
         "sleeping in \(secondsLeft) s if the Mac is still on" + (resetFailed ? " (SleepDisabled could not be reset to 0)" : "")
     }
 
-    public let consentRequested = "Automation permission requested: answer the dialog"
+    public let consentRequested =
+        "Automation permission requested: answer the dialog. Without it, the Mac will sleep instead of shutting down."
     public let consentDenied =
-        "Automation permission denied: the Mac will sleep instead (forced shutdown if the sudoers rule is installed). System Settings > Privacy & Security > Automation"
+        "Automation permission denied: the Mac will sleep instead of shutting down. System Settings > Privacy & Security > Automation"
+    public let consentNotGranted =
+        "Automation permission not granted: the Mac will sleep instead of shutting down. System Settings > Privacy & Security > Automation"
     public let consentNotYetAskedNote =
-        "Automation permission not granted yet: it is asked for when you arm the shutdown. Without it, the Mac sleeps instead (forced shutdown if the sudoers rule is installed)."
+        "Automation permission not granted yet: it is asked for when you arm the shutdown. Without it, the Mac sleeps instead of shutting down."
     public let consentDeniedNote =
-        "Automation permission denied: the shutdown will put the Mac to sleep instead (forced shutdown if the sudoers rule is installed). To grant it: System Settings > Privacy & Security > Automation."
+        "Automation permission denied: the Mac will sleep instead of shutting down. To grant it: System Settings > Privacy & Security > Automation."
 
     // MARK: Countdown panel
 
@@ -351,7 +373,7 @@ public struct English: Localization {
     public func appleEventStatus(_ permission: AppleEventPermission) -> String {
         switch permission {
         case .granted: "granted"
-        case .denied: "denied: the Mac sleeps instead (forced shutdown with the sudoers rule)"
+        case .denied: "denied: the Mac sleeps instead of shutting down"
         case .wouldPrompt: "not granted yet: asked for when you arm the shutdown"
         case .unknown: "unknown"
         }
@@ -448,15 +470,32 @@ public struct English: Localization {
         "Not read: \(path), a Claude Code folder in a place macOS guards or outside your home folder. Its sessions are watched by their process only; to read it anyway, add it in Settings."
     }
 
+    public func skippedCodexRootNote(path: String) -> String {
+        "Not read: \(path), a Codex folder in a place macOS guards or outside your home folder. The Codex that uses it is watched by its process only."
+    }
+
     public func bootResetMissingNote(path: String) -> String {
         "Reset at boot missing (\(path)): if the Mac shuts down while the lid-closed switch holds it awake, SleepDisabled stays at 1 until \(app) starts again. Reinstall the permission to add it."
     }
 
-    public var sudoersMissingNote: String {
-        "Sudoers rule missing: “\(lidAwakeSwitchTitle)” and the forced shutdown will not work. Click “\(lidAwakeDetail(.needsPermission))” in \(app)."
+    public var olderRuleNote: String {
+        "The sudoers rule from an earlier version also allows /sbin/shutdown -h now without a password, which \(app) no longer uses: any process of this account can turn the Mac off at once, without saving. Click “\(stuckReinstallAction)” in \(app) to remove it."
     }
 
-    public let notInstalledCopyNote = "This copy is not running from ~/Applications/\(app).app."
+    public var sudoersMissingNote: String {
+        "Sudoers rule missing: “\(lidAwakeSwitchTitle)” will not work. Click “\(lidAwakeDetail(.needsPermission))” in \(app)."
+    }
+
+    public let notInstalledCopyNote =
+        "This copy cannot be an Open at Login item: it runs from a build folder, a disk image or a translocated location. Move \(app) to the Applications folder."
+
+    public func loginItemMissingNote(path: String) -> String {
+        "Open at Login points at \(path), which no longer exists. Turn it on again to point it at this copy."
+    }
+
+    public func loginItemOtherCopyNote(path: String) -> String {
+        "Open at Login points at another copy of \(app): \(path). Turn it on again to use this copy."
+    }
 
     // MARK: Uninstall cleanup
 
@@ -474,8 +513,8 @@ public struct English: Localization {
     // MARK: System
 
     public let installPrompt =
-        "\(app) wants to allow the lid-closed mode and the automatic shutdown without asking for your password again."
-    public let removePrompt = "\(app) wants to remove its permission for the lid-closed mode and the automatic shutdown."
+        "\(app) wants to allow the lid-closed mode without asking for your password again."
+    public let removePrompt = "\(app) wants to remove its permission for the lid-closed mode."
 
     // MARK: End action
 

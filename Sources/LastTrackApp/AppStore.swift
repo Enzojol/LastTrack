@@ -12,7 +12,8 @@ import Observation
 /// policy, executes the effects in order and publishes `popover`. Ticks never overlap: a tick
 /// requested while one runs (a switch moved, a control request) runs right after it, and the
 /// commands queued meanwhile are all handed to that next step. A switching control request is
-/// answered by the tick that applied its command, whichever that is.
+/// answered by the tick that applied its command, whichever that is. A scan that does not answer
+/// within `scanDeadline` leaves the tick blind rather than stuck (`scanWithDeadline`).
 @MainActor
 @Observable
 final class AppStore {
@@ -33,6 +34,13 @@ final class AppStore {
     private(set) var automationPermission: AppleEventPermission = .unknown
     private(set) var launchAtLogin: Bool
     private(set) var installingPrivilege = false
+    /// Why the last install of the permission failed; nil after a success, a cancel, or while an
+    /// attempt runs.
+    private(set) var privilegeInstallProblem: PrivilegeInstallProblem?
+    /// The sudoers rule of an earlier version, which also granted `/sbin/shutdown -h now`, is still
+    /// in place. Probed at the first tick, after every administrator prompt and by doctor: only a
+    /// prompt can change it, and each `sudo -n -l` leaves a line in the auth log.
+    private(set) var olderRuleGrantsShutdown = false
 
     @ObservationIgnored let dependencies: AppDependencies
     @ObservationIgnored private let defaults: UserDefaults
@@ -59,6 +67,8 @@ final class AppStore {
     /// Set when the control socket could not be opened for another reason than a running
     /// instance; the app keeps running and the popover says so.
     private(set) var controlSocketUnavailable = false
+    /// "Open at Login" was refused for this copy, until the switch is tried again.
+    private(set) var loginItemRefused = false
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Keeps App Nap from stretching the 2 s ticks, so the countdown and the switches answer on
     /// time. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
@@ -116,6 +126,13 @@ final class AppStore {
     private(set) var resettingSleep = false
     /// For the status: why SleepDisabled is not what the switch asks; nil when it is.
     @ObservationIgnored private(set) var sleepDisabledProblem: SleepDisabledProblem?
+    /// How long a tick waits for the scan before it steps the policy blind.
+    @ObservationIgnored var scanDeadline: TimeInterval = AppStore.scanDeadline
+    /// A scan that missed its deadline. Until it returns no other scan starts and every tick steps
+    /// the policy blind; the first tick after it returns uses its answer.
+    @ObservationIgnored private var lateScan: ScanRun?
+    /// When a scan last answered (in time, or late and used), for `blindScanMemory`.
+    @ObservationIgnored private var lastAnsweredScanAt: Date?
 
     /// 2, 4, 8 ... seconds after the last failure, at most 60.
     static func retryDelay(afterFailures failures: Int) -> TimeInterval {
@@ -125,6 +142,14 @@ final class AppStore {
     /// `sudo -n -l` is a process launch and leaves a line in the auth log, so it is not run every tick.
     static let privilegeRefreshInterval: TimeInterval = 60
 
+    /// A scan takes well under a tick. Past five ticks it is taken as stuck, so the guards of a
+    /// lid-closed hold keep running on fresh power readings.
+    static let scanDeadline: TimeInterval = 5 * Tunables.tickInterval
+
+    /// A blind tick keeps the sessions of the last scan that answered for at most this long after
+    /// it, so a stuck scan does not drop the holds under a working agent, nor keep them for good.
+    static let blindScanMemory: TimeInterval = 10 * 60
+
     static var permissionMissingMessage: String { L10n.current.permissionMissingReply }
 
     static var dryRunRequiredMessage: String { L10n.current.dryRunRequiredReply }
@@ -133,7 +158,7 @@ final class AppStore {
         self.dependencies = dependencies
         self.countdown = countdown
         defaults = dependencies.settingsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
-        launchAgent = LaunchAgentFile(paths: dependencies.paths)
+        launchAgent = LaunchAgentFile(paths: dependencies.paths, program: dependencies.runningExecutable)
         bootTime = dependencies.bootTime()
         let now = dependencies.clock.now()
         let settings = Settings.load(from: defaults)
@@ -276,9 +301,9 @@ final class AppStore {
     }
 
     private struct Gathered: Sendable {
-        var snapshot: Snapshot
         var readings: PowerReadings
         var privilege: PrivilegeStatus?
+        var olderRule: Bool?
         var automationPermission: AppleEventPermission?
         var ownsSleepDisabled: Bool
     }
@@ -290,10 +315,15 @@ final class AppStore {
         let refreshPrivilege = privilegeCheckedAt.map {
             deps.clock.now().timeIntervalSince($0) >= Self.privilegeRefreshInterval
         } ?? true
+        let probeOlderRule = privilegeCheckedAt == nil
+        // While a shutdown is armed or counting down, the words of the alert and of every reply
+        // follow the Automation permission, and the shutdown reads it again when it fires: so it is
+        // read on every tick (a cheap call that never prompts), not once a minute.
+        let readAutomation = refreshPrivilege || shutdownWordingFollowsPermission
 
-        // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
-        let scanSettings = settings.scanSettings
-        let gathered = await Task.detached {
+        // The power side runs beside the scan, so a scan that never returns cannot hold back the
+        // readings the guards need.
+        let power = Task.detached {
             if reconcile {
                 do {
                     try deps.power.reconcileAtLaunch(wantSleepDisabled: false)
@@ -303,12 +333,19 @@ final class AppStore {
                     deps.log.log("launch: SleepDisabled reconcile failed: \(error)")
                 }
             }
+            let owns = !deps.paths.existingOwnershipFlags().isEmpty
+            // Tells the watchdog this app still ticks; it releases the hold when this stops.
+            if owns { WatchdogHeartbeat.touch(deps.paths.sleepDisabledHeartbeat) }
             return Gathered(
-                snapshot: Self.composedScan(deps, settings: scanSettings), readings: deps.power.readings(),
+                readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
-                automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
-                ownsSleepDisabled: !deps.paths.existingOwnershipFlags().isEmpty)
-        }.value
+                olderRule: probeOlderRule ? deps.power.olderRuleGrantsShutdown() : nil,
+                automationPermission: readAutomation ? deps.shutdown.appleEventPermission() : nil,
+                ownsSleepDisabled: owns)
+        }
+        // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
+        let scanned = await scanWithDeadline(settings: settings.scanSettings)
+        let gathered = await power.value
         guard !stopped else { return }
 
         let now = deps.clock.now()
@@ -316,10 +353,18 @@ final class AppStore {
         let sleptFor = lastAsleepTotal.map { max(0, asleepTotal - $0) } ?? 0
         lastAsleepTotal = asleepTotal
         if let fresh = gathered.privilege { updatePrivilege(fresh, at: now) }
+        if let fresh = gathered.olderRule { updateOlderRule(fresh) }
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
-        snapshot = gathered.snapshot
+        if let scanned {
+            snapshot = scanned
+            lastAnsweredScanAt = now
+        } else {
+            snapshot = blindSnapshot(at: now)
+        }
         readings = gathered.readings
+        let ownedBefore = ownsSleepDisabled
         ownsSleepDisabled = gathered.ownsSleepDisabled
+        reassertIfTheFlagWentAway(ownedBefore: ownedBefore)
 
         reviewPendingShutdown(
             now: now,
@@ -358,17 +403,71 @@ final class AppStore {
         hasTicked = true
     }
 
+    /// Claude Code's scan and the providers, given `scanDeadline` to answer; nil when they did not.
+    /// A scan past its deadline is left to finish. Until it returns no other scan starts, so a
+    /// stuck scan never piles up more of itself; once it has, its answer stands for the next tick,
+    /// so a scan that is always a little slower than the deadline still feeds the policy.
+    private func scanWithDeadline(settings: ScanSettings) async -> Snapshot? {
+        if let late = lateScan {
+            guard let answer = late.answer else { return nil }
+            lateScan = nil
+            log.log("scan: the late scan returned, its answer used")
+            return answer
+        }
+        let deps = dependencies
+        let run = ScanRun()
+        if let snapshot = await run.result(within: scanDeadline, scan: { Self.composedScan(deps, settings: settings) }) {
+            return snapshot
+        }
+        lateScan = run
+        log.log("scan: no answer within \(Int(scanDeadline)) s, the policy steps without it until it returns")
+        return nil
+    }
+
+    /// The scan did not answer: a failed scan, which holds the end action off. The sessions of the
+    /// last scan that answered are kept for `blindScanMemory`, so the holds follow the last known
+    /// picture instead of letting the Mac sleep under a working agent; past it nothing is kept and
+    /// nothing is held for them. The guards run on fresh readings as on any tick.
+    private func blindSnapshot(at now: Date) -> Snapshot {
+        let remembers = lastAnsweredScanAt.map { now.timeIntervalSince($0) < Self.blindScanMemory } ?? false
+        var blind = Snapshot(
+            takenAt: now, sessions: remembers ? snapshot.sessions : [],
+            unrecognizedSessionCount: remembers ? snapshot.unrecognizedSessionCount : 0,
+            scanFailed: true, claudeRoots: snapshot.claudeRoots)
+        blind.skippedClaudeRoots = snapshot.skippedClaudeRoots
+        blind.skippedCodexRoots = snapshot.skippedCodexRoots
+        return blind
+    }
+
+    /// True while a scan that missed its deadline has not returned.
+    var scanIsLate: Bool { lateScan.map { !$0.hasReturned } ?? false }
+
+    /// Our flag went away while the policy believes it holds: the watchdog released the hold of an
+    /// app it took for frozen, or the flag was removed by hand. The policy is made to believe the
+    /// hold was never written, so it asks again if it still wants it; the controller then reads
+    /// SleepDisabled back and never takes over a 1 it did not set.
+    private func reassertIfTheFlagWentAway(ownedBefore: Bool) {
+        guard ownedBefore, !ownsSleepDisabled, policy.sleepDisabledRequested,
+              writeRetry == nil, releaseBlockedAt == nil
+        else { return }
+        policy.sleepDisabledRequested = false
+        log.log("lid-awake: the ownership flag is gone while holding, asking the controller again")
+    }
+
     func execute(_ effect: PolicyEffect) async {
         let deps = dependencies
         switch effect {
         case .setSleepDisabled(let on):
             let result = await Task.detached { Result { try deps.power.setSleepDisabled(on) } }.value
             let now = deps.clock.now()
+            // The write may have created or removed our flag: a flag that disappears before the
+            // next tick must still be seen as gone (`reassertIfTheFlagWentAway`).
+            ownsSleepDisabled = !deps.paths.existingOwnershipFlags().isEmpty
             switch result {
             case .success(let write):
                 // The readings were taken before the write; answer with what it read back.
                 readings.sleepDisabled = write.actual
-                if write.isMismatch, !on, !deps.paths.existingOwnershipFlags().isEmpty {
+                if write.isMismatch, !on, ownsSleepDisabled {
                     // A release that did not take while the 1 is still ours: release again later.
                     noteWriteFailure(value: false, at: now)
                     sleepDisabledProblem = .releaseDidNotTake(retryIn: Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1)))
@@ -742,6 +841,15 @@ final class AppStore {
         privilegeCheckedAt = now
     }
 
+    private func updateOlderRule(_ fresh: Bool) {
+        if fresh != olderRuleGrantsShutdown {
+            log.log(fresh
+                ? "privilege: the rule of an earlier version is in place, it also grants a shutdown without a password"
+                : "privilege: the rule of an earlier version is gone")
+        }
+        olderRuleGrantsShutdown = fresh
+    }
+
     /// One line when the scan turns blind or uncertain, and one when it is clean again.
     private func logScanHealth() {
         let summary = snapshot.summary
@@ -762,10 +870,21 @@ final class AppStore {
             : "work: none")
     }
 
+    /// A shutdown is armed or counting down with the end action "shut down": what it says (shut
+    /// down or sleep) depends on the Automation permission as it is right now.
+    private var shutdownWordingFollowsPermission: Bool {
+        guard settings.endAction == .shutdown, !dependencies.dryRun else { return false }
+        switch policy.shutdown {
+        case .armed, .countdown: return true
+        case .disarmed: return false
+        }
+    }
+
     private func syncCountdown() {
         if case .countdown(_, let endsAt) = policy.shutdown {
+            let sleeps = settings.endAction.willSleep(automation: automationPermission, dryRun: dependencies.dryRun)
             countdown.show(
-                endsAt: endsAt, kind: .endAction(settings.endAction), sound: settings.countdownSound
+                endsAt: endsAt, kind: .endAction(settings.endAction.worded(willSleep: sleeps)), sound: settings.countdownSound
             ) { [weak self] in self?.perform(.cancelCountdown) }
         } else if let pending = pendingShutdown, pending.helper != nil, !stopped {
             countdown.showPending(sleepAt: pending.sleepAt) { [weak self] in self?.perform(.cancelCountdown) }
@@ -778,10 +897,10 @@ final class AppStore {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
             launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            // The end action `sleep` needs no Automation consent: nothing to warn about.
-            automationPermission: settings.endAction == .sleep ? .unknown : automationPermission,
+            automationPermission: automationPermission,
             privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
-            controlSocketUnavailable: controlSocketUnavailable)
+            controlSocketUnavailable: controlSocketUnavailable, privilegeInstallProblem: privilegeInstallProblem,
+            olderRuleGrantsShutdown: olderRuleGrantsShutdown, loginItemRefused: loginItemRefused)
         if hintDismissPending { popover.showsNotificationHint = false }
     }
 
@@ -868,6 +987,7 @@ final class AppStore {
         consentRequestInFlight = false
         log.log("shutdown: Automation consent answered \(answer.rawValue)")
         updateAutomationPermission(fresh == .unknown ? answer : fresh)
+        syncCountdown()
         publish(now: dependencies.clock.now())
     }
 
@@ -948,7 +1068,10 @@ final class AppStore {
             guard !stopped else { return .failure(.refused, text.appQuitting) }
             var response = ControlResponse.success(statusReport(language: language))
             response.automationConsent = consent
-            response.warning = Language.withLanguage(language) { consent?.warning }
+            response.warning = Language.withLanguage(language) {
+                // An unread consent also sleeps the Mac instead; a dry run reads none.
+                consent?.warning ?? (consent == .unknown && !dependencies.dryRun ? AutomationConsent.notGrantedWarning : nil)
+            }
             if case .setConfig = command { response.config = ConfigReport(app: .running, settings: settings) }
             return response
         }
@@ -959,14 +1082,16 @@ final class AppStore {
             StatusReport(
                 app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
                 policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-                sleepDisabledProblem: sleepDisabledStuck ? .stuck : sleepDisabledProblem)
+                sleepDisabledProblem: sleepDisabledStuck ? .stuck : sleepDisabledProblem,
+                automationPermission: automationPermission)
         }
     }
 
     private func refreshPrivilege() async {
         let power = dependencies.power
-        let fresh = await Task.detached { power.privilegeStatus() }.value
-        updatePrivilege(fresh, at: dependencies.clock.now())
+        let fresh = await Task.detached { (power.privilegeStatus(), power.olderRuleGrantsShutdown()) }.value
+        updatePrivilege(fresh.0, at: dependencies.clock.now())
+        updateOlderRule(fresh.1)
     }
 
     func doctorReport(language: Language = .english) async -> DoctorReport {
@@ -974,6 +1099,7 @@ final class AppStore {
         let probed = await Task.detached {
             (
                 privilege: deps.power.privilegeStatus(),
+                olderRule: deps.power.olderRuleGrantsShutdown(),
                 appleEvent: deps.shutdown.appleEventPermission(),
                 claude: ClaudeVersion.newest(in: deps.paths.claudeSessions),
                 owns: !deps.paths.existingOwnershipFlags().isEmpty,
@@ -984,6 +1110,7 @@ final class AppStore {
         }.value
         await refreshNotificationAuthorization()
         updatePrivilege(probed.privilege, at: deps.clock.now())
+        updateOlderRule(probed.olderRule)
 
         let t = language.strings
         var notes: [String] = []
@@ -1000,6 +1127,9 @@ final class AppStore {
         for root in snapshot.skippedClaudeRoots {
             notes.append(t.skippedClaudeRootNote(path: root))
         }
+        for root in snapshot.skippedCodexRoots {
+            notes.append(t.skippedCodexRootNote(path: root))
+        }
         switch policy.idleAwake {
         case .holding: notes.append(t.idlePreventedNote)
         case .off: notes.append(t.idleOffNote)
@@ -1012,6 +1142,9 @@ final class AppStore {
         } else if probed.privilege == .missing {
             notes.append(t.sudoersMissingNote)
         }
+        if probed.olderRule, !deps.dryRun {
+            notes.append(t.olderRuleNote)
+        }
         if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
         switch probed.appleEvent {
         case .wouldPrompt: notes.append(t.consentNotYetAskedNote)
@@ -1021,10 +1154,13 @@ final class AppStore {
         if settings.lockOnLidClose, probed.password == false {
             notes.append(t.lockWithoutPasswordNote)
         }
-        let running = Bundle.main.bundleURL.standardizedFileURL.path(percentEncoded: false)
-        let installed = InstalledApp.bundle(home: deps.paths.home).standardizedFileURL.path(percentEncoded: false)
-        if running.trimmingCharacters(in: ["/"]) != installed.trimmingCharacters(in: ["/"]) {
+        if LoginItemRefusal(executable: deps.runningExecutable, volume: deps.volumeTraits) != nil {
             notes.append(t.notInstalledCopyNote)
+        }
+        switch launchAgent.state {
+        case .missingProgram(let path?): notes.append(t.loginItemMissingNote(path: path))
+        case .otherCopy(let path): notes.append(t.loginItemOtherCopyNote(path: path))
+        case .absent, .current, .missingProgram(nil): break
         }
 
         let version = ProcessInfo.processInfo.operatingSystemVersion
@@ -1045,7 +1181,14 @@ final class AppStore {
 
     func setLaunchAtLogin(_ on: Bool) {
         guard on != launchAtLogin else { return }
+        loginItemRefused = false
         if dependencies.writesLaunchAgent {
+            if on, let refusal = LoginItemRefusal(executable: dependencies.runningExecutable, volume: dependencies.volumeTraits) {
+                log.log("login item: refused, \(refusal.logReason)")
+                loginItemRefused = true
+                publish(now: dependencies.clock.now())
+                return
+            }
             do {
                 try on ? launchAgent.install() : launchAgent.remove()
                 log.log("login item: LaunchAgent \(on ? "written" : "removed")")
@@ -1061,19 +1204,24 @@ final class AppStore {
     }
 
     /// Runs the single administrator prompt off the main actor; it blocks while the dialog is open.
+    /// A failure other than a cancel is shown under the lid-closed switch until the next attempt.
     func installPrivilege() {
         guard !installingPrivilege else { return }
         installingPrivilege = true
+        privilegeInstallProblem = nil
+        publish(now: dependencies.clock.now())
         let deps = dependencies
         Task {
             let result = await Task.detached { Result { try deps.power.installPrivilegeRule() } }.value
             installingPrivilege = false
             switch result {
             case .success: break
-            case .failure(let error as PowerControlError) where error == .userCancelled: break
-            case .failure(let error): log.log("privilege: install failed: \(error)")
+            case .failure(let error):
+                privilegeInstallProblem = PrivilegeInstallProblem(error)
+                if privilegeInstallProblem != nil { log.log("privilege: install failed: \(error)") }
             }
             await refreshPrivilege()
+            publish(now: dependencies.clock.now())
             kick()
         }
     }
@@ -1149,5 +1297,44 @@ enum ClaudeVersion {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
         return object["version"] as? String
+    }
+}
+
+/// One scan, run on a dispatch thread and raced against a deadline: the first of the two resumes
+/// the waiting tick. Dispatch rather than a task, so a scan that never returns holds a thread of
+/// its own and none of the pool the tasks share.
+private final class ScanRun: Sendable {
+    private struct State {
+        var waiter: CheckedContinuation<Snapshot?, Never>?
+        var answer: Snapshot?
+    }
+    private let state = Locked(State())
+
+    /// The scan has returned, in time or not.
+    var hasReturned: Bool { answer != nil }
+
+    /// What the scan returned, nil until it has.
+    var answer: Snapshot? { state.withLock { $0.answer } }
+
+    func result(within deadline: TimeInterval, scan: @escaping @Sendable () -> Snapshot) async -> Snapshot? {
+        await withCheckedContinuation { continuation in
+            state.withLock { $0.waiter = continuation }
+            DispatchQueue.global(qos: .utility).async {
+                let snapshot = scan()
+                self.resume(with: snapshot, returned: true)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + deadline) {
+                self.resume(with: nil, returned: false)
+            }
+        }
+    }
+
+    private func resume(with snapshot: Snapshot?, returned: Bool) {
+        let waiter = state.withLock { state in
+            if returned { state.answer = snapshot }
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume(returning: snapshot)
     }
 }

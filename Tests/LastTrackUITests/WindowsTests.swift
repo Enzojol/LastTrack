@@ -9,6 +9,11 @@ import Testing
 
 // MARK: Settings and clock chooser
 
+@Test func theSettingsCapturesTogetherShowEverySectionOnce() {
+    let shown = PreviewRenderer.settingsCaptureSections.flatMap { $0 }
+    #expect(shown == ConfigSection.allCases)
+}
+
 @Test func theNumberKeysStepSnapAndStayInRange() {
     #expect(ConfigStep.next(120, key: .grace, up: true) == 150)
     #expect(ConfigStep.next(125, key: .grace, up: true) == 150, "snaps to the step")
@@ -17,6 +22,8 @@ import Testing
     #expect(ConfigStep.next(3600, key: .grace, up: true) == 3600)
     #expect(ConfigStep.next(15, key: .batteryFloor, up: true) == 20)
     #expect(ConfigStep.next(95, key: .batteryFloor, up: true) == 95)
+    #expect(ConfigStep.next(10, key: .batteryFloor, up: false) == 5)
+    #expect(ConfigStep.next(5, key: .batteryFloor, up: false) == 5, "the floor never steps down to 0")
     #expect(ConfigStep.next(0, key: .lidHoldCapHours, up: true) == 1)
     #expect(ConfigStep.next(600, key: .waitingPatience, up: false) == 540)
     // Every step gives a value the setting accepts.

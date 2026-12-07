@@ -333,7 +333,8 @@ private struct Harness {
         try await Task.sleep(for: .milliseconds(20))
     }
     #expect(h.log.lines.contains("dry-run: shutdown tier appleEvent: kAEShutDown to loginwindow"))
-    #expect(h.log.lines.contains { $0.hasPrefix("dry-run: shutdown tier sudoShutdown") })
+    #expect(h.log.lines.contains("dry-run: shutdown tier sleepNow (if the event cannot be sent): /usr/bin/pmset sleepnow"))
+    #expect(!h.log.lines.contains { $0.contains("/sbin/shutdown") })
 }
 
 @MainActor
@@ -468,6 +469,11 @@ private struct Harness {
     defer { try? FileManager.default.removeItem(at: home) }
     let agent = LaunchAgentFile(paths: LastTrackPaths(home: home))
     try agent.install()
+    #expect(!agent.isInstalled, "the program it points at does not exist yet")
+    let program = home.appending(path: "Applications/Last Track.app/Contents/MacOS/LastTrackApp")
+    try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\n".utf8).write(to: program)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
     #expect(agent.isInstalled)
     let data = try Data(contentsOf: agent.url)
     let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
@@ -721,7 +727,8 @@ private struct NoAssertions: IdleAssertionCreating {
     let power = SystemPowerController(
         paths: paths, log: log,
         environment: SystemPowerEnvironment(
-            runner: HangingRunner(), probe: QuietProbe(), assertions: NoAssertions(), appPID: getpid(), userName: "alice"))
+            runner: HangingRunner(), probe: QuietProbe(), assertions: NoAssertions(), appPID: getpid(), userName: "alice",
+            homeFolder: "/Users/alice"))
     let dependencies = AppDependencies(
         paths: paths, scan: { .empty(at: Date()) }, power: power,
         shutdown: DryRunShutdownExecutor(power: DryRunPowerController(log: log), log: log), log: log,
@@ -1141,15 +1148,22 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     private let clock: ManualWallClock
     private var sleepDisabled = false
     private var privilege: PrivilegeStatus
+    var onBattery = false
+    var batteryPercent = 100
     /// A release reads back 1. `keepFlag`: the flag stays (still ours) or goes (not ours any more).
     var releaseSticks = false
     var keepFlagOnStuckRelease = true
     var acquireFails = false
     var releaseNeedsPermission = false
+    /// Thrown by `installPrivilegeRule` instead of installing.
+    var installError: (any Error)?
     private(set) var acquires: [Date] = []
     private(set) var releases: [Date] = []
     private(set) var ruleRemovals = 0
     private(set) var ruleInstalls = 0
+    /// The rule of an earlier version, which also granted a shutdown, is in place.
+    var olderRule = false
+    private(set) var olderRuleProbes = 0
 
     init(paths: LastTrackPaths, clock: ManualWallClock, privilege: PrivilegeStatus = .installed) {
         self.paths = paths
@@ -1166,7 +1180,11 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     func setPrivilege(_ value: PrivilegeStatus) { with { $0.privilege = value } }
 
     func readings() -> PowerReadings {
-        with { PowerReadings(onBattery: false, batteryPercent: 100, thermal: .nominal, lidClosed: false, sleepDisabled: $0.sleepDisabled) }
+        with {
+            PowerReadings(
+                onBattery: $0.onBattery, batteryPercent: $0.batteryPercent, thermal: .nominal, lidClosed: false,
+                sleepDisabled: $0.sleepDisabled)
+        }
     }
 
     func privilegeStatus() -> PrivilegeStatus { with { $0.privilege } }
@@ -1199,10 +1217,31 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
         for flag in paths.existingOwnershipFlags() { try? FileManager.default.removeItem(at: flag) }
     }
 
+    /// What the watchdog does when the heartbeat goes stale: SleepDisabled back to 0, flag removed.
+    func releaseAsTheWatchdog() {
+        with { power in
+            power.sleepDisabled = false
+            power.removeFlags()
+        }
+    }
+
     func setIdleAssertion(_ held: Bool) throws {}
     func reconcileAtLaunch(wantSleepDisabled: Bool) throws {}
     func releaseForQuit() throws {}
-    func installPrivilegeRule() throws { with { $0.ruleInstalls += 1; $0.privilege = .installed } }
+    func olderRuleGrantsShutdown() -> Bool {
+        with { power in
+            power.olderRuleProbes += 1
+            return power.olderRule
+        }
+    }
+    func installPrivilegeRule() throws {
+        try with { power in
+            power.ruleInstalls += 1
+            if let error = power.installError { throw error }
+            power.privilege = .installed
+            power.olderRule = false
+        }
+    }
     func removePrivilegeRule() throws {
         with { power in
             power.ruleRemovals += 1
@@ -1216,10 +1255,10 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
 @MainActor
 private func scriptedHarness(
     privilege: PrivilegeStatus = .installed, notifier: any Notifying = RecordingNotifier(authorization: .unavailable),
-    extras: AppExtras = AppExtras()
+    extras: AppExtras = AppExtras(), scanGate: ScanGate? = nil
 ) throws -> (Harness, ScriptedPower) {
     let box = Box<ScriptedPower>()
-    let h = try Harness(dryRun: false, notifier: notifier, extras: extras, controller: { paths, clock in
+    let h = try Harness(dryRun: false, scanGate: scanGate, notifier: notifier, extras: extras, controller: { paths, clock in
         let power = ScriptedPower(paths: paths, clock: clock, privilege: privilege)
         box.value = power
         return power
@@ -1360,12 +1399,233 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(!h.store.popover.sleepDisabledStuck)
 }
 
+@MainActor
+@Test func aFailedInstallIsShownUntilTheNextAttemptAndACancelShowsNothing() async throws {
+    let (h, power) = try scriptedHarness(privilege: .missing)
+    defer { h.cleanUp() }
+    func install(_ error: (any Error)?) async {
+        power.with { $0.installError = error }
+        let before = power.with { $0.ruleInstalls }
+        h.store.actions.requestPermission()
+        for _ in 0..<50 where power.with({ $0.ruleInstalls }) == before || h.store.installingPrivilege {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await tick(h)
+    }
+
+    await install(PowerControlError.invalidUserName("john smith"))
+    #expect(h.store.popover.privilegeInstallProblem == .invalidUserName("john smith"))
+    #expect(h.store.popover.privilegeInstallLine == PrivilegeInstallProblem.invalidUserName("john smith").line)
+
+    await install(PowerControlError.userCancelled)
+    #expect(h.store.popover.privilegeInstallProblem == nil, "the next attempt clears it, and a cancel is no failure")
+
+    await install(PowerControlError.ruleNotActive)
+    #expect(h.store.popover.privilegeInstallProblem == .ruleNotActive)
+
+    await install(PowerControlError.commandFailed(command: "/usr/bin/osascript (administrator prompt)", status: 1))
+    #expect(h.store.popover.privilegeInstallProblem == .promptFailed(status: 1))
+
+    await install(nil)
+    #expect(h.store.popover.privilegeInstallProblem == nil, "a success clears it")
+    #expect(h.store.popover.lidAwake != .needsPermission)
+}
+
+@MainActor
+@Test func theRuleOfAnEarlierVersionAsksForTheReinstallUntilItIsDone() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    power.with { $0.olderRule = true }
+
+    await h.store.tickNow()
+    #expect(h.store.olderRuleGrantsShutdown)
+    #expect(h.store.popover.olderRuleLine != nil)
+    let doctor = await h.store.doctorReport()
+    #expect(doctor.notes.contains(Language.english.strings.olderRuleNote))
+    let french = await h.store.doctorReport(language: .french)
+    #expect(french.notes.contains(Language.french.strings.olderRuleNote))
+
+    // Only a prompt changes the rule: the ticks do not ask sudo about it again.
+    let probes = power.with { $0.olderRuleProbes }
+    for _ in 0..<40 { await tick(h) }
+    #expect(power.with { $0.olderRuleProbes } == probes)
+
+    h.store.actions.requestPermission()
+    for _ in 0..<50 where power.with({ $0.ruleInstalls }) == 0 || h.store.installingPrivilege {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(power.with { $0.ruleInstalls } == 1)
+    #expect(!h.store.olderRuleGrantsShutdown)
+    #expect(h.store.popover.olderRuleLine == nil)
+    let after = await h.store.doctorReport()
+    #expect(!after.notes.contains(Language.english.strings.olderRuleNote))
+}
+
+@Test func everyInstallFailureButACancelIsAProblem() {
+    #expect(PrivilegeInstallProblem(PowerControlError.userCancelled) == nil)
+    #expect(PrivilegeInstallProblem(PowerControlError.invalidUserName("x y")) == .invalidUserName("x y"))
+    #expect(PrivilegeInstallProblem(PowerControlError.invalidHomeFolder("/a'b")) == .invalidHomeFolder)
+    #expect(PrivilegeInstallProblem(PowerControlError.ruleNotActive) == .ruleNotActive)
+    #expect(PrivilegeInstallProblem(PowerControlError.commandFailed(command: "x", status: 3)) == .promptFailed(status: 3))
+    #expect(PrivilegeInstallProblem(CocoaError(.fileNoSuchFile)) == .unexpected)
+}
+
 @Test func stuckAwakeNeedsOurFlagAOneAndARuleThatDoesNotAnswer() {
     #expect(StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: true))
     #expect(StuckAwake.isStuck(privilege: .unknown, ownsSleepDisabled: true, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .installed, ownsSleepDisabled: true, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: false, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: false))
+}
+
+// MARK: A scan that does not answer
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aScanThatNeverAnswersStepsThePolicyBlindSoTheGuardsStillRun() async throws {
+    let gate = ScanGate()
+    let (h, power) = try scriptedHarness(scanGate: gate)
+    defer {
+        gate.release()
+        h.cleanUp()
+    }
+    h.store.scanDeadline = 0.05
+
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: .always)).status)
+    #expect(on.lidAwake?.state == "holding")
+    #expect(h.store.snapshot.scanFailed, "the tick went on with a blind scan")
+    #expect(h.log.lines.contains { $0.hasPrefix("scan: no answer within") })
+
+    // The battery runs low while the scan is still stuck: the guard releases the hold.
+    power.with { $0.onBattery = true; $0.batteryPercent = 3 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .releasedBattery(percent: 3))
+    #expect(power.releases.count == 1)
+    #expect(h.store.snapshot.scanFailed)
+    #expect(gate.count == 1, "no second scan while the first one is stuck")
+    #expect(h.store.policy.shutdown == .disarmed)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aLateScanAnswersTheNextTickAndTheTickAfterScansAgain() async throws {
+    let gate = ScanGate()
+    let (h, _) = try scriptedHarness(scanGate: gate)
+    defer { h.cleanUp() }
+    h.store.scanDeadline = 0.05
+    h.snapshots.set(h.busy(1))
+
+    await h.store.tickNow()
+    #expect(h.store.snapshot.scanFailed)
+    #expect(h.store.scanIsLate)
+    await tick(h)
+    #expect(gate.count == 1)
+
+    // The stuck scan answers with one session; by the next tick two are working.
+    gate.release()
+    for _ in 0..<500 where h.store.scanIsLate {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(!h.store.scanIsLate)
+    h.snapshots.set(h.busy(2))
+    await tick(h)
+    #expect(gate.count == 1, "the late answer stands for this tick")
+    #expect(h.store.snapshot.sessions.count == 1)
+    #expect(!h.store.snapshot.scanFailed)
+    #expect(h.log.lines.contains { $0.hasPrefix("scan: the late scan returned") })
+
+    await tick(h)
+    #expect(gate.count == 2, "a new scan once the late answer is used")
+    #expect(h.store.snapshot.sessions.count == 2)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aStuckScanKeepsTheLastAnsweredSessionsForTheHoldsForABoundedTime() async throws {
+    let gate = ScanGate(held: 2)
+    gate.release(1)
+    let (h, power) = try scriptedHarness(scanGate: gate)
+    defer {
+        gate.release(2)
+        h.cleanUp()
+    }
+    h.store.scanDeadline = 0.05
+    h.snapshots.set(h.busy(1))
+
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: .agents)).status)
+    #expect(on.lidAwake?.state == "holding")
+    #expect(!h.store.snapshot.scanFailed)
+    #expect(power.acquires.count == 1)
+    #expect(h.store.policy.idleAssertionHeld)
+
+    // The next scan sticks for far longer than the lid-closed tail: the last answered picture
+    // still holds the Mac awake, and the end action stays blocked.
+    var waited: TimeInterval = 0
+    while waited < 4 * Tunables.lidAwakeTail {
+        await tick(h, seconds: 30)
+        waited += 30
+    }
+    #expect(gate.count == 2, "no second scan while the first one is stuck")
+    #expect(h.store.snapshot.scanFailed)
+    #expect(h.store.snapshot.sessions.count == 1)
+    #expect(h.store.policy.lidAwake == .holding)
+    #expect(power.releases.isEmpty)
+    #expect(h.store.policy.idleAssertionHeld)
+
+    // A guard still fires on fresh readings.
+    power.with { $0.onBattery = true; $0.batteryPercent = 3 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .releasedBattery(percent: 3))
+    #expect(power.releases.count == 1)
+    power.with { $0.onBattery = false; $0.batteryPercent = 100 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .holding)
+
+    // Past the memory of a blind scan the picture is dropped and the holds end after their tail.
+    while waited < AppStore.blindScanMemory + 2 * Tunables.lidAwakeTail {
+        await tick(h, seconds: 30)
+        waited += 30
+    }
+    #expect(h.store.snapshot.sessions.isEmpty)
+    #expect(h.store.policy.lidAwake == .ready)
+    #expect(!h.store.policy.idleAssertionHeld)
+}
+
+// MARK: Watchdog heartbeat
+
+@MainActor
+@Test func theHeartbeatIsTouchedOnEveryTickWhileTheHoldIsOurs() async throws {
+    let (h, _) = try scriptedHarness()
+    defer { h.cleanUp() }
+    let heartbeat = h.store.dependencies.paths.sleepDisabledHeartbeat.path(percentEncoded: false)
+
+    await h.store.tickNow()
+    #expect(!FileManager.default.fileExists(atPath: heartbeat), "nothing owned, nothing touched")
+
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    await tick(h)
+    let old = Date(timeIntervalSinceNow: -600)
+    try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: heartbeat)
+    await tick(h)
+    let touched = try #require(try FileManager.default.attributesOfItem(atPath: heartbeat)[.modificationDate] as? Date)
+    #expect(touched.timeIntervalSinceNow > -60)
+}
+
+@MainActor
+@Test func aHoldTheWatchdogReleasedIsAskedForAgainThroughTheController() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(power.acquires.count == 1)
+
+    // The app was frozen long enough for the watchdog to give the hold back.
+    power.releaseAsTheWatchdog()
+    await tick(h)
+    #expect(power.acquires.count == 2, "the controller is asked again and reads the value back")
+    #expect(h.store.readings.sleepDisabled)
+    #expect(h.log.lines.contains { $0.hasPrefix("lid-awake: the ownership flag is gone while holding") })
+    for _ in 0..<5 { await tick(h) }
+    #expect(power.acquires.count == 2)
 }
 
 // MARK: Features F1 to F11, app side
@@ -1740,6 +2000,20 @@ private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Ha
 }
 
 @MainActor
+@Test func doctorNamesACodexFolderLeftUnread() async throws {
+    let h = try Harness()
+    defer { h.cleanUp() }
+    var snapshot = Snapshot.empty(at: h.clock.now())
+    snapshot.skippedCodexRoots = ["/Volumes/External/codex"]
+    h.snapshots.set(snapshot)
+    await tick(h)
+    let doctor = await h.store.doctorReport()
+    #expect(doctor.notes.contains(Language.english.strings.skippedCodexRootNote(path: "/Volumes/External/codex")))
+    let french = await h.store.doctorReport(language: .french)
+    #expect(french.notes.contains(Language.french.strings.skippedCodexRootNote(path: "/Volumes/External/codex")))
+}
+
+@MainActor
 @Test func notificationsCannotBeTurnedOnFromTheSocketBeforeMacOSWasAsked() async throws {
     let notifier = TextNotifier()
     let h = try Harness(notifier: notifier)
@@ -1759,4 +2033,133 @@ private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Ha
     #expect(await h.store.respond(to: .setConfig(try ConfigAssignment(.notifications, .bool(false)))).ok)
     #expect(await h.store.respond(to: .setConfig(on)).ok)
     #expect(h.store.settings.notificationsEnabled && notifier.requests == 1)
+}
+
+// MARK: Shutdown that will be a sleep
+
+@MainActor
+@Test(arguments: [AppleEventPermission.denied, .unknown])
+func aShutdownWithoutTheConsentCountsDownAsASleepAndEverythingSaysSleep(_ permission: AppleEventPermission) async throws {
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(permission), consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let reply = await h.store.respond(to: .armShutdown(grace: 10))
+    let sentence = permission == .denied ? AutomationConsent.deniedWarning : AutomationConsent.notGrantedWarning
+    #expect(reply.warning == sentence)
+    #expect(reply.status?.shutdown?.willSleep == true)
+    #expect(reply.status?.shutdown?.endAction == .shutdown)
+    #expect(reply.status?.shutdown?.detail.contains("sleeps") == true)
+    #expect(h.store.popover.endActionWillSleep)
+    #expect(h.store.popover.automationConsentLine == sentence)
+    #expect(h.store.popover.shutdownDetail.contains("sleeps"))
+
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.store.popover.countdownSecondsLeft != nil)
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+    #expect(h.store.popover.countdownKind == .endAction(.sleep))
+    #expect(h.store.popover.shutdownDetail.hasPrefix("going to sleep in"))
+    // The chosen action is still shut down: the selector and the setting do not move.
+    #expect(h.store.settings.endAction == .shutdown)
+}
+
+@MainActor
+@Test func aShutdownWithTheConsentGrantedKeepsItsWords() async throws {
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(.granted), consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let reply = await h.store.respond(to: .armShutdown(grace: 10))
+    #expect(reply.warning == nil)
+    #expect(reply.status?.shutdown?.willSleep == false)
+    #expect(reply.status?.shutdown?.detail.contains("shuts down") == true)
+    #expect(!h.store.popover.endActionWillSleep)
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+    #expect(h.store.popover.automationConsentLine == nil)
+}
+
+@MainActor
+@Test func aPermissionGrantedDuringTheCountdownReachesTheAlertAtTheNextTick() async throws {
+    let executor = PermissionExecutor(.denied)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+
+    // Granted in System Settings while the alert is up: one tick, far less than the 60 s between
+    // two ordinary permission reads, and the alert says what the executor will now do.
+    executor.set(.granted)
+    await tick(h)
+    #expect(h.store.automationPermission == .granted)
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+    #expect(h.store.popover.countdownKind == .endAction(.shutdown))
+}
+
+@MainActor
+@Test func aPermissionRevokedDuringTheCountdownReachesTheAlertAtTheNextTick() async throws {
+    let executor = PermissionExecutor(.granted)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+
+    executor.set(.denied)
+    await tick(h)
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+    #expect(h.store.popover.countdownKind == .endAction(.sleep))
+}
+
+@MainActor
+@Test func aPermissionChangedWhileArmedIsReadAtTheNextTickToo() async throws {
+    let executor = PermissionExecutor(.denied)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    await tick(h)
+    #expect(h.store.popover.endActionWillSleep)
+    executor.set(.granted)
+    await tick(h)
+    #expect(!h.store.popover.endActionWillSleep)
+}
+
+@MainActor
+@Test func theConsentDialogAnsweredDuringTheCountdownReachesTheAlertAtOnce() async throws {
+    let executor = PermissionExecutor(.wouldPrompt)
+    let consent = BlockingConsent(answer: .granted)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: consent)
+    defer {
+        consent.release.signal()
+        h.cleanUp()
+    }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    await waitUntil { consent.callCount == 1 }
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+
+    // The owner answers the dialog; no tick runs before the alert is checked.
+    executor.set(.granted)
+    consent.release.signal()
+    await waitUntil { !h.store.consentRequestInFlight }
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+}
+
+@MainActor
+@Test func aDryRunShutdownKeepsItsWordsWhateverTheConsentSays() async throws {
+    let h = try Harness(dryRun: true, shutdown: PermissionExecutor(.unknown))
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let reply = await h.store.respond(to: .armShutdown(grace: 10))
+    #expect(reply.warning == nil)
+    #expect(reply.status?.shutdown?.willSleep == false)
+    #expect(!h.store.popover.endActionWillSleep)
 }

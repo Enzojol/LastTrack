@@ -127,11 +127,30 @@ public struct French: Localization {
     }
 
     public let permissionPromptHelp = "Ouvre la demande d’autorisation administrateur"
+
+    public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
+        let reason = switch problem {
+        case .invalidUserName(let name):
+            "le nom de compte « \(name) » ne peut pas figurer dans la règle sudoers. Il doit commencer par une lettre ou « _ », puis ne compter que des lettres a–z et A–Z, des chiffres, « _ », « - » et « . », 255 caractères au plus. Un nom qui commence par une majuscule et ne contient que des majuscules, des chiffres et « _ » (comme « ADMIN ») est refusé, de même que les mots-clés de sudoers comme « Defaults »."
+        case .invalidHomeFolder:
+            "le chemin du dossier personnel est inutilisable : il doit commencer par « / » et ne contenir ni apostrophe droite, ni caractère de contrôle, ni élément « . », « .. » ou vide (« // »)."
+        case .ruleNotActive: "la règle a été écrite, mais sudo ne l’utilise pas."
+        case .promptFailed(let status): "la demande administrateur a échoué (code \(status))."
+        case .unexpected: "erreur inattendue, voir le journal."
+        }
+        return fr("L’autorisation n’a pas pu être installée : " + reason)
+    }
+
+    public let olderRuleLine =
+        fr("L’autorisation d’une version précédente permet aussi à n’importe quelle app d’éteindre le Mac sans mot de passe. Réinstallez-la pour retirer ce droit.")
+
     public let resetSleepHelp = "Ouvre la demande administrateur qui remet SleepDisabled à 0"
     public let permissionNeededAccessibility = "Autorisation requise"
     public let cancelSleepAccessibility = "Annuler la mise en veille"
     public let controlSocketUnavailable =
         fr("Commande \(cli) indisponible : le socket de contrôle n’a pas pu être ouvert. Relancez \(app).")
+    public let loginItemRefusedLine =
+        fr("Pour se lancer au démarrage, \(app) doit rester au même endroit : déplacez-le d’abord dans le dossier Applications.")
 
     // MARK: Lid-closed switch
 
@@ -206,13 +225,16 @@ public struct French: Localization {
         "veille dans \(secondsLeft) s si le Mac est encore allumé" + (resetFailed ? " (SleepDisabled n’a pas pu être remis à 0)" : "")
     }
 
-    public let consentRequested = fr("autorisation d’automatisation demandée : répondez à la fenêtre")
+    public let consentRequested =
+        fr("Autorisation d’automatisation demandée : répondez à la fenêtre. Sans elle, le Mac se mettra en veille au lieu de s’éteindre.")
     public let consentDenied =
-        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille à la place (extinction forcée si la règle sudoers est installée). Réglages Système > Confidentialité et sécurité > Automatisation")
+        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille au lieu de s’éteindre. Réglages Système > Confidentialité et sécurité > Automatisation")
+    public let consentNotGranted =
+        fr("Autorisation d’automatisation non accordée : le Mac se mettra en veille au lieu de s’éteindre. Réglages Système > Confidentialité et sécurité > Automatisation")
     public let consentNotYetAskedNote =
-        fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, veille à la place (extinction forcée si la règle sudoers est installée).")
+        fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, le Mac se met en veille au lieu de s’éteindre.")
     public let consentDeniedNote =
-        fr("Autorisation d’automatisation refusée : l’extinction mettra le Mac en veille à la place (extinction forcée si la règle sudoers est installée). Pour l’accorder : Réglages Système > Confidentialité et sécurité > Automatisation.")
+        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille au lieu de s’éteindre. Pour l’accorder : Réglages Système > Confidentialité et sécurité > Automatisation.")
 
     // MARK: Countdown panel
 
@@ -378,7 +400,7 @@ public struct French: Localization {
     public func appleEventStatus(_ permission: AppleEventPermission) -> String {
         switch permission {
         case .granted: "accordé"
-        case .denied: fr("refusé : veille à la place (extinction forcée avec la règle sudoers)")
+        case .denied: fr("refusé : le Mac se met en veille au lieu de s’éteindre")
         case .wouldPrompt: fr("pas encore accordé : demandé quand vous armez l’extinction")
         case .unknown: "inconnu"
         }
@@ -480,15 +502,32 @@ public struct French: Localization {
         fr("Non lu : \(path), un dossier Claude Code dans un emplacement que macOS protège ou hors de votre dossier personnel. Ses sessions sont suivies par leur processus seulement ; pour le lire quand même, ajoutez-le dans les Réglages.")
     }
 
+    public func skippedCodexRootNote(path: String) -> String {
+        fr("Non lu : \(path), un dossier Codex dans un emplacement que macOS protège ou hors de votre dossier personnel. Le Codex qui s’en sert est suivi par son processus seulement.")
+    }
+
     public func bootResetMissingNote(path: String) -> String {
         fr("Remise à zéro au démarrage absente (\(path)) : si le Mac s’éteint pendant que le capot fermé le tient éveillé, SleepDisabled reste à 1 jusqu’à ce que \(app) soit relancé. Réinstallez l’autorisation pour l’ajouter.")
     }
 
-    public var sudoersMissingNote: String {
-        fr("Règle sudoers absente : « \(lidAwakeSwitchTitle) » et l’extinction forcée ne fonctionneront pas. Cliquez sur « \(lidAwakeDetail(.needsPermission)) » dans \(app).")
+    public var olderRuleNote: String {
+        fr("La règle sudoers d’une version précédente autorise aussi /sbin/shutdown -h now sans mot de passe, dont \(app) ne se sert plus : n’importe quel processus de ce compte peut éteindre le Mac sur-le-champ, sans rien enregistrer. Cliquez sur « \(stuckReinstallAction) » dans \(app) pour la retirer.")
     }
 
-    public let notInstalledCopyNote = "Cette copie ne tourne pas depuis ~/Applications/\(app).app."
+    public var sudoersMissingNote: String {
+        fr("Règle sudoers absente : « \(lidAwakeSwitchTitle) » ne fonctionnera pas. Cliquez sur « \(lidAwakeDetail(.needsPermission)) » dans \(app).")
+    }
+
+    public let notInstalledCopyNote =
+        fr("Cette copie ne peut pas être lancée au démarrage : elle tourne depuis un dossier de compilation, une image disque ou un emplacement temporaire. Déplacez \(app) dans le dossier Applications.")
+
+    public func loginItemMissingNote(path: String) -> String {
+        fr("« \(launchAtLoginMenuItem) » pointe vers \(path), qui n’existe plus. Réactivez-le pour viser cette copie.")
+    }
+
+    public func loginItemOtherCopyNote(path: String) -> String {
+        fr("« \(launchAtLoginMenuItem) » pointe vers une autre copie de \(app) : \(path). Réactivez-le pour utiliser cette copie.")
+    }
 
     // MARK: Uninstall cleanup
 
@@ -506,8 +545,8 @@ public struct French: Localization {
     // MARK: System
 
     public let installPrompt =
-        "\(app) veut autoriser le mode capot fermé et l’extinction automatique sans redemander votre mot de passe."
-    public let removePrompt = "\(app) veut retirer son autorisation du mode capot fermé et de l’extinction automatique."
+        "\(app) veut autoriser le mode capot fermé sans redemander votre mot de passe."
+    public let removePrompt = "\(app) veut retirer son autorisation du mode capot fermé."
 
     // MARK: End action
 

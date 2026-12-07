@@ -54,19 +54,23 @@ public struct SettingsActions: Sendable {
 public struct SettingsView: View {
     public let state: SettingsState
     public let actions: SettingsActions
+    /// The sections drawn, in order: all of them in the window; a capture shows a few at a time
+    /// when the whole form is taller than a screen.
+    public let sections: [ConfigSection]
 
     @Environment(\.staticRender) private var staticRender
 
     public static let width: CGFloat = Metrics.settingsWidth
 
-    public init(state: SettingsState, actions: SettingsActions) {
+    public init(state: SettingsState, actions: SettingsActions, sections: [ConfigSection] = ConfigSection.allCases) {
         self.state = state
         self.actions = actions
+        self.sections = sections
     }
 
     public var body: some View {
         Form {
-            ForEach(ConfigSection.allCases, id: \.self) { section in
+            ForEach(sections, id: \.self) { section in
                 Section(section.headerTitle) {
                     ForEach(section.keys, id: \.self) { key in
                         SettingRow(key: key, state: state, actions: actions)

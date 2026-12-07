@@ -190,6 +190,8 @@ public struct PopoverState: Equatable, Sendable {
     public var shutdown: ShutdownDisplay
     public var power: PowerReadings
     public var launchAtLogin: Bool
+    /// "Open at Login" was just refused: this copy cannot be a stable login item.
+    public var loginItemRefused: Bool
     public var dryRun: Bool
     public var bar: BarItemState
     /// Seconds before a fired shutdown's follow-up puts the Mac to sleep, while it is pending;
@@ -197,9 +199,21 @@ public struct PopoverState: Equatable, Sendable {
     public var pendingSleepSecondsLeft: Int?
     /// That follow-up's tier 1 could not reset SleepDisabled.
     public var pendingSleepResetFailed: Bool
-    /// The Automation consent, while the shutdown switch is on and it is missing or refused
-    /// (`.wouldPrompt` or `.denied`); nil otherwise.
+    /// The Automation consent, while the shutdown switch is on and it is not granted
+    /// (`.wouldPrompt`, `.denied` or `.unknown`); nil otherwise.
     public var automationConsentIssue: AppleEventPermission?
+    /// The shutdown cannot go out for want of the Automation consent and falls back to a sleep
+    /// (`EndAction.shutdownFallsBackToSleep`).
+    public var shutdownFallsBackToSleep: Bool
+    /// The end action will be a sleep (`EndAction.willSleep`): every text about what happens when
+    /// the agents are done says sleep, not shutdown.
+    public var endActionWillSleep: Bool { endAction == .sleep || shutdownFallsBackToSleep }
+    /// The last attempt to install the permission failed (not cancelled): a line under the
+    /// lid-closed switch says why. Cleared by the next attempt.
+    public var privilegeInstallProblem: PrivilegeInstallProblem?
+    /// The sudoers rule of an earlier version, which also granted a shutdown, is still in place: a
+    /// line under the lid-closed switch asks for the permission to be reinstalled.
+    public var olderRuleGrantsShutdown: Bool
     /// The idle-sleep assertion is held (correction D): the footer says so.
     public var idleSleepPrevented: Bool
     /// The footer menu's "Prevent Sleep While Agents Work" toggle.
@@ -240,12 +254,16 @@ public struct PopoverState: Equatable, Sendable {
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingSleepSecondsLeft: Int? = nil,
         pendingSleepResetFailed: Bool = false, automationConsentIssue: AppleEventPermission? = nil,
+        privilegeInstallProblem: PrivilegeInstallProblem? = nil, olderRuleGrantsShutdown: Bool = false,
         idleSleepPrevented: Bool = false, keepAwakeWhileWorking: Bool = true, sleepDisabledStuck: Bool = false,
         controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil,
         endAction: EndAction = .shutdown, endActionLocked: Bool = false, manualHold: ManualHoldDisplay? = nil,
         showsNotificationHint: Bool = false, showsToolBadges: Bool = false, showsProfiles: Bool = false,
-        displayHeld: Bool = false, uncertainCount: Int = 0
+        displayHeld: Bool = false, uncertainCount: Int = 0, loginItemRefused: Bool = false,
+        shutdownFallsBackToSleep: Bool = false
     ) {
+        self.shutdownFallsBackToSleep = shutdownFallsBackToSleep
+        self.loginItemRefused = loginItemRefused
         self.uncertainCount = uncertainCount
         self.endAction = endAction
         self.endActionLocked = endActionLocked
@@ -263,6 +281,8 @@ public struct PopoverState: Equatable, Sendable {
         self.pendingSleepSecondsLeft = pendingSleepSecondsLeft
         self.pendingSleepResetFailed = pendingSleepResetFailed
         self.automationConsentIssue = automationConsentIssue
+        self.privilegeInstallProblem = privilegeInstallProblem
+        self.olderRuleGrantsShutdown = olderRuleGrantsShutdown
         self.agentCount = agentCount
         self.sessions = sessions
         self.waiting = waiting
@@ -279,8 +299,10 @@ public struct PopoverState: Equatable, Sendable {
     public init(
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
         launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
-        automationPermission: AppleEventPermission = .unknown, privilege: PrivilegeStatus = .installed,
-        ownsSleepDisabled: Bool = false, controlSocketUnavailable: Bool = false
+        automationPermission: AppleEventPermission = .granted, privilege: PrivilegeStatus = .installed,
+        ownsSleepDisabled: Bool = false, controlSocketUnavailable: Bool = false,
+        privilegeInstallProblem: PrivilegeInstallProblem? = nil, olderRuleGrantsShutdown: Bool = false,
+        loginItemRefused: Bool = false
     ) {
         let agentCount = snapshot.agentCount
         let pending = policy.shutdown == .disarmed && pendingShutdown?.helper != nil ? pendingShutdown : nil
@@ -300,8 +322,10 @@ public struct PopoverState: Equatable, Sendable {
             bar: BarItemState(agentCount: agentCount, lidAwake: policy.lidAwake, shutdown: policy.shutdown),
             pendingSleepSecondsLeft: pending?.secondsLeft(now: now),
             pendingSleepResetFailed: pending?.sleepDisabledResetFailed ?? false,
-            automationConsentIssue: policy.shutdown == .disarmed || dryRun
+            automationConsentIssue: policy.shutdown == .disarmed || dryRun || settings.endAction == .sleep
                 ? nil : Self.consentIssue(automationPermission),
+            privilegeInstallProblem: privilegeInstallProblem,
+            olderRuleGrantsShutdown: olderRuleGrantsShutdown && !dryRun,
             idleSleepPrevented: policy.idleAwake == .holding,
             keepAwakeWhileWorking: settings.keepAwakeWhileWorking,
             sleepDisabledStuck: StuckAwake.isStuck(
@@ -316,15 +340,17 @@ public struct PopoverState: Equatable, Sendable {
             showsToolBadges: snapshot.showsToolBadges,
             showsProfiles: snapshot.showsProfiles,
             displayHeld: policy.displayAssertionHeld,
-            uncertainCount: snapshot.uncertainCount)
+            uncertainCount: snapshot.uncertainCount,
+            loginItemRefused: loginItemRefused,
+            shutdownFallsBackToSleep: EndAction.shutdownFallsBackToSleep(automation: automationPermission, dryRun: dryRun))
     }
 
     static func consentIssue(_ permission: AppleEventPermission) -> AppleEventPermission? {
-        switch permission {
-        case .wouldPrompt, .denied: permission
-        case .granted, .unknown: nil
-        }
+        permission == .granted ? nil : permission
     }
+
+    /// The end action the texts are worded for: `sleep` whenever the Mac will sleep.
+    public var wordedEndAction: EndAction { endAction.worded(willSleep: endActionWillSleep) }
 
     // MARK: Text, in the current language (computed when drawn)
 
@@ -340,13 +366,20 @@ public struct PopoverState: Equatable, Sendable {
         switch automationConsentIssue {
         case .wouldPrompt: AutomationConsent.requestedWarning
         case .denied: AutomationConsent.deniedWarning
-        case .granted, .unknown, nil: nil
+        case .unknown: AutomationConsent.notGrantedWarning
+        case .granted, nil: nil
         }
     }
 
+    /// Under the lid-closed switch after a failed install of the permission.
+    public var privilegeInstallLine: String? { privilegeInstallProblem?.line }
+
+    /// Under the lid-closed switch while the rule of an earlier version is still in place.
+    public var olderRuleLine: String? { olderRuleGrantsShutdown ? L10n.current.olderRuleLine : nil }
+
     /// On the panel while some live session cannot be judged; nil when none.
     public var uncertainLine: String? {
-        uncertainCount > 0 ? L10n.current.uncertainDisplayLine(uncertainCount, action: endAction) : nil
+        uncertainCount > 0 ? L10n.current.uncertainDisplayLine(uncertainCount, action: wordedEndAction) : nil
     }
 
     /// In the footer while the display assertion is held.
@@ -354,6 +387,9 @@ public struct PopoverState: Equatable, Sendable {
 
     /// In the footer while the idle-sleep assertion is held (correction D).
     public var idleSleepLine: String? { idleSleepPrevented ? IdleAwakeState.preventedLine : nil }
+
+    /// After "Open at Login" was refused for this copy; nil otherwise.
+    public var loginItemLine: String? { loginItemRefused ? L10n.current.loginItemRefusedLine : nil }
 
     /// Above the footer when the control socket could not be opened; nil when it answers.
     public var controlSocketProblem: String? { controlSocketUnavailable ? Self.controlSocketUnavailableLine : nil }
@@ -393,18 +429,18 @@ public struct PopoverState: Equatable, Sendable {
     /// Set while armed and held only by waiting sessions (`WaitingHold.shutdownDetail`).
     public var waitingHoldShutdownDetail: String? {
         guard let grace = waitingHoldGrace, let left = waitingHoldSeconds else { return nil }
-        return WaitingHold.shutdownDetail(grace: grace, secondsLeft: left, action: endAction)
+        return WaitingHold.shutdownDetail(grace: grace, secondsLeft: left, action: wordedEndAction)
     }
 
     /// Line under the end-action switch: the waiting-hold variant when set, else the state's
     /// detail, worded for `endAction`.
-    public var shutdownDetail: String { waitingHoldShutdownDetail ?? shutdown.detail(for: endAction) }
+    public var shutdownDetail: String { waitingHoldShutdownDetail ?? shutdown.detail(for: wordedEndAction) }
 
     /// The end-action switch's title: "Shut down when everyone is done" or "Sleep when everyone is done".
     public var shutdownSwitchTitle: String { L10n.current.endActionSwitchTitle(endAction) }
 
     /// Which countdown the panel shows while `countdownSecondsLeft` is set.
-    public var countdownKind: CountdownKind { .endAction(endAction) }
+    public var countdownKind: CountdownKind { .endAction(wordedEndAction) }
 
     public var isEmpty: Bool { sessions.isEmpty && waiting.isEmpty }
 

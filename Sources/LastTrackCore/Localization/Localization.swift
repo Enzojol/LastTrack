@@ -90,6 +90,12 @@ public protocol Localization: Sendable {
     /// Tooltip of "permission needed" and "Reinstall permission":
     /// "Opens the administrator prompt that grants the permission"
     var permissionPromptHelp: String { get }
+    /// Under the lid-closed switch when installing the permission failed: "The permission could
+    /// not be installed: ..." and why, in a few words.
+    func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String
+    /// Under the lid-closed switch while the rule of an earlier version, which also granted a
+    /// shutdown without a password, is still in place.
+    var olderRuleLine: String { get }
     /// Tooltip of "Restore sleep": "Opens the administrator prompt that resets SleepDisabled to 0"
     var resetSleepHelp: String { get }
     /// VoiceOver label of the "permission needed" button: "Permission needed"
@@ -98,6 +104,8 @@ public protocol Localization: Sendable {
     var cancelSleepAccessibility: String { get }
     /// Above the footer when the control socket could not be opened.
     var controlSocketUnavailable: String { get }
+    /// On the panel after "Open at Login" was refused for this copy.
+    var loginItemRefusedLine: String { get }
 
     // MARK: Lid-closed switch
 
@@ -137,10 +145,14 @@ public protocol Localization: Sendable {
     /// After a fired shutdown: "sleeping in 42 s if the Mac is still on", plus
     /// " (SleepDisabled could not be reset to 0)" when that failed.
     func pendingSleepDetail(secondsLeft: Int, resetFailed: Bool) -> String
-    /// Under the switch and in the arm reply while the Automation consent dialog is open.
+    /// Under the switch and in the arm reply while the Automation consent dialog is open; says the
+    /// Mac sleeps instead of shutting down without it.
     var consentRequested: String { get }
-    /// Under the switch and in the arm reply when the consent was refused.
+    /// Under the switch and in the arm reply when the consent was refused: the Mac sleeps instead.
     var consentDenied: String { get }
+    /// Under the switch, in the status and in the arm reply when the consent could not be read: it
+    /// counts as not granted, and the Mac sleeps instead.
+    var consentNotGranted: String { get }
     /// Doctor, before any arm has asked.
     var consentNotYetAskedNote: String { get }
     /// Doctor, after a refusal.
@@ -275,11 +287,20 @@ public protocol Localization: Sendable {
     var idlePreventedNote: String { get }
     var idleOffNote: String { get }
     func bootResetMissingNote(path: String) -> String
+    /// Doctor: the rule of an earlier version still grants `/sbin/shutdown -h now`.
+    var olderRuleNote: String { get }
     /// A `CLAUDE_CONFIG_DIR` found in a process's environment that points outside the home folder
     /// or into a folder macOS guards (Documents, Desktop, Downloads, iCloud Drive, a volume).
     func skippedClaudeRootNote(path: String) -> String
+    /// A `CODEX_HOME` found in a Codex process's environment and left unread for the same reasons.
+    func skippedCodexRootNote(path: String) -> String
     var sudoersMissingNote: String { get }
+    /// This copy cannot be an Open at Login item (translocated, on a volume, in a build folder).
     var notInstalledCopyNote: String { get }
+    /// The login item file points at a program that no longer exists.
+    func loginItemMissingNote(path: String) -> String
+    /// The login item file points at another copy than the one running.
+    func loginItemOtherCopyNote(path: String) -> String
 
     // MARK: Uninstall cleanup
 

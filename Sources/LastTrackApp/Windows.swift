@@ -46,7 +46,7 @@ final class TitledWindow {
         window.collectionBehavior = [.moveToActiveSpace]
         if resizable {
             window.minSize = NSSize(width: size.width, height: 320)
-            window.maxSize = NSSize(width: size.width, height: 4000)
+            window.maxSize = NSSize(width: size.width, height: NSScreen.main?.visibleFrame.height ?? 4000)
         }
         return window
     }

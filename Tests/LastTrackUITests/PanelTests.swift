@@ -47,6 +47,34 @@ import Testing
     }
 }
 
+@Test func aFailedInstallOfThePermissionGetsItsOwnLine() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).privilegeLine == nil)
+
+    state.privilegeInstallProblem = .invalidUserName("john smith")
+    let line = PanelModel(state).privilegeLine
+    #expect(line == PrivilegeInstallProblem.invalidUserName("john smith").line)
+    #expect(line?.contains("“john smith”") == true)
+    #expect(line?.contains("255") == true)
+
+    state.privilegeInstallProblem = .promptFailed(status: 1)
+    #expect(PanelModel(state).privilegeLine == L10n.current.privilegeInstallProblem(.promptFailed(status: 1)))
+    #expect(PanelModel(state).consentLine == nil, "a line of its own, not the consent warning")
+}
+
+@Test func theRuleOfAnEarlierVersionGetsItsOwnLineButNotInADryRun() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).olderRuleLine == nil)
+    state.olderRuleGrantsShutdown = true
+    #expect(PanelModel(state).olderRuleLine == PanelModel.keepingProductName(L10n.current.olderRuleLine))
+    #expect(PanelModel(state).privilegeLine == nil)
+
+    let dryRun = PopoverState(
+        snapshot: .empty(at: Date()), policy: .initial, settings: Settings(), power: .unknown, now: Date(),
+        launchAtLogin: false, dryRun: true, olderRuleGrantsShutdown: true)
+    #expect(dryRun.olderRuleLine == nil)
+}
+
 @Test func warningsAndPromptsHaveAPlace() {
     var state = PopoverState.sampleBusyNight()
     state.sleepDisabledStuck = true
@@ -72,6 +100,18 @@ import Testing
     #expect(model.shutdown.detail == .pending(state.pendingShutdownDetail!))
     #expect(model.shutdown.indicator == .standby)
     #expect(model.badges[2].active)
+}
+
+@Test func aRefusedLoginItemHasALineAndNothingElseDoes() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).loginItemLine == nil)
+    state.loginItemRefused = true
+    #expect(PanelModel(state).loginItemLine == PanelModel.keepingProductName(L10n.current.loginItemRefusedLine))
+    for language in Language.allCases {
+        Language.withLanguage(language) {
+            #expect(PanelModel(state).loginItemLine?.contains("Applications") == true)
+        }
+    }
 }
 
 @Test func theEmptyPanelSaysWhatItIsFor() {

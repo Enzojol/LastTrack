@@ -2,11 +2,20 @@ import SwiftUI
 
 // Small pieces that more than one surface uses.
 
+// Environment keys are written out by hand: the `@Entry` macro's plugin ships only with Xcode, and
+// the package builds with the Command Line Tools alone.
+private struct StaticRenderKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// True while the review renders draw a view in a window that is never shown: glass gives way
     /// to an opaque stand-in, the agent list shows its top without scrolling, and the window probe
     /// is skipped. Every control, the menu button included, is the real one.
-    @Entry var staticRender = false
+    var staticRender: Bool {
+        get { self[StaticRenderKey.self] }
+        set { self[StaticRenderKey.self] = newValue }
+    }
 }
 
 /// Invisible, for VoiceOver: a section header ("at work", "waiting", "switches") that gives the

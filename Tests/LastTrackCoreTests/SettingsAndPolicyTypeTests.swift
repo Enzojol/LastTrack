@@ -61,6 +61,20 @@ func throwawaySuite() -> (name: String, folder: URL) {
         #expect(loaded.batteryFloor == 95)
         #expect(loaded.grace == 0)
     }
+
+    /// A floor of 0 would never release the lid-closed hold on battery: a stored value under 5 comes
+    /// back as 5.
+    @Test(arguments: [0, 4, -10])
+    func aStoredBatteryFloorUnderFiveLoadsAsFive(stored: Int) throws {
+        let suite = throwawaySuite()
+        let defaults = try #require(UserDefaults(suiteName: suite.name))
+        defer { try? FileManager.default.removeItem(at: suite.folder) }
+        defaults.set(stored, forKey: Settings.Key.batteryFloor)
+
+        #expect(Settings.load(from: defaults).batteryFloor == 5)
+        #expect(Settings(batteryFloor: stored).clamped().batteryFloor == 5)
+        #expect(Settings.batteryFloorRange == 5...95)
+    }
 }
 
 @Suite struct DisplayStates {

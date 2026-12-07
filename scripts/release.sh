@@ -5,7 +5,8 @@
 #   dist/SHA256SUMS                checksum of the zip, in `shasum -c` format
 #
 # It builds with scripts/build-app.sh, so CODESIGN_IDENTITY, NOTARIZE and NOTARY_PROFILE apply
-# the same way. It never creates a git tag and never creates or uploads a GitHub release: it ends
+# the same way. It fails when the bundle has no layered icon, which needs actool from the full
+# Xcode. It never creates a git tag and never creates or uploads a GitHub release: it ends
 # by printing what to upload.
 #
 #   scripts/release.sh                  build and pack
@@ -25,10 +26,16 @@ if [[ -n "${RELEASE_TAG:-}" ]]; then
 fi
 
 if [[ $BUILD -eq 1 ]]; then
+    # Said before the build rather than after it: without actool the bundle would be refused below.
+    xcrun --find actool >/dev/null 2>&1 \
+        || { echo "a release needs the layered icon, which only actool from the full Xcode compiles: install Xcode 26 and select it with xcode-select -s" >&2; exit 1; }
     "$ROOT/scripts/build-app.sh"
 fi
 [[ -d "$APP_BUNDLE" ]] || { echo "no bundle at $APP_BUNDLE: run without --no-build" >&2; exit 1; }
 "$ROOT/scripts/check-version.sh" --bundle "$APP_BUNDLE"
+# A release carries the layered icon. A build without actool makes a working app with the classic
+# icon only, which is fine to try locally but not to ship.
+"$ROOT/scripts/check-icon.sh" --require-layered "$APP_BUNDLE"
 
 ZIP_NAME="$PRODUCT_SLUG-$VERSION.zip"
 rm -rf "$DIST_DIR"

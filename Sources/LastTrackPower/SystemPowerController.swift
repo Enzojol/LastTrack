@@ -11,6 +11,8 @@ public struct SystemPowerEnvironment: Sendable {
     public var appPID: Int32
     /// Login name written into the sudoers rule.
     public var userName: String
+    /// The owner's home folder, whose support folder the boot-reset daemon watches.
+    public var homeFolder: String
     /// SleepDisabled is read back up to this many times after a write before a mismatch is reported.
     public var readBackAttempts: Int
     public var pause: @Sendable (TimeInterval) -> Void
@@ -19,7 +21,7 @@ public struct SystemPowerEnvironment: Sendable {
 
     public init(
         runner: any CommandRunning, probe: any PowerProbing, assertions: any IdleAssertionCreating,
-        appPID: Int32, userName: String, readBackAttempts: Int = 10,
+        appPID: Int32, userName: String, homeFolder: String, readBackAttempts: Int = 10,
         pause: @escaping @Sendable (TimeInterval) -> Void = { _ in },
         helpers: any HelperProcessControlling = SystemHelperProcesses()
     ) {
@@ -28,6 +30,7 @@ public struct SystemPowerEnvironment: Sendable {
         self.assertions = assertions
         self.appPID = appPID
         self.userName = userName
+        self.homeFolder = homeFolder
         self.readBackAttempts = max(1, readBackAttempts)
         self.pause = pause
         self.helpers = helpers
@@ -36,7 +39,7 @@ public struct SystemPowerEnvironment: Sendable {
     public static var live: SystemPowerEnvironment {
         SystemPowerEnvironment(
             runner: SystemCommandRunner(), probe: IOKitPowerProbe(), assertions: IOPMIdleAssertion(),
-            appPID: getpid(), userName: NSUserName(), readBackAttempts: 10,
+            appPID: getpid(), userName: NSUserName(), homeFolder: NSHomeDirectory(), readBackAttempts: 10,
             pause: { Thread.sleep(forTimeInterval: $0) }, helpers: SystemHelperProcesses()
         )
     }
@@ -48,7 +51,9 @@ public struct SystemPowerEnvironment: Sendable {
 /// - `readings()`: `SleepDisabled` and `AppleClamshellState` from IORegistry `IOPMrootDomain`,
 ///   battery through IOPS, thermal from `ProcessInfo`; no root, never throws.
 /// - `privilegeStatus()`: `sudo -n -l /usr/bin/pmset -a disablesleep 1` exit 0 -> `.installed`.
+/// - `olderRuleGrantsShutdown()`: the rule of an earlier version, which also granted a shutdown.
 /// - `setSleepDisabled`: `sudo -n pmset -a disablesleep 1|0`, read back, ownership flag, watchdog.
+///   The watchdog also releases when the app stops touching its heartbeat (a frozen app).
 ///   Ownership rule: a 1 that Last Track did not set is never taken over nor reset, so a 1 found
 ///   without a flag is left alone in both directions. Each acquire by a new owner creates its own
 ///   flag `sleep-disabled-owned.<id>` (app pid and watchdog pid inside) watched by its own
@@ -106,6 +111,15 @@ public final class SystemPowerController: PowerControlling {
             return .unknown
         }
         return result.succeeded ? .installed : .missing
+    }
+
+    /// `sudo -n -l /sbin/shutdown -h now` exits 0 while `-r now` does not: only the rule of an
+    /// earlier version grants that exact line. Both exiting 0 is a wider grant (`NOPASSWD: ALL`,
+    /// say) that reinstalling would not change, so it is not reported; nor is a probe that hangs.
+    public func olderRuleGrantsShutdown() -> Bool {
+        guard environment.runner.run(PowerCommands.olderRuleCheck).succeeded else { return false }
+        let wider = environment.runner.run(PowerCommands.widerShutdownCheck)
+        return !wider.succeeded && !wider.timedOut
     }
 
     // MARK: SleepDisabled
@@ -299,7 +313,10 @@ public final class SystemPowerController: PowerControlling {
 
     private func ensureWatchdog(flag: URL, quiet: Bool = false) throws {
         if let pid = state.withLock({ $0.watchdogPID }), environment.runner.isDetachedRunning(pid: pid) { return }
-        let command = PowerCommands.watchdog(appPID: environment.appPID, ownershipFlag: flag)
+        // A fresh heartbeat first: the watchdog must not find an old one from an earlier hold.
+        WatchdogHeartbeat.touch(paths.sleepDisabledHeartbeat)
+        let command = PowerCommands.watchdog(
+            appPID: environment.appPID, ownershipFlag: flag, heartbeat: paths.sleepDisabledHeartbeat)
         let pid = try environment.runner.spawnDetached(command)
         state.withLock { $0.watchdogPID = pid }
         // The flag names its watchdog, so the next launch can stop it if this run dies.
@@ -336,14 +353,14 @@ public final class SystemPowerController: PowerControlling {
     // MARK: Privilege rule
 
     public func installPrivilegeRule() throws {
-        let script = try SudoersRule.installScript(for: environment.userName)
+        let script = try SudoersRule.installScript(for: environment.userName, home: environment.homeFolder)
         try runAdministratorPrompt(script, prompt: PrivilegePromptWording.install)
         log.log("sudoers rule installed at \(SudoersRule.path)")
         // Without `#includedir /private/etc/sudoers.d` the file is inert; say so now rather than
         // failing silently at the first lid-closed night.
         guard privilegeStatus() == .installed else {
             log.log("sudoers rule installed but sudo -n -l still refuses")
-            throw PowerControlError.commandFailed(command: PowerCommands.privilegeCheck.commandLine, status: 1)
+            throw PowerControlError.ruleNotActive
         }
     }
 
