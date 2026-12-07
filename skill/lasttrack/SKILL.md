@@ -27,7 +27,7 @@ Separately from the lid switch, the app keeps the Mac from going to idle sleep w
 | `lasttrack awake on [--always]` | Keep the Mac awake lid closed. Default scope: only while agents work (plus 60 s). `--always`: whenever the switch is on, until the next `off` or until the end action sleep fires | yes |
 | `lasttrack awake off` | Release it. The scope goes back to "while agents work", so a later plain `awake on` never holds for ever | yes |
 | `lasttrack awake idle on\|off` | Idle-sleep prevention while agents work (on by default, no permission needed). Independent of the lid switch | yes |
-| `lasttrack shutdown arm [--grace <s>] [--action shutdown\|sleep]` | Arm the end action. After the last agent has been idle for the grace period (default 120 s, 0 to 3600) a 60 s countdown starts, then the Mac shuts down (or sleeps with `--action sleep`). One-shot: it is disarmed once it has fired. Arming with no agent working waits for work to start first. `--action` also becomes the saved setting, and a plain `shutdown arm` uses the saved setting (always pass `--action`); a change of action is refused (exit 3) while a countdown runs | yes |
+| `lasttrack shutdown arm [--grace <s>] [--action shutdown\|sleep]` | Arm the end action. After the last agent has been idle for the grace period (default 120 s, 0 to 3600) a 60 s countdown starts, then the Mac is asked to shut down (or sleeps with `--action sleep`); the app never forces a shutdown, and without the Automation permission a shutdown becomes a sleep. One-shot: it is disarmed once it has fired. Arming with no agent working waits for work to start first. `--action` also becomes the saved setting, and a plain `shutdown arm` uses the saved setting (always pass `--action`); a change of action is refused (exit 3) while a countdown runs | yes |
 | `lasttrack shutdown disarm` | Disarm | yes |
 | `lasttrack shutdown cancel` | Stop a running countdown and disarm | yes |
 | `lasttrack hold on` | Manual hold until `hold off` (or until the app quits: it is never saved) | yes |
@@ -41,7 +41,7 @@ Separately from the lid switch, the app keeps the Mac from going to idle sleep w
 | `lasttrack doctor [--json]` | Sudoers rule, Apple-event permission, login item, versions, the Claude Code folders scanned, notification permission, password-after-sleep | yes (partial output without) |
 | `lasttrack --version`, `--help` | | no |
 
-Commands that need the app start it when it is installed in `~/Applications`, wait up to about 15 s, and retry (never with `--dry-run`).
+Commands that need the app start it when it is installed in `~/Applications` or `/Applications`, wait up to about 15 s, and retry (never with `--dry-run`).
 
 Everything counts the session that calls it: `wait`, `work.present`, `agentCount` and `sessionCount`. From inside a Claude Code session that is busy (yours, while you run the command), `wait` never returns and polling until `agentCount` is 0 never ends. To wait for the other sessions from inside a session, poll `lasttrack agents --json` until no entry of `sessions` has an `id` other than your own (`$CLAUDE_CODE_SESSION_ID`; its `pid` is `$CLAUDE_PID`). To act once everything, your own session included, is done, start `lasttrack wait` from a detached script instead, for example `nohup sh -c 'lasttrack wait && <next step>' >/dev/null 2>&1 &`: it returns after your session has ended its turn.
 
@@ -59,7 +59,7 @@ A manual hold lives in the app's memory only: quitting or relaunching the app en
 |---|---|
 | `endAction` | `shutdown` (default) or `sleep` |
 | `grace` | seconds, 0 to 3600 (default 120) |
-| `batteryFloor` | percent, 0 to 95 (default 15) |
+| `batteryFloor` | percent, 5 to 95 (default 15); anything under 5 is refused |
 | `waitingPatience` | seconds, 0 to 86400 (default 600) |
 | `lidHoldCapHours` | hours, 1 to 72, or 0 for no limit (default 12): a continuous lid-closed hold longer than this is released with the state `releasedTimeLimit` |
 | `keepAwakeWhileWorking`, `keepDisplayOn`, `lockOnLidClose`, `countdownSound` | `on` or `off` (also `true`/`false`, `yes`/`no`, `1`/`0`) |
@@ -166,5 +166,5 @@ One line, keys always present, unknown values `null`:
 - "Keep the Mac awake for two hours" or "until 23:30": `lasttrack hold for 2h` or `lasttrack hold until 23:30`. Tell the user it is on and that `lasttrack hold off` stops it. If the Mac will sit in a bag with the lid closed, ask whether they also want `lasttrack awake on`.
 - "Put the Mac to sleep when everything is done" (explicitly asked): `lasttrack shutdown arm --action sleep`, then confirm in `lasttrack status --json` that `shutdown.endAction` is `sleep` and `shutdown.state` is `armed` or `waitingForAgent`. Sleeping needs no Automation permission, so there is no consent warning to relay.
 - "Which agents are running?" with several tools: read `tool` and `source` of each session; a `process` source is less precise (only "its process uses CPU").
-- "Shut the Mac down when everything is done" (explicitly asked): `lasttrack shutdown arm --action shutdown`, then confirm with `lasttrack status --json` that `shutdown.endAction` is `shutdown` and `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`lasttrack shutdown disarm`). If the arm prints a warning (with `--json`, on stderr, in the user's language; the JSON has no `warning` key but has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, when the app reported one), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down (or be forced off if the sudoers rule is installed).
+- "Shut the Mac down when everything is done" (explicitly asked): `lasttrack shutdown arm --action shutdown`, then confirm with `lasttrack status --json` that `shutdown.endAction` is `shutdown` and `shutdown.state` is `armed` or `waitingForAgent`, and tell the user what will happen and how to cancel (`lasttrack shutdown disarm`). If the arm prints a warning (with `--json`, on stderr, in the user's language; the JSON has no `warning` key but has `automationConsent`: `granted`, `requested`, `denied` or `unknown`, when the app reported one), relay it to the user word for word: `requested` means macOS just opened an Automation dialog on the Mac that the user must answer, `denied` means the Mac will go to sleep instead of shutting down. The app never forces a power-off, with or without the sudoers rule.
 - Before ending a long session where you armed it for the user: do nothing more. Do not disarm on your own.

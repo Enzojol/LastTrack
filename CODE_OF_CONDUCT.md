@@ -12,9 +12,10 @@ This project follows the [Contributor Covenant, version 2.1](https://www.contrib
 
 ## Enforcement
 
-This project has no private mailbox for reports. Use the tools GitHub provides:
+This project has no private mailbox for reports. Use the tools GitHub provides on the repository:
 
-- Use GitHub's "Report content" action on the comment, issue or pull request. Reports of this kind go to GitHub, which can act on content that breaks its terms.
+- Use GitHub's "Report content" action on the comment, issue or pull request. The report reaches GitHub, which can act on content that breaks its terms, and it is how you tell the maintainer about the content without replying in public.
+- For a matter that is not sensitive, open an issue that describes what happened and links to it. Do not put private details in it.
 - The maintainers moderate with the same tools: they may hide, edit or delete comments, lock threads, and block or remove people from the repository when the Contributor Covenant's enforcement guidelines call for it.
 - If the problem is with a maintainer, report the content to GitHub in the same way.
 
