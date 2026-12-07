@@ -28,6 +28,9 @@
 # Assets.car is compiled at each build and never committed: actool names its renditions
 # differently every run, so its bytes are not repeatable even though its pictures are.
 # Both are copied before signing, so the signature seals them.
+# actool ships only with the full Xcode. Without it (the Command Line Tools alone) the build still
+# completes: the bundle gets AppIcon.icns only, no Assets.car and no CFBundleIconName, and the
+# script says so on stderr. scripts/release.sh refuses such a bundle.
 #
 # CFBundleLocalizations lists the languages of `Language` in Sources/LastTrackCore/Localization, so
 # that System Settings offers a per-app language. The strings themselves are Swift code, not
@@ -45,7 +48,18 @@ ICON_DOCUMENT="$ROOT/Assets/AppIcon.icon"
 ICON_BUILD="$BUILD_DIR/app-icon"
 [[ -f "$ICON_SOURCE" ]] || { echo "missing $ICON_SOURCE (scripts/make-brand.sh draws it)" >&2; exit 1; }
 [[ -f "$ICON_DOCUMENT/icon.json" ]] || { echo "missing $ICON_DOCUMENT (scripts/make-brand.sh writes it)" >&2; exit 1; }
-xcrun --find actool >/dev/null 2>&1 || { echo "actool not found: the app icon needs Xcode (xcode-select -s /Applications/Xcode.app)" >&2; exit 1; }
+# The sources call macOS 26 APIs behind #available checks, so the compiler needs the macOS 26 SDK,
+# which the Command Line Tools for Xcode 26 carry as well as Xcode 26.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+[[ -n "$SDK_VERSION" ]] \
+    || { echo "no macOS SDK found: install the Command Line Tools for Xcode 26 (xcode-select --install) or Xcode 26" >&2; exit 1; }
+[[ "${SDK_VERSION%%.*}" -ge 26 ]] \
+    || { echo "the macOS $SDK_VERSION SDK is too old: building needs the macOS 26 SDK, from the Command Line Tools for Xcode 26 or Xcode 26" >&2; exit 1; }
+LAYERED_ICON=1
+if ! xcrun --find actool >/dev/null 2>&1; then
+    LAYERED_ICON=0
+    echo "layered icon skipped: actool needs the full Xcode and was not found; the app is otherwise complete and uses the classic icon" >&2
+fi
 
 VERSION="$(app_version)"
 BUNDLE_ID="$(bundle_identifier)"
@@ -61,6 +75,12 @@ done < <(app_languages)
 SIGN_ID="${CODESIGN_IDENTITY:-}"
 [[ "$SIGN_ID" == "-" ]] && SIGN_ID=""
 NOTARIZE="${NOTARIZE:-0}"
+ICON_NAME_ENTRY=""
+if [[ $LAYERED_ICON -eq 1 ]]; then
+    ICON_NAME_ENTRY="    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+"
+fi
 
 if [[ "$NOTARIZE" == "1" ]]; then
     [[ -n "$SIGN_ID" ]] || { echo "NOTARIZE=1 needs CODESIGN_IDENTITY (a Developer ID Application identity)" >&2; exit 1; }
@@ -73,20 +93,24 @@ BIN="$(swift build -c release --show-bin-path)"
 
 # actool also writes its own AppIcon.icns; the committed one, drawn on the grid at every size up
 # to 1024, takes its place. Paths are absolute: actool resolves relative ones elsewhere.
-rm -rf "$ICON_BUILD"
-mkdir -p "$ICON_BUILD"
-xcrun actool "$ICON_DOCUMENT" --compile "$ICON_BUILD" --platform macosx --target-device mac \
-    --minimum-deployment-target "$MIN_OS" --app-icon AppIcon \
-    --output-partial-info-plist "$ICON_BUILD/partial.plist" \
-    --errors --warnings --output-format human-readable-text >"$ICON_BUILD/actool.log" 2>&1 \
-    || { cat "$ICON_BUILD/actool.log" >&2; echo "actool could not compile $ICON_DOCUMENT" >&2; exit 1; }
-[[ -s "$ICON_BUILD/Assets.car" ]] || { cat "$ICON_BUILD/actool.log" >&2; echo "actool wrote no Assets.car" >&2; exit 1; }
-[[ "$(plutil -extract CFBundleIconName raw -o - "$ICON_BUILD/partial.plist")" == "AppIcon" ]] \
-    || { echo "actool did not name the icon AppIcon" >&2; exit 1; }
+if [[ $LAYERED_ICON -eq 1 ]]; then
+    rm -rf "$ICON_BUILD"
+    mkdir -p "$ICON_BUILD"
+    xcrun actool "$ICON_DOCUMENT" --compile "$ICON_BUILD" --platform macosx --target-device mac \
+        --minimum-deployment-target "$MIN_OS" --app-icon AppIcon \
+        --output-partial-info-plist "$ICON_BUILD/partial.plist" \
+        --errors --warnings --output-format human-readable-text >"$ICON_BUILD/actool.log" 2>&1 \
+        || { cat "$ICON_BUILD/actool.log" >&2; echo "actool could not compile $ICON_DOCUMENT" >&2; exit 1; }
+    [[ -s "$ICON_BUILD/Assets.car" ]] || { cat "$ICON_BUILD/actool.log" >&2; echo "actool wrote no Assets.car" >&2; exit 1; }
+    [[ "$(plutil -extract CFBundleIconName raw -o - "$ICON_BUILD/partial.plist")" == "AppIcon" ]] \
+        || { echo "actool did not name the icon AppIcon" >&2; exit 1; }
+fi
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
-cp "$ICON_BUILD/Assets.car" "$APP_BUNDLE/Contents/Resources/Assets.car"
+if [[ $LAYERED_ICON -eq 1 ]]; then
+    cp "$ICON_BUILD/Assets.car" "$APP_BUNDLE/Contents/Resources/Assets.car"
+fi
 cp "$ICON_SOURCE" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$BIN/$APP_EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE"
 cp "$BIN/$CLI_NAME" "$APP_BUNDLE/Contents/MacOS/$CLI_NAME"
@@ -108,9 +132,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>${APP_EXECUTABLE}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
-    <key>CFBundleIconName</key>
-    <string>AppIcon</string>
-    <key>CFBundlePackageType</key>
+${ICON_NAME_ENTRY}    <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
@@ -173,6 +195,7 @@ if [[ "$NOTARIZE" == "1" ]]; then
 fi
 
 "$ROOT/scripts/check-version.sh" --bundle "$APP_BUNDLE"
+"$ROOT/scripts/check-icon.sh" "$APP_BUNDLE"
 
 mode="ad hoc signed"
 [[ -n "$SIGN_ID" ]] && mode="signed with $SIGN_ID (hardened runtime)"

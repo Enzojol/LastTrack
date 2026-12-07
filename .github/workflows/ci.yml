@@ -48,3 +48,5 @@ jobs:
         run: |
           make app
           make check-version
+          make test-scripts
+          scripts/check-icon.sh --require-layered "build/Last Track.app"
