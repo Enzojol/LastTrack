@@ -12,22 +12,94 @@ enum InstalledApp {
     }
 }
 
+/// Why the running copy cannot be a stable login item: launchd could not start it at the next
+/// login. A copy in a build folder, on a volume or translocated by Gatekeeper is not where it
+/// will be found later.
+enum LoginItemRefusal: Equatable, Sendable {
+    case translocated
+    case volume
+    case buildFolder
+
+    /// The reason for the running copy, nil when it can be a login item.
+    init?(executable: URL) {
+        let path = executable.standardizedFileURL.path(percentEncoded: false)
+        if path.contains("/AppTranslocation/") {
+            self = .translocated
+        } else if path.hasPrefix("/Volumes/") {
+            self = .volume
+        } else if path.split(separator: "/").contains(where: { $0 == ".build" || $0 == "build" }) {
+            self = .buildFolder
+        } else {
+            return nil
+        }
+    }
+
+    var logReason: String {
+        switch self {
+        case .translocated: "the copy is translocated"
+        case .volume: "the copy is on a volume or a disk image"
+        case .buildFolder: "the copy is in a build folder"
+        }
+    }
+}
+
 /// `~/Library/LaunchAgents/dev.lasttrack.app.plist`: RunAtLoad, restarted after a crash only,
-/// Aqua sessions only. `scripts/install.sh` writes the same keys.
+/// Aqua sessions only. `scripts/install.sh` writes the same keys; only the program differs: here
+/// it is the copy that is running.
 ///
 /// The footer toggle only writes or removes the file. It never runs `launchctl`: bootstrapping
 /// would start a second copy right now, and booting out the agent that launched this very
 /// process would kill it. The change takes effect at the next login.
 struct LaunchAgentFile: Sendable {
+    /// What the file on disk amounts to for the copy that is running.
+    enum State: Equatable, Sendable {
+        case absent
+        /// Points at the running copy, which exists.
+        case current
+        /// Points at a program that does not exist (`nil` when the file names none).
+        case missingProgram(path: String?)
+        /// Points at an existing program that is not the running copy.
+        case otherCopy(path: String)
+    }
+
     let url: URL
     let program: URL
 
+    /// The login item of the copy `scripts/install.sh` puts in `~/Applications`.
     init(paths: LastTrackPaths) {
-        url = paths.launchAgentPlist
-        program = InstalledApp.executable(home: paths.home)
+        self.init(paths: paths, program: InstalledApp.executable(home: paths.home))
     }
 
-    var isInstalled: Bool { FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) }
+    init(paths: LastTrackPaths, program: URL) {
+        url = paths.launchAgentPlist
+        self.program = program
+    }
+
+    var fileExists: Bool { FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) }
+
+    /// A login item exists, it points at the running copy, and that executable exists.
+    var isInstalled: Bool { state == .current }
+
+    var state: State {
+        guard fileExists else { return .absent }
+        guard let path = programPath else { return .missingProgram(path: nil) }
+        guard FileManager.default.isExecutableFile(atPath: path) else { return .missingProgram(path: path) }
+        return Self.sameFile(path, program.path(percentEncoded: false)) ? .current : .otherCopy(path: path)
+    }
+
+    /// The first `ProgramArguments` entry of the file on disk.
+    private var programPath: String? {
+        guard let data = try? Data(contentsOf: url),
+            let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+            let arguments = plist["ProgramArguments"] as? [String]
+        else { return nil }
+        return arguments.first
+    }
+
+    private static func sameFile(_ a: String, _ b: String) -> Bool {
+        URL(filePath: a).resolvingSymlinksInPath().path(percentEncoded: false)
+            == URL(filePath: b).resolvingSymlinksInPath().path(percentEncoded: false)
+    }
 
     var propertyList: [String: Any] {
         [
@@ -47,7 +119,7 @@ struct LaunchAgentFile: Sendable {
     }
 
     func remove() throws {
-        guard isInstalled else { return }
+        guard fileExists else { return }
         try FileManager.default.removeItem(at: url)
     }
 }

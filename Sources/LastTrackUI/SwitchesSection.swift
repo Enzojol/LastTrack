@@ -41,6 +41,11 @@ struct SwitchesSection: View {
                     .padding(.top, Metrics.sectionSpacing)
                     .transition(.rowFade(reduceMotion: reduceMotion))
             }
+            if let line = model.loginItemLine {
+                WarningLine(text: line)
+                    .padding(.top, Metrics.sectionSpacing)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
+            }
         }
         .animation(reduceMotion ? nil : .snappy, value: model)
     }

@@ -59,6 +59,8 @@ final class AppStore {
     /// Set when the control socket could not be opened for another reason than a running
     /// instance; the app keeps running and the popover says so.
     private(set) var controlSocketUnavailable = false
+    /// "Open at Login" was refused for this copy, until the switch is tried again.
+    private(set) var loginItemRefused = false
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Keeps App Nap from stretching the 2 s ticks, so the countdown and the switches answer on
     /// time. `userInitiatedAllowingIdleSystemSleep` leaves idle sleep alone.
@@ -133,7 +135,7 @@ final class AppStore {
         self.dependencies = dependencies
         self.countdown = countdown
         defaults = dependencies.settingsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
-        launchAgent = LaunchAgentFile(paths: dependencies.paths)
+        launchAgent = LaunchAgentFile(paths: dependencies.paths, program: dependencies.runningExecutable)
         bootTime = dependencies.bootTime()
         let now = dependencies.clock.now()
         let settings = Settings.load(from: defaults)
@@ -781,7 +783,7 @@ final class AppStore {
             // The end action `sleep` needs no Automation consent: nothing to warn about.
             automationPermission: settings.endAction == .sleep ? .unknown : automationPermission,
             privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
-            controlSocketUnavailable: controlSocketUnavailable)
+            controlSocketUnavailable: controlSocketUnavailable, loginItemRefused: loginItemRefused)
         if hintDismissPending { popover.showsNotificationHint = false }
     }
 
@@ -1021,10 +1023,13 @@ final class AppStore {
         if settings.lockOnLidClose, probed.password == false {
             notes.append(t.lockWithoutPasswordNote)
         }
-        let running = Bundle.main.bundleURL.standardizedFileURL.path(percentEncoded: false)
-        let installed = InstalledApp.bundle(home: deps.paths.home).standardizedFileURL.path(percentEncoded: false)
-        if running.trimmingCharacters(in: ["/"]) != installed.trimmingCharacters(in: ["/"]) {
+        if LoginItemRefusal(executable: deps.runningExecutable) != nil {
             notes.append(t.notInstalledCopyNote)
+        }
+        switch launchAgent.state {
+        case .missingProgram(let path?): notes.append(t.loginItemMissingNote(path: path))
+        case .otherCopy(let path): notes.append(t.loginItemOtherCopyNote(path: path))
+        case .absent, .current, .missingProgram(nil): break
         }
 
         let version = ProcessInfo.processInfo.operatingSystemVersion
@@ -1045,7 +1050,14 @@ final class AppStore {
 
     func setLaunchAtLogin(_ on: Bool) {
         guard on != launchAtLogin else { return }
+        loginItemRefused = false
         if dependencies.writesLaunchAgent {
+            if on, let refusal = LoginItemRefusal(executable: dependencies.runningExecutable) {
+                log.log("login item: refused, \(refusal.logReason)")
+                loginItemRefused = true
+                publish(now: dependencies.clock.now())
+                return
+            }
             do {
                 try on ? launchAgent.install() : launchAgent.remove()
                 log.log("login item: LaunchAgent \(on ? "written" : "removed")")

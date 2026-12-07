@@ -190,6 +190,8 @@ public struct PopoverState: Equatable, Sendable {
     public var shutdown: ShutdownDisplay
     public var power: PowerReadings
     public var launchAtLogin: Bool
+    /// "Open at Login" was just refused: this copy cannot be a stable login item.
+    public var loginItemRefused: Bool
     public var dryRun: Bool
     public var bar: BarItemState
     /// Seconds before a fired shutdown's follow-up puts the Mac to sleep, while it is pending;
@@ -244,8 +246,9 @@ public struct PopoverState: Equatable, Sendable {
         controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil,
         endAction: EndAction = .shutdown, endActionLocked: Bool = false, manualHold: ManualHoldDisplay? = nil,
         showsNotificationHint: Bool = false, showsToolBadges: Bool = false, showsProfiles: Bool = false,
-        displayHeld: Bool = false, uncertainCount: Int = 0
+        displayHeld: Bool = false, uncertainCount: Int = 0, loginItemRefused: Bool = false
     ) {
+        self.loginItemRefused = loginItemRefused
         self.uncertainCount = uncertainCount
         self.endAction = endAction
         self.endActionLocked = endActionLocked
@@ -280,7 +283,7 @@ public struct PopoverState: Equatable, Sendable {
         snapshot: Snapshot, policy: PolicyState, settings: Settings, power: PowerReadings, now: Date,
         launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
         automationPermission: AppleEventPermission = .unknown, privilege: PrivilegeStatus = .installed,
-        ownsSleepDisabled: Bool = false, controlSocketUnavailable: Bool = false
+        ownsSleepDisabled: Bool = false, controlSocketUnavailable: Bool = false, loginItemRefused: Bool = false
     ) {
         let agentCount = snapshot.agentCount
         let pending = policy.shutdown == .disarmed && pendingShutdown?.helper != nil ? pendingShutdown : nil
@@ -316,7 +319,8 @@ public struct PopoverState: Equatable, Sendable {
             showsToolBadges: snapshot.showsToolBadges,
             showsProfiles: snapshot.showsProfiles,
             displayHeld: policy.displayAssertionHeld,
-            uncertainCount: snapshot.uncertainCount)
+            uncertainCount: snapshot.uncertainCount,
+            loginItemRefused: loginItemRefused)
     }
 
     static func consentIssue(_ permission: AppleEventPermission) -> AppleEventPermission? {
@@ -354,6 +358,9 @@ public struct PopoverState: Equatable, Sendable {
 
     /// In the footer while the idle-sleep assertion is held (correction D).
     public var idleSleepLine: String? { idleSleepPrevented ? IdleAwakeState.preventedLine : nil }
+
+    /// After "Open at Login" was refused for this copy; nil otherwise.
+    public var loginItemLine: String? { loginItemRefused ? L10n.current.loginItemRefusedLine : nil }
 
     /// Above the footer when the control socket could not be opened; nil when it answers.
     public var controlSocketProblem: String? { controlSocketUnavailable ? Self.controlSocketUnavailableLine : nil }
