@@ -24,7 +24,10 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     let installProblems: [PrivilegeInstallProblem] = [
         .invalidUserName("john smith"), .invalidHomeFolder, .ruleNotActive, .promptFailed(status: 1), .unexpected,
     ]
-    for problem in installProblems { add("privilegeInstallProblem(\(problem))", strings.privilegeInstallProblem(problem)) }
+    for problem in installProblems {
+        add("privilegeInstallProblem(\(problem))", strings.privilegeInstallProblem(problem))
+        add("privilegeInstallDetail(\(problem))", strings.privilegeInstallDetail(problem))
+    }
     add("colon", strings.colon("x"))
     for count in [0, 1, 2, 12] {
         add("agentsAtWork(\(count))", strings.agentsAtWork(count))
@@ -408,9 +411,17 @@ func aMissingConsentSaysTheMacSleepsInsteadAndNothingIsForced(_ language: Langua
 }
 
 @Test(arguments: Language.allCases)
-func aRefusedUserNameNamesTheLimit(_ language: Language) {
-    let line = language.strings.privilegeInstallProblem(.invalidUserName("john smith"))
+func aRefusedUserNameNamesTheLimitInTheDetail(_ language: Language) {
+    let line = language.strings.privilegeInstallDetail(.invalidUserName("john smith"))
     #expect(line.contains("john smith"))
     #expect(line.contains("255"))
     #expect(line.contains("“.”") || line.contains("«\u{00A0}.\u{00A0}»"))
+}
+
+@Test(arguments: Language.allCases)
+func aRefusedUserNameIsShortInThePanelLine(_ language: Language) {
+    let line = language.strings.privilegeInstallProblem(.invalidUserName("john smith"))
+    #expect(line.contains("john smith"))
+    #expect(line.count <= 115, "\(line.count) characters: \(line)")
+    #expect(!line.contains("255"))
 }

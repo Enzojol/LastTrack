@@ -1145,6 +1145,10 @@ final class AppStore {
         if probed.olderRule, !deps.dryRun {
             notes.append(t.olderRuleNote)
         }
+        // The panel says it in a line; the complete rule is here while the problem stands.
+        if let problem = privilegeInstallProblem {
+            notes.append(t.privilegeInstallDetail(problem))
+        }
         if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
         switch probed.appleEvent {
         case .wouldPrompt: notes.append(t.consentNotYetAskedNote)

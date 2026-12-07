@@ -55,7 +55,8 @@ import Testing
     let line = PanelModel(state).privilegeLine
     #expect(line == PrivilegeInstallProblem.invalidUserName("john smith").line)
     #expect(line?.contains("“john smith”") == true)
-    #expect(line?.contains("255") == true)
+    #expect(line?.contains("255") == false, "the rule is for the doctor")
+    #expect((line?.count ?? .max) <= 115, "two lines of the panel at most")
 
     state.privilegeInstallProblem = .promptFailed(status: 1)
     #expect(PanelModel(state).privilegeLine == L10n.current.privilegeInstallProblem(.promptFailed(status: 1)))

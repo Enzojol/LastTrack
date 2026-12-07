@@ -1416,9 +1416,16 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     await install(PowerControlError.invalidUserName("john smith"))
     #expect(h.store.popover.privilegeInstallProblem == .invalidUserName("john smith"))
     #expect(h.store.popover.privilegeInstallLine == PrivilegeInstallProblem.invalidUserName("john smith").line)
+    // The complete rule is in the doctor while the problem stands, in the language asked for.
+    let detail = Language.english.strings.privilegeInstallDetail(.invalidUserName("john smith"))
+    #expect(detail.contains("255"))
+    #expect(await h.store.doctorReport().notes.contains(detail))
+    let frenchDetail = Language.french.strings.privilegeInstallDetail(.invalidUserName("john smith"))
+    #expect(await h.store.doctorReport(language: .french).notes.contains(frenchDetail))
 
     await install(PowerControlError.userCancelled)
     #expect(h.store.popover.privilegeInstallProblem == nil, "the next attempt clears it, and a cancel is no failure")
+    #expect(!(await h.store.doctorReport().notes.contains(detail)), "no problem, no note")
 
     await install(PowerControlError.ruleNotActive)
     #expect(h.store.popover.privilegeInstallProblem == .ruleNotActive)

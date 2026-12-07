@@ -107,6 +107,16 @@ public struct English: Localization {
     public let permissionPromptHelp = "Opens the administrator prompt that grants the permission"
 
     public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
+        switch problem {
+        case .invalidUserName(let name):
+            "The permission could not be installed: the account name “\(name)” cannot go in a sudoers rule."
+        case .invalidHomeFolder:
+            "The permission could not be installed: the home folder path cannot go in a sudoers rule."
+        case .ruleNotActive, .promptFailed, .unexpected: privilegeInstallDetail(problem)
+        }
+    }
+
+    public func privilegeInstallDetail(_ problem: PrivilegeInstallProblem) -> String {
         let reason = switch problem {
         case .invalidUserName(let name):
             "the account name “\(name)” cannot go into the sudoers rule. Start it with a letter or “_”, then use only letters a–z and A–Z, digits, “_”, “-” and “.”, 255 characters at most. A name that starts with a capital and holds only capitals, digits and “_” (like “ADMIN”) is refused, and so are sudoers keywords such as “Defaults”."
