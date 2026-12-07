@@ -63,6 +63,19 @@ import Testing
     #expect(PanelModel(state).consentLine == nil, "a line of its own, not the consent warning")
 }
 
+@Test func theShortInstallLineCarriesTheFullRuleAsItsHelp() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).privilegeDetail == nil)
+
+    state.privilegeInstallProblem = .invalidUserName("ADMIN")
+    let detail = PanelModel(state).privilegeDetail
+    #expect(detail == PrivilegeInstallProblem.invalidUserName("ADMIN").detail)
+    #expect(detail?.contains("255") == true, "the rule the short line leaves out")
+
+    state.privilegeInstallProblem = .promptFailed(status: 1)
+    #expect(PanelModel(state).privilegeDetail == nil, "the line already says it all")
+}
+
 @Test func theRuleOfAnEarlierVersionGetsItsOwnLineButNotInADryRun() {
     var state = PopoverState.sampleEmpty()
     #expect(PanelModel(state).olderRuleLine == nil)

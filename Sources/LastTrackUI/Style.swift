@@ -212,6 +212,8 @@ struct BadgeCapsule: View {
 /// A warning: the orange triangle, then the words.
 struct WarningLine: View {
     let text: String
+    /// A longer sentence for the tooltip and the accessibility hint, when the line is a short one.
+    var detail: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -224,6 +226,8 @@ struct WarningLine: View {
         }
         .font(.detailLine)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .help(detail ?? "")
+        .accessibilityHint(detail ?? "")
     }
 }
 
