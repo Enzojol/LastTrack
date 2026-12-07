@@ -12,20 +12,45 @@ enum InstalledApp {
     }
 }
 
+/// What the system says about the volume a file lives on (`URLResourceValues`). A value it cannot
+/// read counts as false: an unknown volume is not a reason to refuse.
+struct VolumeTraits: Equatable, Sendable {
+    var isReadOnly = false
+    var isRemovable = false
+    var isEjectable = false
+
+    /// A volume that can go away or never changes: a disk image, a USB stick, a read-only share.
+    var cannotStayInPlace: Bool { isReadOnly || isRemovable || isEjectable }
+
+    static let fixed = VolumeTraits()
+
+    /// Read from the system for the volume that holds `url`.
+    static func system(for url: URL) -> VolumeTraits {
+        let keys: Set<URLResourceKey> = [.volumeIsReadOnlyKey, .volumeIsRemovableKey, .volumeIsEjectableKey]
+        guard let values = try? url.resourceValues(forKeys: keys) else { return .fixed }
+        return VolumeTraits(
+            isReadOnly: values.volumeIsReadOnly ?? false, isRemovable: values.volumeIsRemovable ?? false,
+            isEjectable: values.volumeIsEjectable ?? false)
+    }
+}
+
 /// Why the running copy cannot be a stable login item: launchd could not start it at the next
-/// login. A copy in a build folder, on a volume or translocated by Gatekeeper is not where it
-/// will be found later.
+/// login. A copy in a build folder, on a volume that goes away (a disk image, a removable or
+/// read-only volume) or translocated by Gatekeeper is not where it will be found later. A second
+/// internal volume is an ordinary place for a home folder and is accepted.
 enum LoginItemRefusal: Equatable, Sendable {
     case translocated
     case volume
     case buildFolder
 
-    /// The reason for the running copy, nil when it can be a login item.
-    init?(executable: URL) {
+    /// The reason for the running copy, nil when it can be a login item. `volume` tells what the
+    /// system says about the volume holding the copy; it is only asked for a path under `/Volumes/`,
+    /// the only place another volume is mounted.
+    init?(executable: URL, volume: (URL) -> VolumeTraits = VolumeTraits.system(for:)) {
         let path = executable.standardizedFileURL.path(percentEncoded: false)
         if path.contains("/AppTranslocation/") {
             self = .translocated
-        } else if path.hasPrefix("/Volumes/") {
+        } else if path.hasPrefix("/Volumes/"), volume(executable).cannotStayInPlace {
             self = .volume
         } else if path.split(separator: "/").contains(where: { $0 == ".build" || $0 == "build" }) {
             self = .buildFolder
@@ -37,7 +62,7 @@ enum LoginItemRefusal: Equatable, Sendable {
     var logReason: String {
         switch self {
         case .translocated: "the copy is translocated"
-        case .volume: "the copy is on a volume or a disk image"
+        case .volume: "the copy is on a read-only, removable or ejectable volume, or a disk image"
         case .buildFolder: "the copy is in a build folder"
         }
     }

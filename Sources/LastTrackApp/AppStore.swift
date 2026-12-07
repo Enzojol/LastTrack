@@ -1139,7 +1139,7 @@ final class AppStore {
         if settings.lockOnLidClose, probed.password == false {
             notes.append(t.lockWithoutPasswordNote)
         }
-        if LoginItemRefusal(executable: deps.runningExecutable) != nil {
+        if LoginItemRefusal(executable: deps.runningExecutable, volume: deps.volumeTraits) != nil {
             notes.append(t.notInstalledCopyNote)
         }
         switch launchAgent.state {
@@ -1168,7 +1168,7 @@ final class AppStore {
         guard on != launchAtLogin else { return }
         loginItemRefused = false
         if dependencies.writesLaunchAgent {
-            if on, let refusal = LoginItemRefusal(executable: dependencies.runningExecutable) {
+            if on, let refusal = LoginItemRefusal(executable: dependencies.runningExecutable, volume: dependencies.volumeTraits) {
                 log.log("login item: refused, \(refusal.logReason)")
                 loginItemRefused = true
                 publish(now: dependencies.clock.now())
