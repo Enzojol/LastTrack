@@ -104,12 +104,12 @@ struct AgentList: View {
 /// height then squeezes the list to a sliver while every other section keeps its size. Asked for
 /// its natural height instead, the list answers with its rows' height, and it is placed in the
 /// height it got so that the plain rows show when they fit and the scroll view when they do not.
-private struct CappedHeight: Layout {
+struct CappedHeight: Layout {
     let cap: CGFloat
 
     /// Rows a fraction of a point taller than their bounds (pixel rounding) still count as fitting,
     /// so that a list exactly as tall as it is allowed to be never turns into a scroll view.
-    private static let tolerance: CGFloat = 0.5
+    static let tolerance: CGFloat = 0.5
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let subview = subviews.first else { return .zero }
@@ -119,9 +119,11 @@ private struct CappedHeight: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let subview = subviews.first else { return }
-        subview.place(
-            at: bounds.origin, anchor: .topLeading,
-            proposal: ProposedViewSize(width: bounds.width, height: bounds.height + Self.tolerance))
+        let natural = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        // Rows that fit are offered their own height, so the plain rows show; rows that do not are
+        // offered exactly the bounds, so the scroll view fills them and draws nothing past them.
+        let height = natural.height <= bounds.height + Self.tolerance ? natural.height : bounds.height
+        subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }
 
