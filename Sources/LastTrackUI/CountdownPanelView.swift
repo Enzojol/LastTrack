@@ -91,7 +91,7 @@ public struct CountdownPanelView: View {
 
             Button(action: { onCancel() }) {
                 Text(L10n.current.cancel)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Tone.onFill)
                     .frame(maxWidth: .infinity)
             }

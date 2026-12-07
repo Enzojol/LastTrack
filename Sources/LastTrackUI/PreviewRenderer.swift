@@ -580,7 +580,7 @@ private struct ControlsProbe: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 Button {} label: { Text(verbatim: "Bordered") }.buttonStyle(.bordered)
-                Button {} label: { Text(verbatim: "Prominent") }.glassButton(prominent: true, tint: Tone.caution)
+                Button {} label: { Text(verbatim: "Prominent").foregroundStyle(Tone.onFill) }.glassButton(prominent: true, tint: Tone.cautionFill)
             }
             Stepper(value: .constant(3)) { Text(verbatim: "Stepper 3").monospacedDigit() }
             Text(verbatim: "43").font(.countdownNumeral)

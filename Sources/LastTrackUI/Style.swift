@@ -48,10 +48,11 @@ enum Tone {
         return (base.red * keep, base.green * keep, base.blue * keep)
     }
 
-    /// The contrast against white that the fill must reach: 3:1 for large, bold button text, and
-    /// 4.5:1 under Increase Contrast.
+    /// The contrast against white that the fill must reach. 3:1 is the floor for large, bold button
+    /// text; the rule aims at 3.3:1 because the glass draws a tint a shade lighter than the colour it
+    /// is given. 4.5:1 under Increase Contrast.
     static func cautionFillContrast(increasedContrast: Bool) -> Double {
-        increasedContrast ? 4.5 : 3
+        increasedContrast ? 4.5 : 3.3
     }
 
     /// The smallest share of black, from 0 to 1, that `base` must take for white on it to reach

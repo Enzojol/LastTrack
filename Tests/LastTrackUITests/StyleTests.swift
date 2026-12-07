@@ -95,11 +95,11 @@ private func contrastWithWhite(_ color: (red: Double, green: Double, blue: Doubl
     return (1 + 0.05) / (luminance + 0.05)
 }
 
-@Test func theCautionFillCarriesWhiteTextAtThreeToOneAndFourAndAHalfWithIncreasedContrast() throws {
+@Test func theCautionFillCarriesWhiteTextAboveThreeToOneAndAtFourAndAHalfWithIncreasedContrast() throws {
     // The dynamic colour reads Increase Contrast from the system setting, which a test cannot set:
     // it must reach the target of whichever state the setting is in.
     let setting = Tone.wantsIncreasedContrast(try #require(NSAppearance(named: .aqua)))
-    let target = setting ? 4.5 : 3.0
+    let target = setting ? 4.5 : 3.3
     for name in [NSAppearance.Name.aqua, .darkAqua] {
         #expect(try contrastWithWhite(resolved(Tone.cautionFillColor, in: name)) >= target, "\(name.rawValue)")
     }
@@ -108,7 +108,7 @@ private func contrastWithWhite(_ color: (red: Double, green: Double, blue: Doubl
         let appearance = try #require(NSAppearance(named: name))
         let orange = Tone.systemOrange(in: appearance)
         let base = (red: Double(orange.redComponent), green: Double(orange.greenComponent), blue: Double(orange.blueComponent))
-        for (increased, floor) in [(false, 3.0), (true, 4.5)] {
+        for (increased, floor) in [(false, 3.3), (true, 4.5)] {
             let fill = Tone.cautionFillRGB(base: base, increasedContrast: increased)
             #expect(contrastWithWhite(fill) >= floor, "\(name.rawValue), increased \(increased)")
             // Not darker than needed: within a few hundredths of the target.
@@ -127,6 +127,6 @@ private func contrastWithWhite(_ color: (red: Double, green: Double, blue: Doubl
     let three = Tone.cautionFillDarkening(base: orange, contrast: 3)
     let four = Tone.cautionFillDarkening(base: orange, contrast: 4.5)
     #expect(three > 0 && four > three && four < 1)
-    #expect(Tone.cautionFillContrast(increasedContrast: false) == 3)
+    #expect(Tone.cautionFillContrast(increasedContrast: false) == 3.3)
     #expect(Tone.cautionFillContrast(increasedContrast: true) == 4.5)
 }
