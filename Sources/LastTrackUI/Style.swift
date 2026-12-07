@@ -102,6 +102,13 @@ enum Tone {
     /// Text on a tinted fill such as `cautionFill`: white, set on the label itself.
     static let onFill = Color.white
 
+    /// The activity bars while agents work: the label colour at full strength, as the headline beside
+    /// them. The semantic `.primary` style resolves dim on a shape drawn over the panel's glass.
+    static let activeBar = Color(nsColor: .labelColor)
+
+    /// The activity bars at rest: the quietest label colour.
+    static let restingBar = Color(nsColor: .tertiaryLabelColor)
+
     /// Working: the small status mark of a session at work, never text.
     static let working = Color(nsColor: .systemGreen)
 

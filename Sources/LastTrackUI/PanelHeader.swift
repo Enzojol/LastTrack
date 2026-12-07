@@ -107,11 +107,11 @@ struct ActivityBars: View {
         HStack(alignment: .bottom, spacing: Self.gap) {
             ForEach(levels.indices, id: \.self) { index in
                 Capsule()
+                    .fill(working ? Tone.activeBar : Tone.restingBar)
                     .frame(width: Self.barWidth, height: Self.barHeight(levels[index]))
             }
         }
         .frame(height: Self.height, alignment: .bottom)
-        .foregroundStyle(working ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
         .animation(reduceMotion ? nil : .snappy(duration: 0.12), value: levels)
         .accessibilityHidden(true)
     }
