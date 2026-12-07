@@ -36,7 +36,6 @@ First public version. The date is set when the version is tagged. It runs on mac
 ### The administrator permission
 
 - One administrator prompt installs a sudoers rule that allows two commands, `pmset -a disablesleep 0` and `pmset -a disablesleep 1`, and a boot-time reset daemon. Nothing else runs as root.
-- A rule written by an earlier build also allowed a shutdown. It is detected with list-only probes, and the panel offers "Reinstall permission".
 - A failed install shows the reason in the panel. Account names such as `john.smith` are accepted; names sudoers would read as an alias are refused.
 - The permission belongs to one account per Mac.
 
@@ -49,7 +48,7 @@ First public version. The date is set when the version is tagged. It runs on mac
 
 - A Settings window holds every setting and is mirrored by `lasttrack config list|get|set`.
 - Notifications, off until you turn them on in Settings: every agent done, a session waiting for 30 seconds, the lid-closed hold released, an armed end action stopped by a guard.
-- Open at Login points at the copy that is running, so `/Applications` works. It is refused for a copy that cannot stay in place: a translocated copy, a build folder, or a copy on a read-only or removable volume (a disk image, a USB stick). An app on a second internal volume is accepted.
+- Open at Login points at the copy that is running, so `/Applications` works. It is refused for a copy that cannot stay in place: a translocated copy, a build folder, or a copy on a volume that is read-only, removable or ejectable (a disk image, a USB stick, an external disk). An app on a second internal volume is accepted.
 - A native macOS look: Liquid Glass on macOS 26, system materials before it. Motion follows Reduce Motion, and nothing animates while nobody works. No fonts are bundled.
 - English and French, chosen from `LASTTRACK_LANGUAGE`, the `language` setting or the system's languages. `--json` is the same in every language.
 

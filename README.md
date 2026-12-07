@@ -109,7 +109,7 @@ Three things can ask for your attention, each at most once:
    <your user> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1
    ```
 
-   Nothing else is installed, and nothing else runs as root. [SECURITY.md](SECURITY.md) explains each command and what the rule means for your Mac. Without the rule, everything still works except the lid-closed switch. A rule written by an earlier build also allowed `/sbin/shutdown -h now`; the app detects it, and the panel offers to reinstall the rule, which writes the two-command version.
+   Nothing else is installed, and nothing else runs as root. [SECURITY.md](SECURITY.md) explains each command and what the rule means for your Mac. Without the rule, everything still works except the lid-closed switch.
 
 2. **The Automation dialog.** The first time you arm the shutdown switch, macOS asks whether Last Track may control the login window. That is how the app sends the normal, save-friendly shutdown request. It is asked when you arm, while you are at the Mac, never at shutdown time. If you refuse, or the permission is not known, the Mac goes to sleep instead of shutting down, and until it is granted the armed reminder, the countdown and the `lasttrack` replies all say sleep. With the end action set to sleep there is no Automation dialog: sleep needs no permission.
 
@@ -252,6 +252,7 @@ No. Nothing leaves the Mac: no telemetry, no update check, no network connection
 - Not notarized: macOS blocks the first launch of a downloaded copy (see "Why does macOS say the app cannot be opened?").
 - No Intel build, and only Apple silicon is tested. macOS 14 and 15 are untested.
 - One account per Mac for the lid-closed permission: the rule file is shared by all accounts, and the last account to install it owns it.
+- Open at Login needs the app on an internal disk: a copy on a disk image, an external disk or a read-only volume is refused.
 - An agent watched only by its process counts as done after 10 quiet minutes.
 - Agents in containers, virtual machines, over SSH, or outside the list in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) are not seen (see "How it finds agents").
 - VoiceOver and keyboard-only use have not yet been tested by hand.
