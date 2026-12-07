@@ -18,7 +18,12 @@ final class RunnerBox: @unchecked Sendable {
         #expect(rig.runner.commands == [PowerCommands.setSleepDisabled(true)])
         let flag = try #require(rig.controller.ownedFlag)
         #expect(flag.lastPathComponent.hasPrefix("sleep-disabled-owned."))
-        #expect(rig.runner.spawned == [PowerCommands.watchdog(appPID: 999, ownershipFlag: flag)])
+        #expect(rig.runner.spawned == [
+            PowerCommands.watchdog(appPID: 999, ownershipFlag: flag, heartbeat: rig.paths.sleepDisabledHeartbeat),
+        ])
+        let heartbeat = try FileManager.default.attributesOfItem(atPath: rig.paths.sleepDisabledHeartbeat.path(percentEncoded: false))
+        let touched = try #require(heartbeat[.modificationDate] as? Date)
+        #expect(touched.timeIntervalSinceNow > -60, "touched before the watchdog starts")
         #expect(rig.flagExists)
         #expect(rig.controller.watchdogPID == 4242)
         #expect(try String(contentsOf: flag, encoding: .utf8) == "app=999 watchdog=4242\n")

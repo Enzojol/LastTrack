@@ -49,6 +49,7 @@ public struct SystemPowerEnvironment: Sendable {
 ///   battery through IOPS, thermal from `ProcessInfo`; no root, never throws.
 /// - `privilegeStatus()`: `sudo -n -l /usr/bin/pmset -a disablesleep 1` exit 0 -> `.installed`.
 /// - `setSleepDisabled`: `sudo -n pmset -a disablesleep 1|0`, read back, ownership flag, watchdog.
+///   The watchdog also releases when the app stops touching its heartbeat (a frozen app).
 ///   Ownership rule: a 1 that Last Track did not set is never taken over nor reset, so a 1 found
 ///   without a flag is left alone in both directions. Each acquire by a new owner creates its own
 ///   flag `sleep-disabled-owned.<id>` (app pid and watchdog pid inside) watched by its own
@@ -299,7 +300,10 @@ public final class SystemPowerController: PowerControlling {
 
     private func ensureWatchdog(flag: URL, quiet: Bool = false) throws {
         if let pid = state.withLock({ $0.watchdogPID }), environment.runner.isDetachedRunning(pid: pid) { return }
-        let command = PowerCommands.watchdog(appPID: environment.appPID, ownershipFlag: flag)
+        // A fresh heartbeat first: the watchdog must not find an old one from an earlier hold.
+        WatchdogHeartbeat.touch(paths.sleepDisabledHeartbeat)
+        let command = PowerCommands.watchdog(
+            appPID: environment.appPID, ownershipFlag: flag, heartbeat: paths.sleepDisabledHeartbeat)
         let pid = try environment.runner.spawnDetached(command)
         state.withLock { $0.watchdogPID = pid }
         // The flag names its watchdog, so the next launch can stop it if this run dies.

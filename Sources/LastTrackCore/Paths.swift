@@ -123,6 +123,12 @@ public struct LastTrackPaths: Equatable, Sendable {
         applicationSupport.appending(path: ownershipFlagPrefix + id, directoryHint: .notDirectory)
     }
 
+    /// Touched on every tick while Last Track owns `SleepDisabled = 1`. A watchdog that finds it
+    /// too old takes the app for frozen and releases the hold.
+    public var sleepDisabledHeartbeat: URL {
+        applicationSupport.appending(path: "sleep-disabled-heartbeat\(instanceSuffix)", directoryHint: .notDirectory)
+    }
+
     /// Every ownership flag of this mode on disk, the legacy one included.
     public func existingOwnershipFlags() -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: applicationSupport.path(percentEncoded: false))) ?? []
