@@ -2034,3 +2034,58 @@ private func lidHarness(record: LidHoldRecord?, settings: Settings) throws -> Ha
     #expect(await h.store.respond(to: .setConfig(on)).ok)
     #expect(h.store.settings.notificationsEnabled && notifier.requests == 1)
 }
+
+// MARK: Shutdown that will be a sleep
+
+@MainActor
+@Test(arguments: [AppleEventPermission.denied, .unknown])
+func aShutdownWithoutTheConsentCountsDownAsASleepAndEverythingSaysSleep(_ permission: AppleEventPermission) async throws {
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(permission), consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let reply = await h.store.respond(to: .armShutdown(grace: 10))
+    let sentence = permission == .denied ? AutomationConsent.deniedWarning : AutomationConsent.notGrantedWarning
+    #expect(reply.warning == sentence)
+    #expect(reply.status?.shutdown?.willSleep == true)
+    #expect(reply.status?.shutdown?.endAction == .shutdown)
+    #expect(reply.status?.shutdown?.detail.contains("sleeps") == true)
+    #expect(h.store.popover.endActionWillSleep)
+    #expect(h.store.popover.automationConsentLine == sentence)
+    #expect(h.store.popover.shutdownDetail.contains("sleeps"))
+
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.store.popover.countdownSecondsLeft != nil)
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+    #expect(h.store.popover.countdownKind == .endAction(.sleep))
+    #expect(h.store.popover.shutdownDetail.hasPrefix("going to sleep in"))
+    // The chosen action is still shut down: the selector and the setting do not move.
+    #expect(h.store.settings.endAction == .shutdown)
+}
+
+@MainActor
+@Test func aShutdownWithTheConsentGrantedKeepsItsWords() async throws {
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(.granted), consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let reply = await h.store.respond(to: .armShutdown(grace: 10))
+    #expect(reply.warning == nil)
+    #expect(reply.status?.shutdown?.willSleep == false)
+    #expect(reply.status?.shutdown?.detail.contains("shuts down") == true)
+    #expect(!h.store.popover.endActionWillSleep)
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+    #expect(h.store.popover.automationConsentLine == nil)
+}
+
+@MainActor
+@Test func aDryRunShutdownKeepsItsWordsWhateverTheConsentSays() async throws {
+    let h = try Harness(dryRun: true, shutdown: PermissionExecutor(.unknown))
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    let reply = await h.store.respond(to: .armShutdown(grace: 10))
+    #expect(reply.warning == nil)
+    #expect(reply.status?.shutdown?.willSleep == false)
+    #expect(!h.store.popover.endActionWillSleep)
+}

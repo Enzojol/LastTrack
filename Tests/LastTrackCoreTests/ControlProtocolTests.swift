@@ -135,7 +135,7 @@ func line<T: Encodable>(_ value: T) throws -> String {
             {"elapsedSeconds":60,"id":"c2","kind":"workflow","name":"build:ui","phase":"Build","since":"2026-12-06T02:31:20Z"}],\#
             "cwd":"/Users/me/Code/LastTrack","elapsedSeconds":3840,"id":"s1","idleShells":0,"name":"Build","pid":11773,"profile":null,\#
             "since":"2026-12-06T01:28:20Z","source":"sessionFile","status":"busy","suspended":false,"tool":"claudeCode"}],\#
-            "shutdown":{"detail":"armed, shuts down 2 min after the last agent","endAction":"shutdown","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed"},\#
+            "shutdown":{"detail":"armed, shuts down 2 min after the last agent","endAction":"shutdown","graceSeconds":120,"pendingFallback":null,"secondsLeft":null,"state":"armed","willSleep":false},\#
             "waiting":[{"elapsedSeconds":120,"id":"s2","name":"gym-tracker","pid":3220,"profile":null,"since":"2026-12-06T02:30:20Z","tool":"claudeCode","waitingFor":"input needed"}],\#
             "work":{"agentCount":3,"present":true,"scanFailed":false,"sessionCount":1,"uncertainCount":0,"waitingCount":1,"waitingHoldSeconds":480}}
             """#

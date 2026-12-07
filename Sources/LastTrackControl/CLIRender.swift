@@ -64,10 +64,14 @@ enum CLIRender {
         lines.append("")
 
         var rows: [(String, String)] = [(t.rowWork, workLine(report))]
-        if let health = scanHealth(report.work, action: report.shutdown?.endAction ?? .shutdown) { rows.append((t.rowWarning, health)) }
+        if let health = scanHealth(report.work, action: report.shutdown?.wordedAction ?? .shutdown) { rows.append((t.rowWarning, health)) }
         if let shutdown = report.shutdown {
             let cancel = shutdown.pendingFallback == nil ? "" : " · \(t.pendingFallbackHint)"
             rows.append((shutdown.endAction == .sleep ? t.rowEndActionSleep : t.rowShutdown, shutdown.detail + cancel))
+            // Armed to shut down, but the permission the graceful request needs is missing: say so.
+            if shutdown.endAction == .shutdown, shutdown.willSleep, shutdown.state != "disarmed" {
+                rows.append((t.rowWarning, AutomationConsent.notGrantedWarning))
+            }
         }
         // Only while it runs: an "off" row on every status would be noise.
         if let hold = report.manualHold, hold.active { rows.append((t.rowManualHold, hold.detail)) }
@@ -205,7 +209,7 @@ enum CLIRender {
         guard let shutdown = report.shutdown else { return t.unknownState(t.shutdownSwitchTitle) + "\n" }
         let title = t.endActionSwitchTitle(shutdown.endAction)
         var text = t.colon(title) + shutdown.detail + simulationSuffix(report) + "\n"
-        if shutdown.state != "disarmed" { text += t.endActionArmedReminder(shutdown.endAction) + "\n" }
+        if shutdown.state != "disarmed" { text += t.endActionArmedReminder(shutdown.wordedAction) + "\n" }
         return text
     }
 
