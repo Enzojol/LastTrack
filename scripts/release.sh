@@ -26,6 +26,9 @@ if [[ -n "${RELEASE_TAG:-}" ]]; then
 fi
 
 if [[ $BUILD -eq 1 ]]; then
+    # Said before the build rather than after it: without actool the bundle would be refused below.
+    xcrun --find actool >/dev/null 2>&1 \
+        || { echo "a release needs the layered icon, which only actool from the full Xcode compiles: install Xcode 26 and select it with xcode-select -s" >&2; exit 1; }
     "$ROOT/scripts/build-app.sh"
 fi
 [[ -d "$APP_BUNDLE" ]] || { echo "no bundle at $APP_BUNDLE: run without --no-build" >&2; exit 1; }

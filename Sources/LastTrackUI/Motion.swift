@@ -15,8 +15,16 @@ public struct MotionClock: Equatable, Sendable {
     public static func frozen(at date: Date) -> MotionClock { MotionClock(frozen: date) }
 }
 
+/// Written out by hand rather than with `@Entry`, whose plugin ships only with Xcode (see Shared.swift).
+private struct MotionClockKey: EnvironmentKey {
+    static let defaultValue = MotionClock.live
+}
+
 extension EnvironmentValues {
-    @Entry public var motionClock = MotionClock.live
+    public var motionClock: MotionClock {
+        get { self[MotionClockKey.self] }
+        set { self[MotionClockKey.self] = newValue }
+    }
 }
 
 /// When the views may run a timeline. Idle cost matters for an app meant to sit through a night

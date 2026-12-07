@@ -48,6 +48,13 @@ ICON_DOCUMENT="$ROOT/Assets/AppIcon.icon"
 ICON_BUILD="$BUILD_DIR/app-icon"
 [[ -f "$ICON_SOURCE" ]] || { echo "missing $ICON_SOURCE (scripts/make-brand.sh draws it)" >&2; exit 1; }
 [[ -f "$ICON_DOCUMENT/icon.json" ]] || { echo "missing $ICON_DOCUMENT (scripts/make-brand.sh writes it)" >&2; exit 1; }
+# The sources call macOS 26 APIs behind #available checks, so the compiler needs the macOS 26 SDK,
+# which the Command Line Tools for Xcode 26 carry as well as Xcode 26.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+[[ -n "$SDK_VERSION" ]] \
+    || { echo "no macOS SDK found: install the Command Line Tools for Xcode 26 (xcode-select --install) or Xcode 26" >&2; exit 1; }
+[[ "${SDK_VERSION%%.*}" -ge 26 ]] \
+    || { echo "the macOS $SDK_VERSION SDK is too old: building needs the macOS 26 SDK, from the Command Line Tools for Xcode 26 or Xcode 26" >&2; exit 1; }
 LAYERED_ICON=1
 if ! xcrun --find actool >/dev/null 2>&1; then
     LAYERED_ICON=0

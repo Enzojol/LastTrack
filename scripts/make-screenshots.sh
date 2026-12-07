@@ -27,7 +27,7 @@ source "$(dirname "$0")/common.sh"
 cd "$ROOT"
 
 [[ -x "$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE" ]] || { echo "missing $APP_BUNDLE (run make app)" >&2; exit 1; }
-python3 -c "import PIL" 2>/dev/null || { echo "python3 cannot import PIL (Pillow)" >&2; exit 1; }
+python3 -c "import PIL" 2>/dev/null || { echo "python3 cannot import PIL: install Pillow (python3 -m pip install --user Pillow)" >&2; exit 1; }
 
 CAPTURES="$BUILD_DIR/screenshots"
 rm -rf "$CAPTURES"
