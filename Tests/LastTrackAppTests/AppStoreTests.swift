@@ -1143,6 +1143,8 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     private let clock: ManualWallClock
     private var sleepDisabled = false
     private var privilege: PrivilegeStatus
+    var onBattery = false
+    var batteryPercent = 100
     /// A release reads back 1. `keepFlag`: the flag stays (still ours) or goes (not ours any more).
     var releaseSticks = false
     var keepFlagOnStuckRelease = true
@@ -1170,7 +1172,11 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     func setPrivilege(_ value: PrivilegeStatus) { with { $0.privilege = value } }
 
     func readings() -> PowerReadings {
-        with { PowerReadings(onBattery: false, batteryPercent: 100, thermal: .nominal, lidClosed: false, sleepDisabled: $0.sleepDisabled) }
+        with {
+            PowerReadings(
+                onBattery: $0.onBattery, batteryPercent: $0.batteryPercent, thermal: .nominal, lidClosed: false,
+                sleepDisabled: $0.sleepDisabled)
+        }
     }
 
     func privilegeStatus() -> PrivilegeStatus { with { $0.privilege } }
@@ -1203,6 +1209,14 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
         for flag in paths.existingOwnershipFlags() { try? FileManager.default.removeItem(at: flag) }
     }
 
+    /// What the watchdog does when the heartbeat goes stale: SleepDisabled back to 0, flag removed.
+    func releaseAsTheWatchdog() {
+        with { power in
+            power.sleepDisabled = false
+            power.removeFlags()
+        }
+    }
+
     func setIdleAssertion(_ held: Bool) throws {}
     func reconcileAtLaunch(wantSleepDisabled: Bool) throws {}
     func releaseForQuit() throws {}
@@ -1226,10 +1240,10 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
 @MainActor
 private func scriptedHarness(
     privilege: PrivilegeStatus = .installed, notifier: any Notifying = RecordingNotifier(authorization: .unavailable),
-    extras: AppExtras = AppExtras()
+    extras: AppExtras = AppExtras(), scanGate: ScanGate? = nil
 ) throws -> (Harness, ScriptedPower) {
     let box = Box<ScriptedPower>()
-    let h = try Harness(dryRun: false, notifier: notifier, extras: extras, controller: { paths, clock in
+    let h = try Harness(dryRun: false, scanGate: scanGate, notifier: notifier, extras: extras, controller: { paths, clock in
         let power = ScriptedPower(paths: paths, clock: clock, privilege: privilege)
         box.value = power
         return power
@@ -1417,6 +1431,100 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(!StuckAwake.isStuck(privilege: .installed, ownsSleepDisabled: true, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: false, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: false))
+}
+
+// MARK: A scan that does not answer
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aScanThatNeverAnswersStepsThePolicyBlindSoTheGuardsStillRun() async throws {
+    let gate = ScanGate()
+    let (h, power) = try scriptedHarness(scanGate: gate)
+    defer {
+        gate.release()
+        h.cleanUp()
+    }
+    h.store.scanDeadline = 0.05
+
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: .always)).status)
+    #expect(on.lidAwake?.state == "holding")
+    #expect(h.store.snapshot.scanFailed, "the tick went on with a blind scan")
+    #expect(h.log.lines.contains { $0.hasPrefix("scan: no answer within") })
+
+    // The battery runs low while the scan is still stuck: the guard releases the hold.
+    power.with { $0.onBattery = true; $0.batteryPercent = 3 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .releasedBattery(percent: 3))
+    #expect(power.releases.count == 1)
+    #expect(h.store.snapshot.scanFailed)
+    #expect(gate.count == 1, "no second scan while the first one is stuck")
+    #expect(h.store.policy.shutdown == .disarmed)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aLateScanIsDroppedAndTheNextTickScansAgain() async throws {
+    let gate = ScanGate()
+    let (h, _) = try scriptedHarness(scanGate: gate)
+    defer { h.cleanUp() }
+    h.store.scanDeadline = 0.05
+    h.snapshots.set(h.busy(1))
+
+    await h.store.tickNow()
+    #expect(h.store.snapshot.scanFailed)
+    #expect(h.store.scanIsLate)
+    await tick(h)
+    #expect(gate.count == 1)
+
+    // The stuck scan answers with one session; by the next tick two are working.
+    gate.release()
+    for _ in 0..<500 where h.store.scanIsLate {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(!h.store.scanIsLate)
+    h.snapshots.set(h.busy(2))
+    await tick(h)
+    #expect(gate.count == 2, "a new scan once the late one returned")
+    #expect(h.store.snapshot.sessions.count == 2, "the late answer is never used")
+    #expect(!h.store.snapshot.scanFailed)
+    #expect(h.log.lines.contains { $0.hasPrefix("scan: the late scan returned") })
+}
+
+// MARK: Watchdog heartbeat
+
+@MainActor
+@Test func theHeartbeatIsTouchedOnEveryTickWhileTheHoldIsOurs() async throws {
+    let (h, _) = try scriptedHarness()
+    defer { h.cleanUp() }
+    let heartbeat = h.store.dependencies.paths.sleepDisabledHeartbeat.path(percentEncoded: false)
+
+    await h.store.tickNow()
+    #expect(!FileManager.default.fileExists(atPath: heartbeat), "nothing owned, nothing touched")
+
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    await tick(h)
+    let old = Date(timeIntervalSinceNow: -600)
+    try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: heartbeat)
+    await tick(h)
+    let touched = try #require(try FileManager.default.attributesOfItem(atPath: heartbeat)[.modificationDate] as? Date)
+    #expect(touched.timeIntervalSinceNow > -60)
+}
+
+@MainActor
+@Test func aHoldTheWatchdogReleasedIsAskedForAgainThroughTheController() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(power.acquires.count == 1)
+
+    // The app was frozen long enough for the watchdog to give the hold back.
+    power.releaseAsTheWatchdog()
+    await tick(h)
+    #expect(power.acquires.count == 2, "the controller is asked again and reads the value back")
+    #expect(h.store.readings.sleepDisabled)
+    #expect(h.log.lines.contains { $0.hasPrefix("lid-awake: the ownership flag is gone while holding") })
+    for _ in 0..<5 { await tick(h) }
+    #expect(power.acquires.count == 2)
 }
 
 // MARK: Features F1 to F11, app side
