@@ -1468,7 +1468,7 @@ func aScanThatNeverAnswersStepsThePolicyBlindSoTheGuardsStillRun() async throws 
 
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func aLateScanIsDroppedAndTheNextTickScansAgain() async throws {
+func aLateScanAnswersTheNextTickAndTheTickAfterScansAgain() async throws {
     let gate = ScanGate()
     let (h, _) = try scriptedHarness(scanGate: gate)
     defer { h.cleanUp() }
@@ -1489,10 +1489,66 @@ func aLateScanIsDroppedAndTheNextTickScansAgain() async throws {
     #expect(!h.store.scanIsLate)
     h.snapshots.set(h.busy(2))
     await tick(h)
-    #expect(gate.count == 2, "a new scan once the late one returned")
-    #expect(h.store.snapshot.sessions.count == 2, "the late answer is never used")
+    #expect(gate.count == 1, "the late answer stands for this tick")
+    #expect(h.store.snapshot.sessions.count == 1)
     #expect(!h.store.snapshot.scanFailed)
     #expect(h.log.lines.contains { $0.hasPrefix("scan: the late scan returned") })
+
+    await tick(h)
+    #expect(gate.count == 2, "a new scan once the late answer is used")
+    #expect(h.store.snapshot.sessions.count == 2)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aStuckScanKeepsTheLastAnsweredSessionsForTheHoldsForABoundedTime() async throws {
+    let gate = ScanGate(held: 2)
+    gate.release(1)
+    let (h, power) = try scriptedHarness(scanGate: gate)
+    defer {
+        gate.release(2)
+        h.cleanUp()
+    }
+    h.store.scanDeadline = 0.05
+    h.snapshots.set(h.busy(1))
+
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: .agents)).status)
+    #expect(on.lidAwake?.state == "holding")
+    #expect(!h.store.snapshot.scanFailed)
+    #expect(power.acquires.count == 1)
+    #expect(h.store.policy.idleAssertionHeld)
+
+    // The next scan sticks for far longer than the lid-closed tail: the last answered picture
+    // still holds the Mac awake, and the end action stays blocked.
+    var waited: TimeInterval = 0
+    while waited < 4 * Tunables.lidAwakeTail {
+        await tick(h, seconds: 30)
+        waited += 30
+    }
+    #expect(gate.count == 2, "no second scan while the first one is stuck")
+    #expect(h.store.snapshot.scanFailed)
+    #expect(h.store.snapshot.sessions.count == 1)
+    #expect(h.store.policy.lidAwake == .holding)
+    #expect(power.releases.isEmpty)
+    #expect(h.store.policy.idleAssertionHeld)
+
+    // A guard still fires on fresh readings.
+    power.with { $0.onBattery = true; $0.batteryPercent = 3 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .releasedBattery(percent: 3))
+    #expect(power.releases.count == 1)
+    power.with { $0.onBattery = false; $0.batteryPercent = 100 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .holding)
+
+    // Past the memory of a blind scan the picture is dropped and the holds end after their tail.
+    while waited < AppStore.blindScanMemory + 2 * Tunables.lidAwakeTail {
+        await tick(h, seconds: 30)
+        waited += 30
+    }
+    #expect(h.store.snapshot.sessions.isEmpty)
+    #expect(h.store.policy.lidAwake == .ready)
+    #expect(!h.store.policy.idleAssertionHeld)
 }
 
 // MARK: Watchdog heartbeat

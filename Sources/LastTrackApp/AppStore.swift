@@ -124,9 +124,11 @@ final class AppStore {
     @ObservationIgnored private(set) var sleepDisabledProblem: SleepDisabledProblem?
     /// How long a tick waits for the scan before it steps the policy blind.
     @ObservationIgnored var scanDeadline: TimeInterval = AppStore.scanDeadline
-    /// A scan that missed its deadline. Until it returns no other scan starts, and every tick steps
-    /// the policy blind.
+    /// A scan that missed its deadline. Until it returns no other scan starts and every tick steps
+    /// the policy blind; the first tick after it returns uses its answer.
     @ObservationIgnored private var lateScan: ScanRun?
+    /// When a scan last answered (in time, or late and used), for `blindScanMemory`.
+    @ObservationIgnored private var lastAnsweredScanAt: Date?
 
     /// 2, 4, 8 ... seconds after the last failure, at most 60.
     static func retryDelay(afterFailures failures: Int) -> TimeInterval {
@@ -139,6 +141,10 @@ final class AppStore {
     /// A scan takes well under a tick. Past five ticks it is taken as stuck, so the guards of a
     /// lid-closed hold keep running on fresh power readings.
     static let scanDeadline: TimeInterval = 5 * Tunables.tickInterval
+
+    /// A blind tick keeps the sessions of the last scan that answered for at most this long after
+    /// it, so a stuck scan does not drop the holds under a working agent, nor keep them for good.
+    static let blindScanMemory: TimeInterval = 10 * 60
 
     static var permissionMissingMessage: String { L10n.current.permissionMissingReply }
 
@@ -337,7 +343,12 @@ final class AppStore {
         lastAsleepTotal = asleepTotal
         if let fresh = gathered.privilege { updatePrivilege(fresh, at: now) }
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
-        snapshot = scanned ?? blindSnapshot(at: now)
+        if let scanned {
+            snapshot = scanned
+            lastAnsweredScanAt = now
+        } else {
+            snapshot = blindSnapshot(at: now)
+        }
         readings = gathered.readings
         let ownedBefore = ownsSleepDisabled
         ownsSleepDisabled = gathered.ownsSleepDisabled
@@ -381,13 +392,15 @@ final class AppStore {
     }
 
     /// Claude Code's scan and the providers, given `scanDeadline` to answer; nil when they did not.
-    /// A scan past its deadline is left to finish and its answer is dropped. Until it returns no
-    /// other scan starts, so a stuck scan never piles up more of itself.
+    /// A scan past its deadline is left to finish. Until it returns no other scan starts, so a
+    /// stuck scan never piles up more of itself; once it has, its answer stands for the next tick,
+    /// so a scan that is always a little slower than the deadline still feeds the policy.
     private func scanWithDeadline(settings: ScanSettings) async -> Snapshot? {
         if let late = lateScan {
-            guard late.hasReturned else { return nil }
+            guard let answer = late.answer else { return nil }
             lateScan = nil
-            log.log("scan: the late scan returned, its answer dropped")
+            log.log("scan: the late scan returned, its answer used")
+            return answer
         }
         let deps = dependencies
         let run = ScanRun()
@@ -399,10 +412,16 @@ final class AppStore {
         return nil
     }
 
-    /// The scan did not answer: what the scanner reports when it cannot look. It holds the end
-    /// action off and keeps nothing awake; the guards run as on any tick.
+    /// The scan did not answer: a failed scan, which holds the end action off. The sessions of the
+    /// last scan that answered are kept for `blindScanMemory`, so the holds follow the last known
+    /// picture instead of letting the Mac sleep under a working agent; past it nothing is kept and
+    /// nothing is held for them. The guards run on fresh readings as on any tick.
     private func blindSnapshot(at now: Date) -> Snapshot {
-        var blind = Snapshot(takenAt: now, sessions: [], scanFailed: true, claudeRoots: snapshot.claudeRoots)
+        let remembers = lastAnsweredScanAt.map { now.timeIntervalSince($0) < Self.blindScanMemory } ?? false
+        var blind = Snapshot(
+            takenAt: now, sessions: remembers ? snapshot.sessions : [],
+            unrecognizedSessionCount: remembers ? snapshot.unrecognizedSessionCount : 0,
+            scanFailed: true, claudeRoots: snapshot.claudeRoots)
         blind.skippedClaudeRoots = snapshot.skippedClaudeRoots
         return blind
     }
@@ -1241,12 +1260,15 @@ enum ClaudeVersion {
 private final class ScanRun: Sendable {
     private struct State {
         var waiter: CheckedContinuation<Snapshot?, Never>?
-        var returned = false
+        var answer: Snapshot?
     }
     private let state = Locked(State())
 
     /// The scan has returned, in time or not.
-    var hasReturned: Bool { state.withLock { $0.returned } }
+    var hasReturned: Bool { answer != nil }
+
+    /// What the scan returned, nil until it has.
+    var answer: Snapshot? { state.withLock { $0.answer } }
 
     func result(within deadline: TimeInterval, scan: @escaping @Sendable () -> Snapshot) async -> Snapshot? {
         await withCheckedContinuation { continuation in
@@ -1263,7 +1285,7 @@ private final class ScanRun: Sendable {
 
     private func resume(with snapshot: Snapshot?, returned: Bool) {
         let waiter = state.withLock { state in
-            if returned { state.returned = true }
+            if returned { state.answer = snapshot }
             defer { state.waiter = nil }
             return state.waiter
         }
