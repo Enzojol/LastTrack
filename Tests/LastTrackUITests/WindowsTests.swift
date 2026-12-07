@@ -9,6 +9,11 @@ import Testing
 
 // MARK: Settings and clock chooser
 
+@Test func theSettingsCapturesTogetherShowEverySectionOnce() {
+    let shown = PreviewRenderer.settingsCaptureSections.flatMap { $0 }
+    #expect(shown == ConfigSection.allCases)
+}
+
 @Test func theNumberKeysStepSnapAndStayInRange() {
     #expect(ConfigStep.next(120, key: .grace, up: true) == 150)
     #expect(ConfigStep.next(125, key: .grace, up: true) == 150, "snaps to the step")

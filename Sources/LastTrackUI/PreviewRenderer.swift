@@ -394,6 +394,10 @@ public enum PreviewRenderer {
 
     // MARK: Captures
 
+    /// The Settings form is taller than a screen, so its captures show it in three parts: together
+    /// they hold every section, once.
+    public static let settingsCaptureSections: [[ConfigSection]] = [[.endAction, .power], [.notifications], [.agents, .general]]
+
     /// The states `LastTrackApp --capture-review` puts on screen, each in both languages and both
     /// appearances. The file of a case is `<rawValue>-<language>-<light|dark>.png`.
     public enum CaptureCase: String, CaseIterable, Sendable {
@@ -406,6 +410,8 @@ public enum PreviewRenderer {
         case countdown = "countdown-panel"
         case sleepCountdown = "sleep-countdown-panel"
         case settings
+        case settingsNotifications = "settings-notifications"
+        case settingsMore = "settings-more"
         case clockChooser = "clock-chooser"
         case permissionProblem = "permission-problem"
         case olderRule = "older-rule"
@@ -430,14 +436,14 @@ public enum PreviewRenderer {
             case .busy, .empty, .waiting, .armedLid, .warning, .manualHold, .permissionProblem, .olderRule, .loginRefused,
                  .sleepInstead: .menuBarPanel
             case .countdown, .sleepCountdown, .sleepInsteadCountdown: .alert
-            case .settings, .clockChooser: .titled
+            case .settings, .settingsNotifications, .settingsMore, .clockChooser: .titled
             }
         }
 
         /// The title of a titled window, in the current language.
         public var title: String? {
             switch self {
-            case .settings: L10n.current.settingsWindowTitle
+            case .settings, .settingsNotifications, .settingsMore: L10n.current.settingsWindowTitle
             case .clockChooser: L10n.current.manualHoldClockPrompt
             default: nil
             }
@@ -474,7 +480,20 @@ public enum PreviewRenderer {
                     CountdownPanelView(secondsLeft: 43, kind: .endAction(.sleep), onCancel: {})
                         .environment(\.motionClock, .frozen(at: instant)))
             case .settings:
-                AnyView(SettingsView(state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop))
+                AnyView(
+                    SettingsView(
+                        state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop,
+                        sections: PreviewRenderer.settingsCaptureSections[0]))
+            case .settingsNotifications:
+                AnyView(
+                    SettingsView(
+                        state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop,
+                        sections: PreviewRenderer.settingsCaptureSections[1]))
+            case .settingsMore:
+                AnyView(
+                    SettingsView(
+                        state: SettingsState(settings: .defaults, notificationAuthorization: .notDetermined), actions: .noop,
+                        sections: PreviewRenderer.settingsCaptureSections[2]))
             case .clockChooser:
                 AnyView(
                     ClockChooserView(initial: stateTime, onStart: { _ in }, onCancel: {})
