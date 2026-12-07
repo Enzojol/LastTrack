@@ -8,6 +8,10 @@
 
 **Une app de barre de menus pour macOS qui montre quels agents de code travaillent en ce moment (Claude Code, Codex et d'autres outils d'agent), garde le Mac éveillé pendant qu'ils travaillent, et peut l'éteindre ou le mettre en veille quand le dernier a fini.**
 
+Version 0.1.0 : un projet jeune, avec un seul mainteneur et sans version à télécharger pour l'instant ; il faut donc le compiler depuis les sources. Il est développé et testé uniquement sous macOS 26, sur Apple silicon.
+
+Il peut fermer boutique à votre place. Une fois armé, il éteint le Mac ou le met en veille après la fin du dernier agent, derrière un compte à rebours. Pour l'arrêter, cliquez sur Annuler dans le panneau du compte à rebours, ou lancez `lasttrack shutdown disarm`.
+
 <p align="center">
   <img src="docs/images/popover-dark-fr.png" alt="Le menu en mode sombre, sur le Liquid Glass du système : un titre avec le nombre d'agents au travail, des pastilles Capot fermé et Extinction, les sessions au travail en lignes simples avec un point vert, leurs sous-agents et leurs durées en dessous, une session en attente avec des barres de pause orange, et deux interrupteurs, le premier avec un sélecteur Éteindre ou Veille" width="320">
   <img src="docs/images/popover-light-fr.png" alt="Le même menu en mode clair" width="320">
@@ -15,11 +19,11 @@
 
 ## Ce que ça fait
 
-**Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part viennent après, avec des barres de pause orange. Les sessions Codex sont lues dans les fichiers de Codex, et les autres outils d'agent (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp et les noms que vous ajoutez) sont suivis par leur processus. Un clic sur une ligne amène au premier plan le terminal ou l'éditeur qui la fait tourner.
+**Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part viennent après, avec des barres de pause orange. Les sessions Codex sont lues dans les fichiers de Codex, et les autres outils d'agent (Aider, Amp, Crush, Cursor Agent, Gemini CLI, GitHub Copilot CLI, Goose, opencode, Qwen Code et les noms que vous ajoutez) sont suivis par leur processus. Un clic sur une ligne amène au premier plan le terminal ou l'éditeur qui la fait tourner.
 
-**Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous 15 %, quand le Mac chauffe, ou au bout de 12 heures d'affilée (de 1 à 72, ou sans limite). Sans aucun agent, « Maintenir éveillé » dans le menu du panneau garde le Mac éveillé 1, 2, 4 ou 8 heures, jusqu'à une heure donnée, ou jusqu'à ce que vous l'arrêtiez ; il apparaît en pastille avec le temps restant, compte comme du travail pour tous les maintiens et pour une action de fin armée, et s'oublie au redémarrage de l'app. Deux options à votre goût : garder l'écran allumé pendant que des agents travaillent (désactivé), et verrouiller l'écran quand le capot se ferme pendant le maintien capot fermé, sans écran externe (activé).
+**Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous son seuil (15 % par défaut, de 5 à 95 %), quand le Mac chauffe, ou au bout de 12 heures d'affilée (de 1 à 72, ou sans limite). Sans aucun agent, « Maintenir éveillé » dans le menu du panneau garde le Mac éveillé 1, 2, 4 ou 8 heures, jusqu'à une heure donnée, ou jusqu'à ce que vous l'arrêtiez ; il apparaît en pastille avec le temps restant, compte comme du travail pour tous les maintiens et pour une action de fin armée, et s'oublie au redémarrage de l'app. Deux options à votre goût : garder l'écran allumé pendant que des agents travaillent (désactivé), et verrouiller l'écran quand le capot se ferme pendant le maintien capot fermé, sans écran externe (activé).
 
-**Fermer boutique après le dernier.** Un troisième interrupteur éteint le Mac quand tous les agents ont fini. Il n'est jamais armé au lancement. Quand le dernier agent est resté inactif pendant un délai de grâce (2 minutes par défaut), un panneau avec un son et un grand bouton d'annulation compte 60 secondes, puis macOS reçoit une demande d'extinction normale, qui laisse les apps proposer d'enregistrer. Un sélecteur à côté de l'interrupteur lui fait mettre le Mac en veille à la place : même délai de grâce, même compte à rebours, aucune fenêtre d'automatisation. Dans les deux cas il agit une seule fois, et l'interrupteur est coupé ensuite.
+**Fermer boutique après le dernier.** Un troisième interrupteur éteint le Mac quand tous les agents ont fini. Il n'est jamais armé au lancement. Quand le dernier agent est resté inactif pendant un délai de grâce (2 minutes par défaut), un panneau avec un son et un grand bouton d'annulation compte 60 secondes, puis macOS reçoit une demande d'extinction normale, qui laisse les apps proposer d'enregistrer. L'app ne force jamais l'extinction : sans l'autorisation Automatisation, le Mac se met en veille à la place. Un sélecteur à côté de l'interrupteur lui fait mettre le Mac en veille d'emblée : même délai de grâce, même compte à rebours, aucune fenêtre d'automatisation. Dans les deux cas il agit une seule fois, et l'interrupteur est coupé ensuite.
 
 **Prévenir quand ça compte.** Une fois les notifications activées dans les Réglages, l'app peut vous dire quand tous les agents ont fini, quand une session vous attend depuis 30 secondes, quand le maintien capot fermé se relâche, et quand un garde-fou arrête le compte à rebours. Chacune a son propre interrupteur ; une notification nomme le dossier du projet, jamais la conversation, et même ce nom peut être masqué. Tous les réglages sont dans la fenêtre Réglages, un formulaire groupé standard, et dans `lasttrack config`.
 
@@ -47,13 +51,14 @@ Aucun hook n'est nécessaire. L'app lit les fichiers que Claude Code écrit déj
 ## Prérequis
 
 - macOS 14 (Sonoma) ou plus récent pour l'utiliser. L'app est développée et testée sous macOS 26 ; elle n'a pas encore tourné sous macOS 14 ou 15, et les retours depuis ces systèmes sont bienvenus.
-- Pour la compiler : Xcode 26 ou les Command Line Tools pour Xcode 26, pour le SDK de macOS 26 (développé avec Swift 6.3). Xcode 26 ne s'installe pas sous macOS 14 : un Mac sous macOS 14 peut faire tourner une version compilée ailleurs, mais pas la compiler.
+- Apple silicon. Intel n'est pas testé ; une compilation depuis les sources cible l'architecture du Mac qui compile.
+- Pour la compiler : Xcode 26 (SDK de macOS 26, développé avec Swift 6.3). Les Command Line Tools pour Xcode 26 suffisent pour l'app seule : elle reçoit alors l'icône classique au lieu de l'icône en couches Liquid Glass, et les tests ne peuvent pas être lancés, car ils demandent le Xcode complet. Xcode 26 ne s'installe pas sous macOS 14 : un Mac sous macOS 14 peut faire tourner une version compilée ailleurs, mais pas la compiler.
 - Claude Code, Codex ou un autre outil d'agent. Les formats des fichiers de Claude Code et de Codex ne sont pas documentés par leurs éditeurs ; les versions testées sont indiquées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) (en anglais).
 
 ## Installer depuis les sources
 
 ```sh
-git clone <url-du-dépôt> lasttrack
+git clone https://github.com/Enzojol/LastTrack.git lasttrack
 cd lasttrack
 scripts/install.sh
 lasttrack doctor
@@ -66,7 +71,7 @@ lasttrack doctor
 - lie `~/.local/bin/lasttrack` au client en ligne de commande (ajoutez `~/.local/bin` à votre `PATH` s'il n'y est pas) ;
 - lie `~/.claude/skills/lasttrack` à `skill/lasttrack` dans le clone : laissez donc le clone où il est.
 
-Pour compiler sans installer, lancez `scripts/build-app.sh`, qui produit `build/Last Track.app`. Pour tout retirer, lancez `scripts/uninstall.sh` (voir [SECURITY.md](SECURITY.md#removing-everything)).
+Pour compiler sans installer, lancez `scripts/build-app.sh`, qui produit `build/Last Track.app`. Pour tout retirer, lancez `scripts/uninstall.sh` (voir [SECURITY.md](SECURITY.md#removing-everything)). L'interrupteur « Lancer au démarrage » du menu du panneau vise la copie qui tourne, et il est refusé pour une copie qui ne peut pas rester en place (un dossier de compilation, une image disque, un téléchargement pas encore déplacé dans Applications).
 
 Les mêmes étapes passent aussi par `make`, qui ne fait qu'appeler les scripts (`make help` liste toutes les cibles) :
 
@@ -76,34 +81,47 @@ make app                      # scripts/build-app.sh : build/Last Track.app, sig
 make uninstall ARGS=--purge   # scripts/uninstall.sh avec ses options
 ```
 
+### Mise à jour
+
+Lancez `git pull` dans le clone, puis `scripts/install.sh --rebuild`. Vos réglages, l'élément de démarrage et le lien du client en ligne de commande sont conservés. L'app ne vérifie pas les mises à jour : surveillez les versions publiées du dépôt.
+
 ## Premier lancement
 
 L'app démarre désarmée, sans rien à configurer. Cliquez sur l'icône dans la barre de menus pour ouvrir le menu.
 
-Deux choses peuvent demander votre attention, chacune une seule fois au plus :
+Trois choses peuvent demander votre attention, chacune une seule fois au plus :
 
-1. **L'invite administrateur.** L'interrupteur « capot fermé » et le dernier recours pour l'extinction demandent les droits root. Quand vous activez l'interrupteur capot fermé pour la première fois, la ligne sous l'interrupteur demande une autorisation. Touchez-la et macOS affiche une seule fenêtre administrateur standard. Une fois acceptée, l'app installe exactement deux fichiers, après avoir vérifié chacun (`visudo -cf` pour le premier, `plutil -lint` pour le second) :
+1. **L'invite administrateur.** L'interrupteur « capot fermé » demande les droits root. Quand vous activez l'interrupteur capot fermé pour la première fois, la ligne sous l'interrupteur demande une autorisation. Touchez-la et macOS affiche une seule fenêtre administrateur standard. Une fois acceptée, l'app installe exactement deux fichiers, après avoir vérifié chacun (`visudo -cf` pour le premier, `plutil -lint` pour le second) :
 
    | Fichier | Mode et propriétaire | Rôle |
    |---|---|---|
-   | `/etc/sudoers.d/lasttrack` | `0440`, `root:wheel` | Une ligne qui autorise votre utilisateur à lancer trois commandes exactes sans mot de passe |
+   | `/etc/sudoers.d/lasttrack` | `0440`, `root:wheel` | Une ligne qui autorise votre utilisateur à lancer deux commandes exactes sans mot de passe |
    | `/Library/LaunchDaemons/dev.lasttrack.boot-reset.plist` | `0644`, `root:wheel` | Un filet de sécurité au démarrage qui défait un maintien capot fermé resté bloqué ; exécuté une fois au démarrage, jamais relancé, pas chargé avant le prochain démarrage |
 
    La ligne sudoers, avec votre nom d'utilisateur devant :
 
    ```
-   <votre utilisateur> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now
+   <votre utilisateur> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1
    ```
 
-   Rien d'autre n'est installé, et rien d'autre ne tourne en root. [SECURITY.md](SECURITY.md) (en anglais) explique chaque commande et ce que la règle implique pour votre Mac. Sans la règle, tout fonctionne sauf l'interrupteur capot fermé et le recours à l'extinction forcée.
+   Rien d'autre n'est installé, et rien d'autre ne tourne en root. [SECURITY.md](SECURITY.md) (en anglais) explique chaque commande et ce que la règle implique pour votre Mac. Sans la règle, tout fonctionne sauf l'interrupteur capot fermé. Une règle écrite par une version antérieure autorisait aussi `/sbin/shutdown -h now` ; l'app la détecte, et le panneau propose de la réinstaller, ce qui écrit la version à deux commandes.
 
-2. **La fenêtre Automatisation.** La première fois que vous armez l'extinction, macOS demande si Last Track peut piloter la fenêtre de session. C'est ainsi que l'app envoie la demande d'extinction normale, qui laisse enregistrer. Elle est posée au moment où vous armez, pendant que vous êtes devant le Mac, jamais au moment de l'extinction. Si vous refusez, le Mac se met en veille au lieu de s'éteindre (ou est coupé de force si la règle sudoers est installée ; voir la FAQ).
-
-   Quand l'action de fin est la mise en veille, il n'y a pas de fenêtre Automatisation : la veille ne demande aucune autorisation.
+2. **La fenêtre Automatisation.** La première fois que vous armez l'extinction, macOS demande si Last Track peut piloter la fenêtre de session. C'est ainsi que l'app envoie la demande d'extinction normale, qui laisse enregistrer. Elle est posée au moment où vous armez, pendant que vous êtes devant le Mac, jamais au moment de l'extinction. Si vous refusez, ou si l'autorisation est inconnue, le Mac se met en veille au lieu de s'éteindre, et tant qu'elle n'est pas accordée, le rappel d'armement, le compte à rebours et les réponses de `lasttrack` parlent tous de veille. Quand l'action de fin est la mise en veille, il n'y a pas de fenêtre Automatisation : la veille ne demande aucune autorisation.
 
 3. **L'autorisation des notifications.** Les notifications restent coupées jusqu'à ce que vous les activiez dans les Réglages ; ce clic est le seul moment où macOS pose la question. Une ligne discrète dans le panneau le propose jusqu'à ce que vous le fassiez ou que vous la fermiez.
 
 `lasttrack doctor` indique l'état des trois.
+
+## Langue
+
+L'app et le client parlent anglais et français. Le premier de ces réglages qui désigne l'une des deux langues l'emporte :
+
+1. `LASTTRACK_LANGUAGE=en` ou `fr` dans l'environnement, pour une commande ou un lancement ;
+2. `defaults write dev.lasttrack.app language fr` (ou `en`), commun à l'app et au client ; `defaults delete dev.lasttrack.app language` revient au choix du système ;
+3. vos langues préférées : la langue choisie pour l'app dans Réglages Système s'il y en a une, sinon l'ordre de vos langues système ;
+4. l'anglais.
+
+La langue choisie dans la fenêtre Réglages s'applique aussitôt ; un `defaults write` s'applique au lancement suivant. La sortie destinée aux scripts ne change jamais avec la langue : `--json` est toujours identique, et les clés JSON, les codes d'état, les codes de sortie et le journal restent en anglais.
 
 ## Comment elle trouve les agents
 
@@ -113,9 +131,11 @@ Toutes les 2 secondes, l'app analyse, en lecture seule :
 - `~/.claude/projects/*/<sessionId>.jsonl` : la transcription de la session, lue de façon incrémentale pour ses seules lignes de titre, afin d'afficher un nom lisible.
 - `<sessionId>/subagents/` à côté de la transcription : les métadonnées des sous-agents de l'outil Agent, et les dossiers des exécutions de workflow avec leurs journaux, pour savoir lesquels tournent encore.
 - La table des processus de votre propre utilisateur : pids, parents et temps CPU, plus la ligne de commande des processus placés sous une session Claude Code vivante, uniquement pour reconnaître les shells de ses commandes en arrière-plan.
-- `CLAUDE_CONFIG_DIR` dans l'environnement de chaque processus Claude Code (cette seule variable), pour trouver les sessions rangées dans un autre dossier, plus les dossiers ajoutés dans les Réglages ; 8 dossiers au plus en tout.
-- `~/.codex/sessions/**/rollout-*.jsonl` (ou sous `$CODEX_HOME`), seulement pendant qu'un processus Codex tourne et tient le fichier ouvert : lus de façon incrémentale pour le début et la fin de chaque tour, l'identifiant de session et son dossier. Une session dont un tour est ouvert travaille jusqu'à ce que ni son fichier n'ait grandi ni son processus n'ait utilisé le CPU pendant 30 minutes.
+- `CLAUDE_CONFIG_DIR` dans l'environnement de l'app et dans celui de chaque processus Claude Code (cette seule variable ; aussi quand il tourne via `node` ou un autre hôte de scripts), pour trouver les sessions rangées dans un autre dossier, plus les dossiers ajoutés dans les Réglages ; 8 dossiers au plus en tout.
+- `~/.codex/sessions/**/rollout-*.jsonl`, y compris sous le `CODEX_HOME` de l'environnement de l'app et de chaque processus Codex en cours (cette seule variable), seulement pendant qu'un processus Codex tourne et tient le fichier ouvert : lus de façon incrémentale pour le début et la fin de chaque tour, l'identifiant de session et son dossier. Une session dont un tour est ouvert travaille jusqu'à ce que ni son fichier n'ait grandi ni son processus n'ait utilisé le CPU pendant 30 minutes.
 - Pour les autres outils d'agent, le nom du processus (ou le script que lance un processus `node`, `bun` ou `python`) : une telle ligne travaille tant que son arbre de processus utilise le CPU, et devient inactive après 10 minutes calmes.
+
+Seuls les outils listés dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) (en anglais), lancés comme processus de votre propre compte sur ce Mac, sont vus. Un agent dans un conteneur, une machine virtuelle ou en SSH, ou un outil absent de cette liste, est invisible : une action de fin armée ne l'attend donc pas. Ajoutez le nom de sa commande au réglage « Autres commandes d'agent » (`customAgentNames`), ou maintenez le Mac éveillé à la main avec « Maintenir éveillé » ou `lasttrack hold`.
 
 Elle ne lit jamais `*.key` ni `.credentials.json`, et ne stocke ni ne journalise jamais le contenu des messages. Certains fichiers qu'elle ouvre sont des lignes JSON qui contiennent du texte de message ; le texte est ignoré et jeté aussitôt, et seuls les titres, identifiants, états et horodatages sont conservés, en mémoire. Elle n'installe aucun hook et ne modifie pas les réglages de Claude Code. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) (en anglais) liste chaque fichier et chaque champ, et ce qui se passe quand un format change : une session vivante dont l'état est indéterminable n'est jamais comptée comme un agent, et elle retient aussi l'extinction.
 
@@ -126,9 +146,9 @@ La version courte. [SECURITY.md](SECURITY.md) (en anglais) contient le modèle d
 - **Jamais armée au lancement.** L'interrupteur d'extinction n'existe qu'en mémoire. Une ouverture de session, un redémarrage après plantage ou un redémarrage du Mac repart toujours désarmé : un démarrage ne peut donc jamais mener à une extinction.
 - **Armer attend le travail.** Le compte à rebours ne commence qu'après avoir vu des agents travailler depuis l'armement, puis un délai de grâce complet sans aucun travail. Si le Mac s'est mis en veille entre-temps, le délai de grâce ou le compte à rebours recommence, pour que vous n'ouvriez jamais le capot sur trois secondes.
 - **Tout ce qui est flou retient l'extinction.** Une session vivante dans un état inconnu ou un format de fichier inconnu, une session suspendue, une commande d'arrière-plan inactive ou une analyse échouée empêchent toutes l'extinction de démarrer.
-- **L'extinction est une extinction normale.** Les apps ont la possibilité de proposer d'enregistrer. Si l'une refuse à cause d'un travail non enregistré, un petit assistant détaché met le Mac en veille 90 secondes plus tard, à condition que personne n'ait touché au clavier ni à la souris. Dans ce cas, il ne force jamais l'arrêt. Seule exception : quand la demande ne peut pas être envoyée du tout (l'autorisation Automatisation manque ou est refusée) et que la règle sudoers est installée, l'app lance `sudo shutdown -h now`, qui n'attend pas les apps.
-- **Le Mac n'est jamais laissé incapable de dormir.** L'app ne défait qu'un maintien capot fermé qu'elle a posé elle-même, et le rend quand vous quittez, sur SIGTERM, SIGINT et SIGHUP, par un chien de garde qui repère un plantage en 5 secondes environ, au lancement suivant, avant chaque extinction et au démarrage suivant grâce au démon de remise à zéro.
-- **Garde-fous.** Le maintien capot fermé est relâché sur batterie sous 15 % (repris à 20 % ou sur secteur), quand l'état thermique est sérieux ou critique, et au bout de 12 heures d'affilée (réglable, de 1 à 72 heures ou sans limite). Si la batterie est illisible, il est relâché.
+- **L'extinction n'est jamais forcée.** L'app envoie la demande d'extinction du système, donc les apps ont la possibilité de proposer d'enregistrer. Si l'une refuse à cause d'un travail non enregistré, un petit assistant détaché met le Mac en veille 90 secondes plus tard, à condition que personne n'ait touché au clavier ni à la souris. Quand la demande ne peut pas être envoyée (l'autorisation Automatisation n'est pas accordée, est refusée ou inconnue, ou l'envoi échoue), le Mac se met en veille à la place.
+- **Le Mac n'est jamais laissé incapable de dormir.** L'app ne défait qu'un maintien capot fermé qu'elle a posé elle-même, et le rend quand vous quittez, sur SIGTERM, SIGINT et SIGHUP, par un chien de garde qui repère un plantage en 5 secondes environ et une app figée au bout de 3 minutes, au lancement suivant, avant chaque extinction et au démarrage suivant grâce au démon de remise à zéro.
+- **Garde-fous.** Le maintien capot fermé est relâché sur batterie sous le seuil (15 % par défaut, de 5 à 95 % ; repris 5 points plus haut ou sur secteur), quand l'état thermique est sérieux ou critique, et au bout de 12 heures d'affilée (réglable, de 1 à 72 heures ou sans limite). Si la batterie est illisible, il est relâché. Une analyse des agents qui ne répond pas en 10 secondes n'arrête plus ces garde-fous ; sa dernière image est gardée 10 minutes au plus.
 - **Les sessions figées ne comptent plus.** Une session qui se dit occupée depuis 30 minutes sans que rien ne bouge (ni CPU dans les processus qu'elle a lancés, ni transcription qui grandit) devient incertaine : elle ne garde plus le Mac éveillé, et elle retient toujours l'action de fin.
 - **Verrouillé à la fermeture du capot.** Quand le capot se ferme pendant le maintien capot fermé et qu'aucun écran externe n'est branché, l'écran est verrouillé (activé par défaut).
 - **Une seule copie.** Un verrou exclusif empêche un second lancement de toucher à quoi que ce soit.
@@ -165,7 +185,7 @@ lasttrack wait --timeout 3600         # bloquer jusqu'à ce que plus rien ne tra
 lasttrack doctor                      # ce qui est installé et ce qui manque
 ```
 
-`lasttrack --help` affiche l'aide complète, y compris le choix de la langue. `status`, `agents` et `wait` fonctionnent sans l'app : le client analyse par lui-même et indique que l'app ne tourne pas. `config list` et `config get` lisent le fichier de réglages quand l'app ne tourne pas. Les commandes qui changent un interrupteur ou un réglage ont besoin de l'app, et la lancent depuis `~/Applications` si elle ne tourne pas.
+`lasttrack --help` affiche l'aide complète, y compris le choix de la langue. `status`, `agents` et `wait` fonctionnent sans l'app : le client analyse par lui-même et indique que l'app ne tourne pas. `config list` et `config get` lisent le fichier de réglages quand l'app ne tourne pas. Les commandes qui changent un interrupteur ou un réglage ont besoin de l'app, et la lancent depuis `~/Applications` ou `/Applications` si elle ne tourne pas.
 
 Codes de sortie : `0` ok, `1` app injoignable (ou `wait` a dépassé son délai), `2` usage, `3` refusé (par exemple `awake on` sans la règle sudoers), `4` une commande d'interrupteur a dépassé son délai et a peut-être été appliquée. En cas d'échec, la sortie standard reste vide et la raison va sur l'erreur standard.
 
@@ -187,48 +207,34 @@ Chaque compte inclut la session qui lance la commande. Depuis une session Claude
 
 Ne testez jamais les interrupteurs contre l'app installée. L'app et le client acceptent tous deux `--dry-run` (ou `LASTTRACK_DRY_RUN=1`) : chaque action système est écrite dans un journal au lieu d'être faite, et l'instance a son propre socket, ses réglages et son journal. [CONTRIBUTING.md](CONTRIBUTING.md#dry-run-rules) (en anglais) donne la recette.
 
-## Langue
-
-L'app et le client parlent anglais et français. Le premier de ces réglages qui désigne l'une des deux langues l'emporte :
-
-1. `LASTTRACK_LANGUAGE=en` ou `fr` dans l'environnement, pour une commande ou un lancement ;
-2. `defaults write dev.lasttrack.app language fr` (ou `en`), commun à l'app et au client ; `defaults delete dev.lasttrack.app language` revient au choix du système ;
-3. vos langues préférées : la langue choisie pour l'app dans Réglages Système s'il y en a une, sinon l'ordre de vos langues système ;
-4. l'anglais.
-
-La langue choisie dans la fenêtre Réglages s'applique aussitôt ; un `defaults write` s'applique au lancement suivant. La sortie destinée aux scripts ne change jamais avec la langue : `--json` est toujours identique, et les clés JSON, les codes d'état, les codes de sortie et le journal restent en anglais.
-
 ## L'utiliser depuis un agent
 
 `scripts/install.sh` lie la skill dans `~/.claude/skills/lasttrack`. Une fois en place, vous pouvez demander à Claude Code « qu'est-ce qui tourne en ce moment ? », « garde le Mac éveillé capot fermé pendant que ça tourne » ou « éteins le Mac quand tout est fini », et il utilisera le client. La skill fixe deux règles à l'agent : n'armer l'extinction que si vous l'avez demandé explicitement, et ne jamais changer un interrupteur que vous n'avez pas mentionné. Le texte complet est dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md).
 
-Le dépôt est aussi une place de marché de plugins Claude Code (`.claude-plugin/`) : une fois hébergé, la skill s'installe sans cloner le dépôt, avec `/plugin marketplace add <propriétaire>/<dépôt>` puis `/plugin install lasttrack@lasttrack`. Le plugin ne contient que la skill ; l'app et le client `lasttrack` viennent toujours de `scripts/install.sh`.
+Le dépôt est aussi une place de marché de plugins Claude Code (`.claude-plugin/`) : la skill s'installe sans cloner le dépôt, avec `/plugin marketplace add Enzojol/LastTrack` puis `/plugin install lasttrack@lasttrack`. Le plugin ne contient que la skill ; l'app et le client `lasttrack` viennent toujours de `scripts/install.sh`.
 
 ## FAQ
 
 **La règle sudoers est-elle sûre ?**
-Elle autorise trois commandes exactes et rien d'autre : `pmset -a disablesleep 0`, `pmset -a disablesleep 1` et `shutdown -h now`. sudo compare la liste d'arguments à l'identique, donc tout autre appel à `pmset` ou `shutdown` demande toujours un mot de passe. Le coût, en toute honnêteté : n'importe quel programme déjà exécuté sous votre compte peut utiliser ces trois commandes sans mot de passe, donc garder votre Mac éveillé dans un sac, ou l'éteindre aussitôt en perdant le travail non enregistré. Il ne peut rien exécuter d'autre en root. Si vous ne voulez pas de cela, sautez l'invite administrateur ; tout fonctionne sauf l'interrupteur capot fermé et le recours à l'extinction forcée. Détails dans [SECURITY.md](SECURITY.md).
+Elle autorise deux commandes exactes et rien d'autre : `pmset -a disablesleep 0` et `pmset -a disablesleep 1`. sudo compare la liste d'arguments à l'identique, donc tout autre appel à `pmset` demande toujours un mot de passe. Le coût, en toute honnêteté : n'importe quel programme déjà exécuté sous votre compte peut utiliser ces deux commandes sans mot de passe, donc garder votre Mac éveillé dans un sac. Il ne peut rien exécuter d'autre en root. Si vous ne voulez pas de cela, sautez l'invite administrateur ; tout fonctionne sauf l'interrupteur capot fermé. Détails dans [SECURITY.md](SECURITY.md).
 
 **Que se passe-t-il si l'app plante pendant que le Mac est maintenu éveillé ?**
 Un petit chien de garde détaché constate que le processus de l'app a disparu et remet le réglage à zéro en 5 secondes environ. Si cela échoue aussi, par exemple après une coupure de courant, le démon de remise à zéro le fait au démarrage suivant, mais seulement si le drapeau de propriété de Last Track est présent : un réglage posé par quelqu'un d'autre n'est donc jamais touché. Last Track part du principe que le réglage peut survivre à un redémarrage, c'est pourquoi il le remet aussi à zéro avant chaque extinction. Si la règle sudoers est retirée alors que l'app maintient le Mac éveillé, l'app ne peut pas remettre le réglage à zéro seule ; la ligne capot fermé le dit et propose un bouton qui ouvre une fenêtre administrateur pour le faire.
 
 **Ça marche sur batterie ?**
-Oui. L'empêchement de la veille automatique fonctionne sur batterie au-dessus du seuil. Le maintien capot fermé fonctionne aussi sur batterie, et se relâche sous 15 % (il reprend à 20 % ou sur secteur) ou quand le Mac chauffe. Un MacBook fermé dans un sac chauffe et vide sa batterie : utilisez l'interrupteur capot fermé en connaissance de cause. Le seuil se change dans les Réglages ou avec `lasttrack config set batteryFloor <pourcentage>`.
+Oui. L'empêchement de la veille automatique fonctionne sur batterie au-dessus du seuil. Le maintien capot fermé fonctionne aussi sur batterie, et se relâche sous le seuil, 15 % par défaut (il reprend 5 points plus haut ou sur secteur), ou quand le Mac chauffe. Un MacBook fermé dans un sac chauffe et vide sa batterie : utilisez l'interrupteur capot fermé en connaissance de cause. Le seuil, de 5 à 95 %, se change dans les Réglages ou avec `lasttrack config set batteryFloor <pourcentage>`.
 
 **Pourquoi macOS dit que l'app ne peut pas être ouverte ?**
 Parce qu'elle n'est pas notarisée. Une copie que vous compilez vous-même avec `scripts/install.sh` n'est pas mise en quarantaine, donc macOS la laisse s'exécuter. Une copie précompilée téléchargée dans un navigateur serait en quarantaine et seulement signée ad hoc : le premier lancement est bloqué, et il faut ouvrir Réglages Système > Confidentialité et sécurité, descendre jusqu'à la section Sécurité, choisir « Ouvrir quand même » (proposé pendant environ une heure après la tentative bloquée) et saisir votre mot de passe. Le Ctrl-clic > Ouvrir ne marche plus pour cela depuis macOS 15. Des versions notarisées sont prévues dans la feuille de route.
 
 **Quels agents sont pris en charge ?**
-Claude Code (sessions, sous-agents, agents de workflow et commandes d'arrière-plan, dans `~/.claude` et dans d'autres dossiers désignés par `CLAUDE_CONFIG_DIR`) et les sessions Codex, lus dans leurs fichiers, dans les versions listées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp et les noms ajoutés dans les Réglages ne sont vus que par leur processus : l'app sait qu'ils tournent et utilisent le CPU, pas ce qu'ils font. Les sous-agents de Codex ne sont pas encore listés.
-
-**La veille comme action de fin demande-t-elle une autorisation ?**
-Non. Elle met le Mac en veille comme le fait le menu Pomme, sans privilège et sans fenêtre d'automatisation. Seule l'extinction demande l'automatisation, une fois, quand vous l'armez.
+Claude Code (sessions, sous-agents, agents de workflow et commandes d'arrière-plan, dans `~/.claude` et dans d'autres dossiers désignés par `CLAUDE_CONFIG_DIR`) et les sessions Codex (dans `~/.codex` et dans les dossiers `CODEX_HOME`), lus dans leurs fichiers, dans les versions listées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Aider, Amp, Crush, Cursor Agent, Gemini CLI, GitHub Copilot CLI, Goose, opencode, Qwen Code et les noms ajoutés dans les Réglages ne sont vus que par leur processus : l'app sait qu'ils tournent et utilisent le CPU, pas ce qu'ils font. Les sous-agents de Codex ne sont pas encore listés.
 
 **Pourquoi le maintien capot fermé s'est-il arrêté tout seul ?**
 Il se relâche pour trois raisons, indiquées sur sa ligne et, si vous avez activé les notifications, annoncées : la batterie est passée sous le seuil, le Mac a chauffé, ou la durée maximale est écoulée (12 heures d'affilée par défaut ; `lasttrack config set lidHoldCapHours 0` la supprime). L'interrupteur reste activé après une limite, et le couper puis le rallumer relance un décompte.
 
 **Les notifications sont-elles envoyées pour de vrai ?**
-Seulement après que vous les avez activées dans les Réglages. macOS peut les refuser à une version sans Developer ID ; la fenêtre Réglages le dit alors et rien d'autre ne change. `lasttrack doctor` indique l'état. En simulation (dry run), une notification est une ligne de journal.
+Seulement après que vous les avez activées dans les Réglages. macOS peut les refuser à une version sans Developer ID ; la fenêtre Réglages le dit alors. `lasttrack doctor` indique l'état.
 
 **Pourquoi ma session manque-t-elle dans la liste ?**
 Regardez `lasttrack doctor` : il liste les dossiers Claude Code où l'app cherche. Une session lancée avec un autre `CLAUDE_CONFIG_DIR` est trouvée par son processus, sauf si ce dossier est hors de votre dossier personnel ou dans un emplacement que macOS protège (Documents, Bureau, Téléchargements, iCloud Drive) : doctor le nomme alors, et l'ajouter dans les Réglages le fait lire ; un dossier qu'aucun processus en cours ne désigne peut être ajouté dans les Réglages (ou avec `lasttrack config set extraClaudeRoots ~/.claude-work`). Une session qui annonce « occupée » depuis 30 minutes sans que rien ne bouge est affichée comme incertaine et quitte la liste.
@@ -236,9 +242,18 @@ Regardez `lasttrack doctor` : il liste les dossiers Claude Code où l'app cherch
 **Envoie-t-elle quoi que ce soit quelque part ?**
 Non. Rien ne quitte le Mac : pas de télémétrie, pas de vérification de mise à jour, aucune connexion réseau. Le seul socket est un socket Unix local pour le client en ligne de commande. Vous pouvez le vérifier : `grep -rnE 'URLSession|import Network|AF_INET' Sources` ne trouve rien. L'app ne lance que des processus locaux (`sudo`, `pmset`, `osascript`, `/bin/sh`, `ioreg` et `open`, chacun par son chemin absolu).
 
+## Limites connues
+
+- Pas notarisée : macOS bloque le premier lancement d'une copie téléchargée (voir « Pourquoi macOS dit que l'app ne peut pas être ouverte ? »).
+- Pas de version Intel, et seul Apple silicon est testé. macOS 14 et 15 ne sont pas testés.
+- Un seul compte par Mac pour l'autorisation capot fermé : le fichier de règle est commun à tous les comptes, et le dernier compte qui l'installe en devient le titulaire.
+- Un agent suivi uniquement par son processus est compté comme terminé après 10 minutes calmes.
+- Les agents dans un conteneur, une machine virtuelle, en SSH, ou absents de la liste de [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ne sont pas vus (voir « Comment elle trouve les agents »).
+- VoiceOver et l'usage au clavier seul n'ont pas encore été testés à la main.
+
 ## Comparaison
 
-Une carte courte et factuelle au 2026-12-06. Elle vient du README de chaque projet et, pour la plupart, d'une lecture de son code source (rien n'a été compilé ni lancé). Le domaine évolue vite : vérifiez avant de vous y fier, et ouvrez une issue si quelque chose est périmé. Chaque projet ci-dessous fait bien quelque chose que Last Track ne fait pas.
+Une carte courte et factuelle, à jour de décembre 2026. Elle vient du README de chaque projet et, pour la plupart, d'une lecture de son code source (rien n'a été compilé ni lancé). Le domaine évolue vite : vérifiez avant de vous y fier, et ouvrez une issue si quelque chose est périmé. Chaque projet ci-dessous fait bien quelque chose que Last Track ne fait pas.
 
 | Projet | Ce qu'il fait et que Last Track ne fait pas | Ce que Last Track fait et que lui ne fait pas |
 |---|---|---|
@@ -253,11 +268,11 @@ Une carte courte et factuelle au 2026-12-06. Elle vient du README de chaque proj
 | Claude Code lui-même | `claude agents` liste les sessions en arrière-plan dans le terminal (aperçu de recherche) ; Claude Code empêche la veille automatique pendant qu'il travaille | Un maintien capot fermé, une action de fin, et une liste qui couvre Claude Code, Codex et d'autres outils |
 | Amphetamine, KeepingYouAwake, Caffeine, `caffeinate` | Maintien éveillé général avec des déclencheurs et un long historique | La connaissance des agents |
 
-Où en est Last Track : il lit l'état des agents dans des fichiers et des processus, sans hook ni réseau, n'écrit rien dans les fichiers d'un agent, liste sous-agents, agents de workflow et commandes d'arrière-plan en lignes, voit dans tout ce qu'il ne sait pas lire une raison de ne pas éteindre, et ferme boutique avec un compte à rebours annulable, en extinction ou en veille. Plusieurs outils ci-dessus mettent aussi le Mac en veille à la fin du travail ; à notre lecture, seul [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) propose aussi une extinction (après une boîte de confirmation et un court contrôle d'inactivité, dans sa version à télécharger directement), et aucun ne montre de compte à rebours. Ce qui lui manque : une version signée et notarisée, Homebrew, une version Intel, un serveur MCP, un schéma d'URL, un raccourci clavier global, des hooks pour un état exact chez plus d'agents, et des versions Linux ou Windows.
+Où en est Last Track : il lit l'état des agents dans des fichiers et des processus, sans hook ni réseau, n'écrit rien dans les fichiers d'un agent, liste sous-agents, agents de workflow et commandes d'arrière-plan en lignes, voit dans tout ce qu'il ne sait pas lire une raison de ne pas éteindre, et ferme boutique avec un compte à rebours annulable, en extinction ou en veille. Plusieurs outils ci-dessus mettent aussi le Mac en veille à la fin du travail ; d'après ces sources, seul [Sleep Switch](https://github.com/mistermantas/macos-sleep-switch) propose aussi une extinction (après une boîte de confirmation et un court contrôle d'inactivité, dans sa version à télécharger directement), et aucun ne montre de compte à rebours. Ce qui lui manque : une version signée et notarisée, Homebrew, une version Intel, un serveur MCP, un schéma d'URL, un raccourci clavier global, des hooks pour un état exact chez plus d'agents, et des versions Linux ou Windows.
 
 ## Feuille de route
 
-Dans l'ordre où, selon nous, les utilisateurs y tiendront, d'après la comparaison ci-dessus. Ce sont des directions, pas des promesses ; ouvrez une demande de fonctionnalité pour donner votre avis.
+Dans l'ordre où la comparaison ci-dessus laisse penser que les utilisateurs y tiendront. Ce sont des directions, pas des promesses ; ouvrez une demande de fonctionnalité pour donner votre avis.
 
 1. Des versions signées et notarisées, avec un cask Homebrew, pour qu'un téléchargement s'ouvre sans le détour par Gatekeeper.
 2. Une version Intel (universelle), et des tests sur macOS 14 et 15.
