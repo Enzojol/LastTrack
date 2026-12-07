@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Outlines the Last Track wordmark from Michroma into SVG paths.
+"""Outlines the Last Track wordmark from Inter into SVG paths.
 
 Needs fonttools and uharfbuzz (scripts/make-brand.sh installs both into build/brand-venv).
-HarfBuzz does the shaping, so the kerning in the font is applied; fontTools draws each glyph.
+The variable Inter is pinned to semibold (weight 600) at its display optical size, HarfBuzz shapes
+the text so the font's kerning applies, a slight negative tracking closes the letters up as a
+wordmark wants, and fontTools draws each glyph.
 
 Usage: wordmark.py OUT_DIR
 
@@ -10,6 +12,7 @@ Writes wordmark-ink.svg (dark ink, for light backgrounds) and wordmark-light.svg
 for dark backgrounds). The viewBox is the tight box around the letters, 100 units tall for the
 capital height, so the clear space the brand guide asks for (one cap height) is easy to compute.
 """
+import io
 import sys
 from pathlib import Path
 
@@ -18,17 +21,30 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
+from fontTools.varLib import instancer
 
 TEXT = "Last Track"
-INK = "#181b1f"
-LIGHT = "#f2f5f4"
+INK = "#1D1D1F"
+LIGHT = "#F5F5F7"
+WEIGHT = 600
+OPTICAL_SIZE = 32
+TRACKING = -0.012  # in em, added after every letter
 HERE = Path(__file__).resolve().parent
-FONT = HERE.parent / "fonts" / "Michroma" / "Michroma-Regular.ttf"
+FONT = HERE.parent / "fonts" / "Inter" / "Inter-Variable.ttf"
+
+
+def pinned_font():
+    """The variable font instanced at one weight and one optical size, as a font and as bytes."""
+    tt = instancer.instantiateVariableFont(
+        TTFont(str(FONT)), {"wght": WEIGHT, "opsz": OPTICAL_SIZE}, inplace=False
+    )
+    buffer = io.BytesIO()
+    tt.save(buffer)
+    return TTFont(io.BytesIO(buffer.getvalue())), buffer.getvalue()
 
 
 def outline(text):
-    data = FONT.read_bytes()
-    tt = TTFont(str(FONT))
+    tt, data = pinned_font()
     glyphs = tt.getGlyphSet()
     order = tt.getGlyphOrder()
     cap = tt["OS/2"].sCapHeight
@@ -43,9 +59,10 @@ def outline(text):
     # First pass: bounds of the whole run, in font units, y up.
     placed = []
     x = 0
+    track = TRACKING * tt["head"].unitsPerEm
     for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
         placed.append((order[info.codepoint], x + pos.x_offset, pos.y_offset))
-        x += pos.x_advance
+        x += pos.x_advance + track
     minx = miny = float("inf")
     maxx = maxy = float("-inf")
     for name, ox, oy in placed:

@@ -14,10 +14,15 @@
 #   Assets/AppIcon.icns                    the classic icon for macOS 14 and 15, wired in by build-app.sh
 #   docs/brand/app-icon-1024.png           the 1024 px classic icon
 #   docs/brand/icon-sizes.png              check sheet: 16 to 512 px on light and dark
-#   docs/brand/wordmark-ink.svg            wordmark, dark ink for light backgrounds, outlined
-#   docs/brand/wordmark-light.svg          wordmark, light print for dark backgrounds, outlined
-#   docs/images/banner.png                 README banner, 1200 x 400 drawn at 2x (2400 x 800)
-#   docs/images/social-preview.png         GitHub social preview, 1280 x 640
+#   docs/brand/wordmark-ink.svg            wordmark in Inter semibold, ink for light backgrounds, outlined
+#   docs/brand/wordmark-light.svg          wordmark in Inter semibold, paper for dark backgrounds, outlined
+#   docs/images/banner.png                 README banner, 1200 x 400 drawn at 2x (2400 x 800): the icon,
+#                                          the wordmark, the tagline and a frosted-glass card, on a soft
+#                                          indigo field
+#   docs/images/social-preview.png         GitHub social preview, 1280 x 640, the same composition
+#
+# The text face is Inter (SIL Open Font License 1.1) in Assets/fonts/Inter; nothing there ships in
+# the app.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 cd "$ROOT"
@@ -48,7 +53,7 @@ shoot() {
     [[ -s "$2" ]] || { echo "Chrome produced no image for $1" >&2; exit 1; }
 }
 
-# 1. Wordmark outlines (the icon and the pages come after: the pages show the wordmark).
+# 1. Wordmark outlines in Inter (the icon and the pages come after: the pages show the wordmark).
 if [[ ! -x "$VENV/bin/python" ]] || ! "$VENV/bin/python" -c "import fontTools, uharfbuzz" 2>/dev/null; then
     echo "installing fonttools and uharfbuzz into $VENV"
     python3 -m venv "$VENV"
@@ -83,7 +88,7 @@ iconutil --convert icns "$SET" --output "$ROOT/Assets/AppIcon.icns"
 cp "$PNG/icon-1024.png" "$ROOT/docs/brand/app-icon-1024.png"
 shoot "file://$SRC/icon-sheet.html" "$ROOT/docs/brand/icon-sizes.png" 1240 1160
 
-# 3. Banner (drawn at 2x) and social preview.
+# 3. Banner (drawn at 2x) and social preview: they show the icon from step 2 and the wordmark from step 1.
 shoot "file://$SRC/banner.html" "$ROOT/docs/images/banner.png" 1200 400 2
 shoot "file://$SRC/social.html" "$ROOT/docs/images/social-preview.png" 1280 640
 
