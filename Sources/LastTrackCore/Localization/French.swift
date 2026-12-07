@@ -228,6 +228,8 @@ public struct French: Localization {
         fr("Autorisation d’automatisation demandée : répondez à la fenêtre. Sans elle, le Mac se mettra en veille au lieu de s’éteindre.")
     public let consentDenied =
         fr("Autorisation d’automatisation refusée : le Mac se mettra en veille au lieu de s’éteindre. Réglages Système > Confidentialité et sécurité > Automatisation")
+    public let consentNotGranted =
+        fr("Autorisation d’automatisation non accordée : le Mac se mettra en veille au lieu de s’éteindre. Réglages Système > Confidentialité et sécurité > Automatisation")
     public let consentNotYetAskedNote =
         fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, le Mac se met en veille au lieu de s’éteindre.")
     public let consentDeniedNote =

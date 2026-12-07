@@ -131,7 +131,8 @@ public enum AutomationConsent: String, Codable, Equatable, Sendable {
     case denied
     case unknown
 
-    /// The owner-facing sentence for a consent that is missing or refused, nil otherwise. The same
+    /// The owner-facing sentence for a consent that is missing or refused, nil otherwise (an
+    /// unread consent is worded by `notGrantedWarning`, since a dry run reports it too). The same
     /// words go under the shutdown switch, in the arm reply and (adapted) in doctor.
     public var warning: String? {
         switch self {
@@ -143,6 +144,8 @@ public enum AutomationConsent: String, Codable, Equatable, Sendable {
 
     public static var requestedWarning: String { L10n.current.consentRequested }
     public static var deniedWarning: String { L10n.current.consentDenied }
+    /// The consent could not be read: it is treated as not granted.
+    public static var notGrantedWarning: String { L10n.current.consentNotGranted }
     /// Doctor, before any arm has asked.
     public static var notYetAskedNote: String { L10n.current.consentNotYetAskedNote }
     public static var deniedNote: String { L10n.current.consentDeniedNote }

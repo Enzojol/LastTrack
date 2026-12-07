@@ -14,6 +14,22 @@ public enum EndAction: String, Codable, Equatable, Sendable, CaseIterable {
     /// spoken text and cancel label (the `pending: true` variants of the countdown strings) and
     /// its own subtitle (`Localization.sleepCountdownSubtitle`).
     public var countdownSaysSleep: Bool { self == .sleep }
+
+    /// Whether this action will really end in a sleep: the end action `sleep`, or `shutdown` that
+    /// falls back to one. Every text that names what will happen reads this one fact.
+    public func willSleep(automation: AppleEventPermission, dryRun: Bool) -> Bool {
+        self == .sleep || Self.shutdownFallsBackToSleep(automation: automation, dryRun: dryRun)
+    }
+
+    /// The graceful shutdown needs the Automation consent: unless it is granted (it is not, when it
+    /// would prompt, was refused or cannot be read), the request cannot be sent and the Mac is put to
+    /// sleep instead. A dry run sends nothing and probes nothing, so it keeps the shutdown.
+    public static func shutdownFallsBackToSleep(automation: AppleEventPermission, dryRun: Bool) -> Bool {
+        !dryRun && automation != .granted
+    }
+
+    /// The action the texts are worded for, given `willSleep`.
+    public func worded(willSleep: Bool) -> EndAction { willSleep ? .sleep : self }
 }
 
 /// Which countdown the panel shows: the end action's own, or the follow-up of a fired shutdown

@@ -868,8 +868,9 @@ final class AppStore {
 
     private func syncCountdown() {
         if case .countdown(_, let endsAt) = policy.shutdown {
+            let sleeps = settings.endAction.willSleep(automation: automationPermission, dryRun: dependencies.dryRun)
             countdown.show(
-                endsAt: endsAt, kind: .endAction(settings.endAction), sound: settings.countdownSound
+                endsAt: endsAt, kind: .endAction(settings.endAction.worded(willSleep: sleeps)), sound: settings.countdownSound
             ) { [weak self] in self?.perform(.cancelCountdown) }
         } else if let pending = pendingShutdown, pending.helper != nil, !stopped {
             countdown.showPending(sleepAt: pending.sleepAt) { [weak self] in self?.perform(.cancelCountdown) }
@@ -882,8 +883,7 @@ final class AppStore {
         popover = PopoverState(
             snapshot: snapshot, policy: policy, settings: settings, power: readings, now: now,
             launchAtLogin: launchAtLogin, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-            // The end action `sleep` needs no Automation consent: nothing to warn about.
-            automationPermission: settings.endAction == .sleep ? .unknown : automationPermission,
+            automationPermission: automationPermission,
             privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
             controlSocketUnavailable: controlSocketUnavailable, privilegeInstallProblem: privilegeInstallProblem,
             olderRuleGrantsShutdown: olderRuleGrantsShutdown, loginItemRefused: loginItemRefused)
@@ -1053,7 +1053,10 @@ final class AppStore {
             guard !stopped else { return .failure(.refused, text.appQuitting) }
             var response = ControlResponse.success(statusReport(language: language))
             response.automationConsent = consent
-            response.warning = Language.withLanguage(language) { consent?.warning }
+            response.warning = Language.withLanguage(language) {
+                // An unread consent also sleeps the Mac instead; a dry run reads none.
+                consent?.warning ?? (consent == .unknown && !dependencies.dryRun ? AutomationConsent.notGrantedWarning : nil)
+            }
             if case .setConfig = command { response.config = ConfigReport(app: .running, settings: settings) }
             return response
         }
@@ -1064,7 +1067,8 @@ final class AppStore {
             StatusReport(
                 app: .running, snapshot: snapshot, now: dependencies.clock.now(), settings: settings,
                 policy: policy, power: readings, dryRun: dependencies.dryRun, pendingShutdown: pendingShutdown,
-                sleepDisabledProblem: sleepDisabledStuck ? .stuck : sleepDisabledProblem)
+                sleepDisabledProblem: sleepDisabledStuck ? .stuck : sleepDisabledProblem,
+                automationPermission: automationPermission)
         }
     }
 

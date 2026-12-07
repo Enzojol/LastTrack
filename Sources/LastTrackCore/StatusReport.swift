@@ -24,7 +24,7 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///   "idleSleep": {"setting": true, "state": "off" | "ready" | "holding" | "releasedBattery" | "releasedThermal",
 ///                 "prevented": true, "detail": "idle sleep prevented: agents at work"} | null,
 ///   "shutdown": {"state": "disarmed" | "waitingForAgent" | "armed" | "countdown",
-///                "endAction": "shutdown" | "sleep",
+///                "endAction": "shutdown" | "sleep", "willSleep": false,
 ///                "detail": "armed, shuts down 2 min after the last agent",
 ///                "graceSeconds": 120 | null, "secondsLeft": 43 | null,
 ///                "pendingFallback": {"pid": 4242 | null, "firedAt": "..."} | null} | null,
@@ -46,7 +46,9 @@ public enum AppPresence: String, Codable, Equatable, Sendable {
 ///                "waitingFor": "input needed" | null, "tool": "claudeCode", "profile": null}]
 /// }
 /// ```
-/// Keys added after the first release (`capHours`, `endAction`, `manualHold`, `display`,
+/// `willSleep` is true when the Mac will really be put to sleep: `endAction` is `sleep`, or it is
+/// `shutdown` and the Automation permission the graceful request needs is not granted.
+/// Keys added after the first release (`capHours`, `endAction`, `willSleep`, `manualHold`, `display`,
 /// `externalDisplayConnected`, `tool`, `source`, `profile`) are additions within schema 1: no key
 /// changed meaning. The tool is under `tool` because `kind` already names a child's kind.
 /// `sessions` lists working sessions only, longest-running first; children longest-running first.
@@ -221,6 +223,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
         public var state: String
         /// `Settings.endAction`: what the switch does, armed or not.
         public var endAction: EndAction
+        /// The end action will be a sleep (`EndAction.willSleep`); `detail` is worded for it.
+        public var willSleep: Bool
         public var detail: String
         public var graceSeconds: Int?
         public var secondsLeft: Int?
@@ -247,22 +251,27 @@ public struct StatusReport: Codable, Equatable, Sendable {
 
         public init(
             state: String, detail: String, graceSeconds: Int?, secondsLeft: Int?, pendingFallback: PendingFallback? = nil,
-            endAction: EndAction = .shutdown
+            endAction: EndAction = .shutdown, willSleep: Bool? = nil
         ) {
             self.state = state
             self.endAction = endAction
+            self.willSleep = willSleep ?? (endAction == .sleep)
             self.detail = detail
             self.graceSeconds = graceSeconds
             self.secondsLeft = secondsLeft
             self.pendingFallback = pendingFallback
         }
 
-        private enum CodingKeys: String, CodingKey { case state, endAction, detail, graceSeconds, secondsLeft, pendingFallback }
+        /// The action the texts are worded for: `sleep` whenever the Mac will sleep.
+        public var wordedAction: EndAction { endAction.worded(willSleep: willSleep) }
+
+        private enum CodingKeys: String, CodingKey { case state, endAction, willSleep, detail, graceSeconds, secondsLeft, pendingFallback }
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             state = try c.decode(String.self, forKey: .state)
             endAction = try c.decodeIfPresent(EndAction.self, forKey: .endAction) ?? .shutdown
+            willSleep = try c.decodeIfPresent(Bool.self, forKey: .willSleep) ?? (endAction == .sleep)
             detail = try c.decode(String.self, forKey: .detail)
             graceSeconds = try c.decodeIfPresent(Int.self, forKey: .graceSeconds)
             secondsLeft = try c.decodeIfPresent(Int.self, forKey: .secondsLeft)
@@ -273,6 +282,7 @@ public struct StatusReport: Codable, Equatable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(state, forKey: .state)
             try c.encode(endAction, forKey: .endAction)
+            try c.encode(willSleep, forKey: .willSleep)
             try c.encode(detail, forKey: .detail)
             try c.encode(graceSeconds, forKey: .graceSeconds)
             try c.encode(secondsLeft, forKey: .secondsLeft)
@@ -505,7 +515,8 @@ public struct StatusReport: Codable, Equatable, Sendable {
     public init(
         app: AppPresence, snapshot: Snapshot, now: Date, settings: Settings = .defaults,
         policy: PolicyState? = nil, power: PowerReadings? = nil, dryRun: Bool? = nil,
-        pendingShutdown: ShutdownPending? = nil, sleepDisabledProblem: SleepDisabledProblem? = nil
+        pendingShutdown: ShutdownPending? = nil, sleepDisabledProblem: SleepDisabledProblem? = nil,
+        automationPermission: AppleEventPermission = .granted
     ) {
         func elapsed(_ since: Date) -> Int { max(0, Int(now.timeIntervalSince(since).rounded(.down))) }
 
@@ -542,11 +553,14 @@ public struct StatusReport: Codable, Equatable, Sendable {
             var secondsLeft: Int?
             if case .countdown(let left) = display { secondsLeft = left }
             let action = settings.endAction
+            let willSleep = action.willSleep(automation: automationPermission, dryRun: dryRun == true)
+            let worded = action.worded(willSleep: willSleep)
             let detail = WaitingHold.shutdownDetail(
-                policy.shutdown, agentCount: work.agentCount, secondsLeft: work.waitingHoldSeconds, action: action)
-                ?? display.detail(for: action)
+                policy.shutdown, agentCount: work.agentCount, secondsLeft: work.waitingHoldSeconds, action: worded)
+                ?? display.detail(for: worded)
             shutdown = Shutdown(
-                state: display.code, detail: detail, graceSeconds: grace, secondsLeft: secondsLeft, endAction: action)
+                state: display.code, detail: detail, graceSeconds: grace, secondsLeft: secondsLeft, endAction: action,
+                willSleep: willSleep)
             if let pending = pendingShutdown, policy.shutdown == .disarmed {
                 shutdown?.detail = pending.detail(now: now)
                 shutdown?.pendingFallback = Shutdown.PendingFallback(pid: pending.helper?.pid, firedAt: pending.firedAt)

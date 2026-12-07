@@ -125,9 +125,9 @@ struct PanelModel: Equatable {
         subline = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
 
         let shutdownLit = state.shutdown.switchIsOn || state.pendingSleepSecondsLeft != nil
-        // The third badge names the end action: the shutdown's own word, or the choice's
-        // "sleep" while that is the action.
-        let endBadge = state.endAction == .shutdown
+        // The third badge names what the end action will do: the shutdown's own word, or
+        // "sleep" while the Mac will sleep.
+        let endBadge = !state.endActionWillSleep
             ? Badge(kind: .shutdown, text: strings.rowShutdown, active: shutdownLit, caution: true)
             : Badge(kind: .sleep, text: strings.rowEndActionSleep, active: shutdownLit, caution: true)
         badges = [

@@ -150,6 +150,9 @@ public protocol Localization: Sendable {
     var consentRequested: String { get }
     /// Under the switch and in the arm reply when the consent was refused: the Mac sleeps instead.
     var consentDenied: String { get }
+    /// Under the switch, in the status and in the arm reply when the consent could not be read: it
+    /// counts as not granted, and the Mac sleeps instead.
+    var consentNotGranted: String { get }
     /// Doctor, before any arm has asked.
     var consentNotYetAskedNote: String { get }
     /// Doctor, after a refusal.

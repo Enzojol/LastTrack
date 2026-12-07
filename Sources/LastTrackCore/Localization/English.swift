@@ -206,6 +206,8 @@ public struct English: Localization {
         "Automation permission requested: answer the dialog. Without it, the Mac will sleep instead of shutting down."
     public let consentDenied =
         "Automation permission denied: the Mac will sleep instead of shutting down. System Settings > Privacy & Security > Automation"
+    public let consentNotGranted =
+        "Automation permission not granted: the Mac will sleep instead of shutting down. System Settings > Privacy & Security > Automation"
     public let consentNotYetAskedNote =
         "Automation permission not granted yet: it is asked for when you arm the shutdown. Without it, the Mac sleeps instead of shutting down."
     public let consentDeniedNote =
