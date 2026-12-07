@@ -24,7 +24,7 @@ First public version. The date is set when the version is tagged. It runs on mac
 - Guards on both holds: a battery floor (15 % by default, accepted from 5 to 95 %), a hot Mac, and a time limit for the lid-closed hold (12 hours by default, 1 to 72, or none).
 - A scan that does not answer within 10 seconds no longer stops the guards. The end action waits, the holds follow the last picture for at most 10 minutes, and the battery, heat and time-limit guards keep running.
 - A watchdog releases the lid-closed hold when the app has quit or crashed, or when the app's heartbeat has been stale for 3 minutes. A flag file, a launch-time reset and a boot-time reset daemon cover the other ways it could be left on.
-- Manual hold: "Keep Awake" in the panel menu, or `lasttrack hold on|off|for <duration>|until <HH:MM>`, for 1 to 24 hours, until a time or until stopped, with no agent needed.
+- Manual hold: "Keep Awake" in the panel menu, or `lasttrack hold on|off|for <duration>|until <HH:MM>`, for 1 minute to 24 hours, until a time or until stopped, with no agent needed.
 - Optional: keep the display on while agents work, and lock the screen when the lid closes during the lid-closed hold with no external display (on by default).
 
 ### Ending the day
