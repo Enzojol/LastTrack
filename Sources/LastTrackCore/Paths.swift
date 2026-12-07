@@ -11,15 +11,19 @@ public struct LastTrackPaths: Equatable, Sendable {
     public var dryRun: Bool
     /// Replaces `~/Library/Application Support/LastTrack` (and the log folder) when set.
     public var supportDirectoryOverride: URL?
-    /// Codex's state folder: `$CODEX_HOME`, else `~/.codex`, unless overridden in dry run. Read only.
+    /// Codex's default state folder, `~/.codex`, unless overridden in dry run. Read only.
     public var codexDirectory: URL
+    /// The folder `CODEX_HOME` names in this process's own environment, when set. Scanned beside
+    /// `codexDirectory`; the Codex folders of other processes are read from their environments.
+    public var codexEnvironmentDirectory: URL?
 
     public init(
         home: URL, claudeDirectory: URL? = nil, dryRun: Bool = false, supportDirectory: URL? = nil,
-        codexDirectory: URL? = nil
+        codexDirectory: URL? = nil, codexEnvironmentDirectory: URL? = nil
     ) {
         self.home = home
         self.codexDirectory = codexDirectory ?? home.appending(path: ".codex", directoryHint: .isDirectory)
+        self.codexEnvironmentDirectory = codexEnvironmentDirectory
         self.claudeDirectory = claudeDirectory ?? home.appending(path: ".claude", directoryHint: .isDirectory)
         self.dryRun = dryRun
         supportDirectoryOverride = supportDirectory
@@ -44,13 +48,16 @@ public struct LastTrackPaths: Equatable, Sendable {
     ) -> LastTrackPaths {
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
         let codexHome = overrideURL(environment[codexHomeKey])
-        guard dryRun else { return LastTrackPaths(home: home, codexDirectory: codexHome) }
+        guard dryRun else { return LastTrackPaths(home: home, codexEnvironmentDirectory: codexHome) }
+        // A dry run pointed at another Codex folder replaces the default one and ignores `CODEX_HOME`.
+        let codexRoot = overrideURL(environment[codexRootOverrideKey])
         return LastTrackPaths(
             home: home,
             claudeDirectory: overrideURL(environment[claudeRootOverrideKey]),
             dryRun: true,
             supportDirectory: overrideURL(environment[supportDirectoryOverrideKey]),
-            codexDirectory: overrideURL(environment[codexRootOverrideKey]) ?? codexHome)
+            codexDirectory: codexRoot,
+            codexEnvironmentDirectory: codexRoot == nil ? codexHome : nil)
     }
 
     /// The overrides present in `environment` that this mode ignores (all of them in real mode).

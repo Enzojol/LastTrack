@@ -54,7 +54,6 @@ public final class ProcessAgentWatcher: AgentProviding {
             state.seen.removeAll(keepingCapacity: true)
             defer {
                 state.activity = state.activity.filter { state.seen.contains($0.key) }
-                state.scripts = state.scripts.filter { state.seen.contains("script:\($0.key)") }
                 state.info = state.info.filter { state.seen.contains($0.key) }
             }
             return scan(entries: entries, tree: tree, context: context, state: &state)
@@ -66,13 +65,12 @@ public final class ProcessAgentWatcher: AgentProviding {
     ) -> AgentProviderResult {
         let now = context.now
         let excluded = tree.subtrees(of: context.claimedPIDs.union(table.primaryUnrecognized(at: now)))
-        let watched = ProcessOnlyAgents.names(context.settings)
-        let names = watched + Self.fallbackNames.filter { !watched.contains($0) }
+        let names = Self.recognizedNames(context.settings)
         let matcher = ScriptForms.NameMatcher(names)
 
         var tools: [Int32: String] = [:]
         for process in entries where !excluded.contains(process.pid) {
-            if let tool = tool(of: process, names: names, matcher: matcher, state: &state) { tools[process.pid] = tool }
+            if let tool = table.tool(of: process, names: names, matcher: matcher) { tools[process.pid] = tool }
         }
 
         var result = AgentProviderResult()
@@ -110,26 +108,20 @@ public final class ProcessAgentWatcher: AgentProviding {
         return result
     }
 
+    /// Every name a process is recognized by for these settings: the watched tools, then the two
+    /// that have their own reader. The providers of those two use the same list, so one reading of
+    /// a script host's argv serves all of them.
+    static func recognizedNames(_ settings: ScanSettings) -> [String] {
+        let watched = ProcessOnlyAgents.names(settings)
+        return watched + fallbackNames.filter { !watched.contains($0) }
+    }
+
     static func kind(of tool: String) -> AgentKind {
         switch tool {
         case "codex": .codex
         case "claude": .claudeCode
         default: .other
         }
-    }
-
-    private func tool(
-        of process: ProcessEntry, names: [String], matcher: ScriptForms.NameMatcher, state: inout WatcherState
-    ) -> String? {
-        let name = process.commandLine
-        if let match = matcher.match(name) { return match }
-        guard ScriptForms.isHost(name) else { return nil }
-        let key = "\(process.pid):\(name)"
-        state.seen.insert("script:\(key)")
-        if let cached = state.scripts[key], cached.names == names { return cached.tool }
-        let tool = processes.arguments(pid: process.pid).flatMap { ScriptForms.tool(arguments: $0, names: names) }
-        state.scripts[key] = ScriptMatch(names: names, tool: tool)
-        return tool
     }
 }
 
@@ -234,11 +226,6 @@ enum ScriptForms {
     }
 }
 
-struct ScriptMatch: Equatable, Sendable {
-    var names: [String]
-    var tool: String?
-}
-
 struct ProcessInfoEntry: Equatable, Sendable {
     var start: Date?
     var cwd: String?
@@ -247,7 +234,6 @@ struct ProcessInfoEntry: Equatable, Sendable {
 
 struct WatcherState: Sendable {
     var activity: [String: CPUActivity] = [:]
-    var scripts: [String: ScriptMatch] = [:]
     var info: [String: ProcessInfoEntry] = [:]
     var seen: Set<String> = []
 }
