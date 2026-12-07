@@ -2080,6 +2080,80 @@ func aShutdownWithoutTheConsentCountsDownAsASleepAndEverythingSaysSleep(_ permis
 }
 
 @MainActor
+@Test func aPermissionGrantedDuringTheCountdownReachesTheAlertAtTheNextTick() async throws {
+    let executor = PermissionExecutor(.denied)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+
+    // Granted in System Settings while the alert is up: one tick, far less than the 60 s between
+    // two ordinary permission reads, and the alert says what the executor will now do.
+    executor.set(.granted)
+    await tick(h)
+    #expect(h.store.automationPermission == .granted)
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+    #expect(h.store.popover.countdownKind == .endAction(.shutdown))
+}
+
+@MainActor
+@Test func aPermissionRevokedDuringTheCountdownReachesTheAlertAtTheNextTick() async throws {
+    let executor = PermissionExecutor(.granted)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+
+    executor.set(.denied)
+    await tick(h)
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+    #expect(h.store.popover.countdownKind == .endAction(.sleep))
+}
+
+@MainActor
+@Test func aPermissionChangedWhileArmedIsReadAtTheNextTickToo() async throws {
+    let executor = PermissionExecutor(.denied)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: BlockingConsent())
+    defer { h.cleanUp() }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    await tick(h)
+    #expect(h.store.popover.endActionWillSleep)
+    executor.set(.granted)
+    await tick(h)
+    #expect(!h.store.popover.endActionWillSleep)
+}
+
+@MainActor
+@Test func theConsentDialogAnsweredDuringTheCountdownReachesTheAlertAtOnce() async throws {
+    let executor = PermissionExecutor(.wouldPrompt)
+    let consent = BlockingConsent(answer: .granted)
+    let h = try Harness(dryRun: false, shutdown: executor, consent: consent)
+    defer {
+        consent.release.signal()
+        h.cleanUp()
+    }
+    h.snapshots.set(h.busy())
+    _ = await h.store.respond(to: .armShutdown(grace: 10))
+    await waitUntil { consent.callCount == 1 }
+    h.snapshots.set(.empty(at: h.clock.now()))
+    for _ in 0..<6 { await tick(h) }
+    #expect(h.countdown.shownKind == .endAction(.sleep))
+
+    // The owner answers the dialog; no tick runs before the alert is checked.
+    executor.set(.granted)
+    consent.release.signal()
+    await waitUntil { !h.store.consentRequestInFlight }
+    #expect(h.countdown.shownKind == .endAction(.shutdown))
+}
+
+@MainActor
 @Test func aDryRunShutdownKeepsItsWordsWhateverTheConsentSays() async throws {
     let h = try Harness(dryRun: true, shutdown: PermissionExecutor(.unknown))
     defer { h.cleanUp() }

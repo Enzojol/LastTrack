@@ -316,6 +316,10 @@ final class AppStore {
             deps.clock.now().timeIntervalSince($0) >= Self.privilegeRefreshInterval
         } ?? true
         let probeOlderRule = privilegeCheckedAt == nil
+        // While a shutdown is armed or counting down, the words of the alert and of every reply
+        // follow the Automation permission, and the shutdown reads it again when it fires: so it is
+        // read on every tick (a cheap call that never prompts), not once a minute.
+        let readAutomation = refreshPrivilege || shutdownWordingFollowsPermission
 
         // The power side runs beside the scan, so a scan that never returns cannot hold back the
         // readings the guards need.
@@ -336,7 +340,7 @@ final class AppStore {
                 readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
                 olderRule: probeOlderRule ? deps.power.olderRuleGrantsShutdown() : nil,
-                automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
+                automationPermission: readAutomation ? deps.shutdown.appleEventPermission() : nil,
                 ownsSleepDisabled: owns)
         }
         // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
@@ -866,6 +870,16 @@ final class AppStore {
             : "work: none")
     }
 
+    /// A shutdown is armed or counting down with the end action "shut down": what it says (shut
+    /// down or sleep) depends on the Automation permission as it is right now.
+    private var shutdownWordingFollowsPermission: Bool {
+        guard settings.endAction == .shutdown, !dependencies.dryRun else { return false }
+        switch policy.shutdown {
+        case .armed, .countdown: return true
+        case .disarmed: return false
+        }
+    }
+
     private func syncCountdown() {
         if case .countdown(_, let endsAt) = policy.shutdown {
             let sleeps = settings.endAction.willSleep(automation: automationPermission, dryRun: dependencies.dryRun)
@@ -973,6 +987,7 @@ final class AppStore {
         consentRequestInFlight = false
         log.log("shutdown: Automation consent answered \(answer.rawValue)")
         updateAutomationPermission(fresh == .unknown ? answer : fresh)
+        syncCountdown()
         publish(now: dependencies.clock.now())
     }
 
