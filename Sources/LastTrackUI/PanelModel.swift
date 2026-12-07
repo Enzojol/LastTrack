@@ -97,6 +97,8 @@ struct PanelModel: Equatable {
     var consentLine: String?
     /// Under the lid-closed switch: installing the permission failed, and why.
     var privilegeLine: String?
+    /// The help of that line: the full sentence with the rule, when the line is shorter than it.
+    var privilegeDetail: String?
     /// Under the lid-closed switch: the rule of an earlier version still grants a shutdown, with
     /// the button that reinstalls the permission.
     var olderRuleLine: String?
@@ -192,6 +194,7 @@ struct PanelModel: Equatable {
 
         consentLine = state.automationConsentLine.map(Self.keepingProductName)
         privilegeLine = state.privilegeInstallLine.map(Self.keepingProductName)
+        privilegeDetail = state.privilegeInstallDetail.map(Self.keepingProductName)
         olderRuleLine = state.olderRuleLine.map(Self.keepingProductName)
         problemLine = state.controlSocketProblem.map(Self.keepingProductName)
         loginItemLine = state.loginItemLine.map(Self.keepingProductName)

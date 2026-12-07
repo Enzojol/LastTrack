@@ -129,6 +129,16 @@ public struct French: Localization {
     public let permissionPromptHelp = "Ouvre la demande d’autorisation administrateur"
 
     public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
+        switch problem {
+        case .invalidUserName(let name):
+            fr("L’autorisation n’a pas pu être installée : le nom de compte « \(name) » ne convient pas à la règle sudoers.")
+        case .invalidHomeFolder:
+            fr("L’autorisation n’a pas pu être installée : le dossier personnel ne convient pas à la règle sudoers.")
+        case .ruleNotActive, .promptFailed, .unexpected: privilegeInstallDetail(problem)
+        }
+    }
+
+    public func privilegeInstallDetail(_ problem: PrivilegeInstallProblem) -> String {
         let reason = switch problem {
         case .invalidUserName(let name):
             "le nom de compte « \(name) » ne peut pas figurer dans la règle sudoers. Il doit commencer par une lettre ou « _ », puis ne compter que des lettres a–z et A–Z, des chiffres, « _ », « - » et « . », 255 caractères au plus. Un nom qui commence par une majuscule et ne contient que des majuscules, des chiffres et « _ » (comme « ADMIN ») est refusé, de même que les mots-clés de sudoers comme « Defaults »."

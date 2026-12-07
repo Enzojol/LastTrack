@@ -6,7 +6,13 @@ import Testing
 /// The sentences of a refused install must say what `SudoersRule` and `BootResetDaemon` really
 /// check, so that a person knows what to change.
 @Suite struct InstallProblemSentenceTests {
+    /// The long sentence, the one the doctor carries.
     private func sentence(_ language: Language, _ problem: PrivilegeInstallProblem) -> String {
+        language.strings.privilegeInstallDetail(problem)
+    }
+
+    /// The short line of the panel.
+    private func panelLine(_ language: Language, _ problem: PrivilegeInstallProblem) -> String {
         Language.withLanguage(language) { problem.line }
     }
 
@@ -42,6 +48,35 @@ import Testing
         // Each part is refused by the check.
         for home in ["Users/me", "/Users/o'brien", "/Users/a\u{7}b", "/Users/../me", "/Users//me", "/Users/./me"] {
             #expect(!BootResetDaemon.isValidHomeFolder(home), "\(home)")
+        }
+    }
+
+    /// The two lines of the small panel hold about this many characters.
+    private let panelLineLimit = 115
+
+    @Test(arguments: Language.allCases)
+    func thePanelLineNamesTheAccountAndStaysShort(_ language: Language) {
+        let user = panelLine(language, .invalidUserName("john smith"))
+        #expect(user.contains(quoted("john smith", language)), "\(user)")
+        #expect(user.count <= panelLineLimit, "\(user.count) characters: \(user)")
+        let home = panelLine(language, .invalidHomeFolder)
+        #expect(home.count <= panelLineLimit, "\(home.count) characters: \(home)")
+        // The rule itself is for the doctor: no list of characters, no limit, no keyword.
+        for line in [user, home] {
+            for detail in ["255", "a–z", "Defaults", quoted("_", language), quoted("..", language)] {
+                #expect(!line.contains(detail), "\(detail) in \(line)")
+            }
+        }
+        // The detail starts with the same opening, so the doctor reads as the long form.
+        let opening = language == .french ? "L’autorisation n’a pas pu être installée" : "The permission could not be installed"
+        #expect(user.hasPrefix(opening) && sentence(language, .invalidUserName("john smith")).hasPrefix(opening))
+    }
+
+    @Test(arguments: Language.allCases)
+    func everyOtherProblemKeepsItsSentenceInThePanel(_ language: Language) {
+        for problem in [PrivilegeInstallProblem.ruleNotActive, .promptFailed(status: 1), .unexpected] {
+            #expect(panelLine(language, problem) == sentence(language, problem))
+            #expect(panelLine(language, problem).count <= panelLineLimit)
         }
     }
 }

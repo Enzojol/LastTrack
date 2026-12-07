@@ -38,7 +38,7 @@ struct SwitchesSection: View {
                 onCancelPending: {})
                 .padding(.top, Metrics.sectionSpacing)
             if let line = model.privilegeLine {
-                WarningLine(text: line)
+                WarningLine(text: line, detail: model.privilegeDetail)
                     .padding(.top, Metrics.sectionSpacing)
                     .transition(.rowFade(reduceMotion: reduceMotion))
             }

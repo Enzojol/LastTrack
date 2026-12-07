@@ -91,8 +91,11 @@ public protocol Localization: Sendable {
     /// "Opens the administrator prompt that grants the permission"
     var permissionPromptHelp: String { get }
     /// Under the lid-closed switch when installing the permission failed: "The permission could
-    /// not be installed: ..." and why, in a few words.
+    /// not be installed: ..." and the one cause, short enough for two lines of the panel.
     func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String
+    /// The same sentence with the complete rule (characters, length, refused words), for doctor
+    /// and for whoever looks for detail.
+    func privilegeInstallDetail(_ problem: PrivilegeInstallProblem) -> String
     /// Under the lid-closed switch while the rule of an earlier version, which also granted a
     /// shutdown without a password, is still in place.
     var olderRuleLine: String { get }

@@ -55,11 +55,25 @@ import Testing
     let line = PanelModel(state).privilegeLine
     #expect(line == PrivilegeInstallProblem.invalidUserName("john smith").line)
     #expect(line?.contains("“john smith”") == true)
-    #expect(line?.contains("255") == true)
+    #expect(line?.contains("255") == false, "the rule is for the doctor")
+    #expect((line?.count ?? .max) <= 115, "two lines of the panel at most")
 
     state.privilegeInstallProblem = .promptFailed(status: 1)
     #expect(PanelModel(state).privilegeLine == L10n.current.privilegeInstallProblem(.promptFailed(status: 1)))
     #expect(PanelModel(state).consentLine == nil, "a line of its own, not the consent warning")
+}
+
+@Test func theShortInstallLineCarriesTheFullRuleAsItsHelp() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).privilegeDetail == nil)
+
+    state.privilegeInstallProblem = .invalidUserName("ADMIN")
+    let detail = PanelModel(state).privilegeDetail
+    #expect(detail == PrivilegeInstallProblem.invalidUserName("ADMIN").detail)
+    #expect(detail?.contains("255") == true, "the rule the short line leaves out")
+
+    state.privilegeInstallProblem = .promptFailed(status: 1)
+    #expect(PanelModel(state).privilegeDetail == nil, "the line already says it all")
 }
 
 @Test func theRuleOfAnEarlierVersionGetsItsOwnLineButNotInADryRun() {

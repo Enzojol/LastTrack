@@ -374,6 +374,13 @@ public struct PopoverState: Equatable, Sendable {
     /// Under the lid-closed switch after a failed install of the permission.
     public var privilegeInstallLine: String? { privilegeInstallProblem?.line }
 
+    /// The full sentence with the rule, as the help of the line above; nil when the line already
+    /// says all of it.
+    public var privilegeInstallDetail: String? {
+        guard let problem = privilegeInstallProblem, problem.detail != problem.line else { return nil }
+        return problem.detail
+    }
+
     /// Under the lid-closed switch while the rule of an earlier version is still in place.
     public var olderRuleLine: String? { olderRuleGrantsShutdown ? L10n.current.olderRuleLine : nil }
 

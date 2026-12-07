@@ -22,6 +22,27 @@ extension CountdownPresenting {
     }
 }
 
+/// What showing a countdown again does to an alert that may already be on screen.
+enum CountdownPanelChange: Equatable {
+    /// Same end and same wording: nothing to do.
+    case keep
+    /// Same end, other wording (the Automation permission changed during the countdown): the content
+    /// changes in place, with no chime, no re-centring and no focus taken.
+    case updateInPlace
+    /// Nothing on screen, or another end: build, centre, take focus and ring.
+    case present
+
+    struct Shown: Equatable {
+        var endsAt: Date
+        var kind: CountdownKind
+    }
+
+    static func between(shown: Shown?, endsAt: Date, kind: CountdownKind) -> CountdownPanelChange {
+        guard let shown, shown.endsAt == endsAt else { return .present }
+        return shown.kind == kind ? .keep : .updateInPlace
+    }
+}
+
 /// The app's own floating window, centred, above other windows and on every Space. Never a
 /// notification: a countdown must be seen and cancellable at once, and notifications may be off or
 /// refused by macOS for a build without a Developer ID.
@@ -55,7 +76,9 @@ final class CountdownPanelController: CountdownPresenting {
     private func present(
         endsAt: Date, kind: CountdownKind, sound: Bool, onCancel: @escaping @MainActor @Sendable () -> Void
     ) {
-        if isVisible, self.endsAt == endsAt, self.kind == kind { return }
+        let shown = isVisible ? self.endsAt.map { CountdownPanelChange.Shown(endsAt: $0, kind: self.kind) } : nil
+        let change = CountdownPanelChange.between(shown: shown, endsAt: endsAt, kind: kind)
+        if change == .keep { return }
         self.endsAt = endsAt
         self.kind = kind
         let panel = panel ?? makePanel()
@@ -63,6 +86,20 @@ final class CountdownPanelController: CountdownPresenting {
         panel.onCancel = onCancel
         let host = NSHostingView(
             rootView: TickingCountdown(endsAt: endsAt, simulation: dryRun, kind: kind, onCancel: onCancel))
+        if change == .updateInPlace {
+            // The words may change the size: the alert keeps its centre where the owner left it.
+            let centre = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+            panel.contentView = host
+            panel.setContentSize(host.fittingSize)
+            panel.setFrameOrigin(
+                NSPoint(x: centre.x - panel.frame.width / 2, y: centre.y - panel.frame.height / 2))
+            // The follow-up never rings: the chime of the shutdown countdown stops with it.
+            if kind == .pendingSleep {
+                bellTask?.cancel()
+                bellTask = nil
+            }
+            return
+        }
         panel.contentView = host
         panel.setContentSize(host.fittingSize)
         panel.center()

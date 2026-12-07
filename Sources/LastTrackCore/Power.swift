@@ -110,8 +110,11 @@ public enum PrivilegeInstallProblem: Equatable, Sendable {
         }
     }
 
-    /// The owner-facing sentence, in the current language.
+    /// The short owner-facing sentence for the panel, in the current language.
     public var line: String { L10n.current.privilegeInstallProblem(self) }
+
+    /// The complete sentence, with the rule, in the current language.
+    public var detail: String { L10n.current.privilegeInstallDetail(self) }
 }
 
 /// Result of probing the shutdown Apple event without prompting.
