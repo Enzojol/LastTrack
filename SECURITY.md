@@ -40,9 +40,9 @@ The administrator prompt is therefore only for the lid-closed mode. If you never
 
 The app checks that the rule is present with `sudo -n -l /usr/bin/pmset -a disablesleep 1`, at most once a minute. That command lists what is allowed and changes nothing. It does leave a line in the system log each time sudo runs, which is why the check is rate-limited.
 
-### A rule from before December 2026
+### A rule that also allows a shutdown
 
-A rule written by a build from before December 2026 also allowed `/sbin/shutdown -h now` without a password. The app detects it with two more list-only `sudo -n -l` probes (at launch, after each administrator prompt and in `lasttrack doctor`) and offers to reinstall the permission, which removes that right.
+A rule written by a development build of this project also allowed `/sbin/shutdown -h now` without a password. The app detects it with two more list-only `sudo -n -l` probes (at launch, after each administrator prompt and in `lasttrack doctor`) and offers to reinstall the permission, which removes that right.
 
 ### What an attacker who already runs as you gains
 
@@ -51,7 +51,7 @@ Be clear about the threat: the rule is a standing permission for your user accou
 - It can keep the Mac from sleeping, including with the lid closed in a bag. Result: heat and a flat battery. No data is exposed by that.
 - It can undo the app's own hold. Result: the Mac sleeps when the app meant it to stay awake.
 
-What it does not gain: any other command as root, a shutdown included (a rule from before December 2026 is the exception, see above); the ability to edit or replace the rule or the daemon (both files are owned by root); any read access it did not already have. An attacker who already runs as you can already delete your files and read your documents, so the rule adds two narrow capabilities to that position, both about sleep.
+What it does not gain: any other command as root, a shutdown included (the older rule described above is the exception); the ability to edit or replace the rule or the daemon (both files are owned by root); any read access it did not already have. An attacker who already runs as you can already delete your files and read your documents, so the rule adds two narrow capabilities to that position, both about sleep.
 
 Nothing user-writable is ever executed as root. In particular the app bundle (in `~/Applications` or `/Applications`) is not referenced by the rule or by the daemon, so replacing the app does not yield root.
 
