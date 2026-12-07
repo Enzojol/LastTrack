@@ -1,6 +1,6 @@
 # Architecture
 
-Last Track is one Swift package (SwiftPM only, Swift 6 language mode, runs on macOS 14 and later, built with the macOS 26 SDK) with seven libraries and two executables. The design rule is that everything that decides is pure, and everything that touches the system sits behind a small protocol, so the whole app can run end to end in a dry-run mode and be tested with fakes.
+Last Track is one Swift package (SwiftPM only, Swift 6 language mode, runs on macOS 14 and later, built with the macOS 26 SDK) with six libraries and two executables. The design rule is that everything that decides is pure, and everything that touches the system sits behind a small protocol, so the whole app can run end to end in a dry-run mode and be tested with fakes.
 
 ## Modules
 
