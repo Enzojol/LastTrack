@@ -67,7 +67,7 @@ enum CLIRender {
         if let health = scanHealth(report.work, action: report.shutdown?.wordedAction ?? .shutdown) { rows.append((t.rowWarning, health)) }
         if let shutdown = report.shutdown {
             let cancel = shutdown.pendingFallback == nil ? "" : " · \(t.pendingFallbackHint)"
-            rows.append((shutdown.endAction == .sleep ? t.rowEndActionSleep : t.rowShutdown, shutdown.detail + cancel))
+            rows.append((shutdown.wordedAction == .sleep ? t.rowEndActionSleep : t.rowShutdown, shutdown.detail + cancel))
             // Armed to shut down, but the permission the graceful request needs is missing: say so.
             if shutdown.endAction == .shutdown, shutdown.willSleep, shutdown.state != "disarmed" {
                 rows.append((t.rowWarning, AutomationConsent.notGrantedWarning))
@@ -207,7 +207,8 @@ enum CLIRender {
 
     static func shutdownConfirmation(_ report: StatusReport) -> String {
         guard let shutdown = report.shutdown else { return t.unknownState(t.shutdownSwitchTitle) + "\n" }
-        let title = t.endActionSwitchTitle(shutdown.endAction)
+        // Titled with what will happen: a shutdown that falls back to a sleep reads as a sleep.
+        let title = t.endActionSwitchTitle(shutdown.wordedAction)
         var text = t.colon(title) + shutdown.detail + simulationSuffix(report) + "\n"
         if shutdown.state != "disarmed" { text += t.endActionArmedReminder(shutdown.wordedAction) + "\n" }
         return text

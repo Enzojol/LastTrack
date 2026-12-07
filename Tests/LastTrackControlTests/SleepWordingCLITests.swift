@@ -17,17 +17,25 @@ private func armedReport(_ permission: AppleEventPermission, action: EndAction =
         policy: policy, power: .unknown, dryRun: false, automationPermission: permission)
 }
 
+private func withoutWarning(_ text: String) -> String {
+    text.components(separatedBy: "\n").filter { !$0.contains(AutomationConsent.notGrantedWarning) && !$0.hasPrefix("  Warning") && !$0.hasPrefix("  Attention") }
+        .joined(separator: "\n")
+}
+
 @Test(arguments: [AppleEventPermission.wouldPrompt, .denied, .unknown])
 func statusSaysSleepAndCarriesOneWarningLineWhenTheShutdownIsArmedWithoutTheConsent(_ permission: AppleEventPermission) {
     let text = CLIRender.status(armedReport(permission))
     #expect(text.contains("armed, sleeps 2 min after the last agent"))
-    #expect(!text.contains("shuts down"))
+    // The warning line is the one place that names the shutdown, as what is given up.
+    #expect(!withoutWarning(text).lowercased().contains("shut"))
+    #expect(text.contains("  Sleep  "), "the row is labelled with the action the Mac will take")
     #expect(text.contains("Warning  "))
     #expect(text.components(separatedBy: AutomationConsent.notGrantedWarning).count == 2, "the line appears once")
 
     let inFrench = french { CLIRender.status(armedReport(permission)) }
     #expect(inFrench.contains("armé, veille 2 min après le dernier agent"))
-    #expect(!inFrench.contains("extinction"))
+    #expect(!withoutWarning(inFrench).lowercased().contains("extinction"))
+    #expect(inFrench.contains("  Mise en veille  "))
     #expect(french { AutomationConsent.notGrantedWarning }.contains("veille au lieu de s’éteindre"))
     #expect(inFrench.contains(french { AutomationConsent.notGrantedWarning }))
 }
@@ -51,13 +59,15 @@ func statusSaysSleepAndCarriesOneWarningLineWhenTheShutdownIsArmedWithoutTheCons
     let report = armedReport(.denied)
     let text = CLIRender.shutdownConfirmation(report)
     #expect(text.contains("The Mac will sleep after the last agent. To cancel: lasttrack shutdown disarm"))
-    #expect(!text.contains("shut down after the last agent"))
+    #expect(!text.lowercased().contains("shut down"))
     let inFrench = french { CLIRender.shutdownConfirmation(report) }
     #expect(inFrench.contains("Le Mac se mettra en veille après le dernier agent"))
-    #expect(!inFrench.contains("s’éteindra"))
+    #expect(!inFrench.lowercased().contains("éteindra"))
+    #expect(!inFrench.lowercased().contains("extinction"))
 
     let granted = CLIRender.shutdownConfirmation(armedReport(.granted))
     #expect(granted.contains("The Mac will shut down after the last agent."))
+    #expect(granted.contains("Shut down when everyone is done"))
 }
 
 @Test(arguments: [AppleEventPermission.denied, .unknown])
@@ -79,8 +89,9 @@ func anArmReplyWithoutTheConsentSaysSleepAndWarnsOnce(_ permission: AppleEventPe
     #expect(code == 0)
     #expect(capture.out.contains("armed, sleeps 2 min after the last agent"))
     #expect(capture.out.contains("The Mac will sleep after the last agent"))
-    #expect(!capture.out.contains("shut down"))
-    #expect(!capture.out.contains("shuts down"))
+    #expect(capture.out.contains("Sleep when everyone is done: armed"), "the reply is titled with the action that will happen")
+    #expect(!capture.out.lowercased().contains("shut down"))
+    #expect(!capture.out.lowercased().contains("shuts down"))
     let warning = consent == .denied ? AutomationConsent.deniedWarning : AutomationConsent.notGrantedWarning
     #expect(capture.out.components(separatedBy: warning).count == 2)
 }
