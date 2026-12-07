@@ -1,4 +1,5 @@
 import LastTrackCore
+import AppKit
 import Foundation
 import ImageIO
 import SwiftUI
@@ -211,7 +212,21 @@ func visiblyDifferentBytes(_ a: Data, _ b: Data) -> Int {
     // Two renders of one instant have come out with a few hundred bytes one level apart (the
     // rasterizer's own noise), never more: "the same frame" allows that, and nothing visible.
     #expect(try visiblyDifferentBytes(pixels(of: a), pixels(of: b)) == 0)
-    #expect(try visiblyDifferentBytes(pixels(of: a), pixels(of: c)) > 0)  // the level bars moved
+    // The level bars move between the two instants, unless the system's Reduce Motion is on: the
+    // bars then stand still (`Motion.stillLevels`) and the two frames match. A virtual machine
+    // image may have it on, so the test holds on both kinds of machine. That the levels differ
+    // between the two instants is checked without rendering in MotionTests.
+    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let pixelsA = try pixels(of: a)
+    let pixelsC = try pixels(of: c)
+    let moved = visiblyDifferentBytes(pixelsA, pixelsC)
+    let comment = "Reduce Motion \(reduceMotion ? "on" : "off"); bytes visibly different between +0.6 s and +1.1 s: \(moved); "
+        + "frame sizes \(pixelsA.count) and \(pixelsC.count) bytes"
+    if reduceMotion {
+        #expect(moved == 0, "the bars stand still with Reduce Motion on, so the frames match: \(comment)")
+    } else {
+        #expect(moved > 0, "the level bars moved: \(comment)")
+    }
 }
 
 @MainActor
