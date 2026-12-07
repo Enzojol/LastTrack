@@ -41,7 +41,7 @@ public struct English: Localization {
     public let menuAccessibility = "\(app) menu"
     public let nobodyAtWork = "Nobody at work"
     public let standbyCanSleep = "The Mac can sleep."
-    public let standbyInvite = "Start a coding agent and it plays here."
+    public let standbyInvite = "Start a coding agent and it shows up here."
 
     public func agentsAtWork(_ count: Int) -> String {
         "\(count) \(plural(count, "agent", "agents")) at work"
@@ -137,7 +137,7 @@ public struct English: Localization {
 
     public let stuckLine = "The Mac can’t sleep (SleepDisabled=1)"
     public let stuckResetAction = "Restore sleep"
-    public let stuckReinstallAction = "reinstall permission"
+    public let stuckReinstallAction = "Reinstall permission"
     public var stuckDoctorNote: String {
         "\(stuckLine): \(app) set it to 1, but the sudoers rule no longer answers to reset it to 0. Open \(app) and click “\(stuckResetAction)”."
     }
@@ -194,7 +194,7 @@ public struct English: Localization {
 
     // MARK: Countdown panel
 
-    public func countdownTitle(pending: Bool) -> String { pending ? "GOING TO SLEEP" : "SHUTTING DOWN" }
+    public func countdownTitle(pending: Bool) -> String { pending ? "Going to sleep" : "Shutting down" }
 
     public func countdownSpoken(secondsLeft: Int, pending: Bool) -> String {
         "\(pending ? "Sleeping" : "Shutting down") in \(secondsLeft) \(plural(secondsLeft, "second", "seconds"))"
@@ -488,8 +488,8 @@ public struct English: Localization {
 
     public func endActionSelectorLabel(_ action: EndAction) -> String {
         switch action {
-        case .shutdown: "SHUT DOWN"
-        case .sleep: "SLEEP"
+        case .shutdown: "Shut Down"
+        case .sleep: "Sleep"
         }
     }
 
@@ -534,7 +534,7 @@ public struct English: Localization {
 
     // MARK: Manual hold
 
-    public let manualHoldLegend = "Keep awake"
+    public let manualHoldBadge = "Keep awake"
 
     public func manualHoldAccessibility(remaining: String?) -> String {
         remaining.map { "keep awake, \($0) left" } ?? "keep awake until turned off"
@@ -565,6 +565,14 @@ public struct English: Localization {
         case .claudeCode: "CLAUDE"
         case .codex: "CODEX"
         case .other: "OTHER"
+        }
+    }
+
+    public func agentKindMark(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claudeCode: "Claude"
+        case .codex: "Codex"
+        case .other: "Other"
         }
     }
 
@@ -668,6 +676,8 @@ public struct English: Localization {
         }
     }
 
+    public let endActionRowLabel = "Action"
+
     public func configHelp(_ key: ConfigKey) -> String? {
         switch key {
         case .grace: "Time with no agent at work before the 60 s countdown starts."
@@ -755,9 +765,6 @@ public struct English: Localization {
         let waits = action == .sleep ? "sleep waits" : "the shutdown waits"
         return "\(count) \(plural(count, "session", "sessions")) in an unknown state: \(plural(count, "keeps", "keep")) nothing awake, \(waits)"
     }
-
-    public let clockHourAccessibility = "Hour"
-    public let clockMinuteAccessibility = "Minutes"
 
     public func configEntryPlaceholder(_ key: ConfigKey) -> String {
         key == .extraClaudeRoots ? "folder path" : "command name"

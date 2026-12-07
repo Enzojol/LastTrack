@@ -2,8 +2,7 @@ import AppKit
 import LastTrackCore
 import SwiftUI
 
-/// The menu-bar glyph, after the board: one 18 pt template image, a display window with level
-/// bars. The bars lie flat when nobody works and stand up while agents work; a session waiting for
+/// The menu-bar glyph: one 18 pt template image, a rounded window with level bars. The bars lie flat when nobody works and stand up while agents work; a session waiting for
 /// you shows pause bars; a closed-lid slab sits under the window while the lid switch holds the
 /// Mac awake; a power ring bites into the corner when the shutdown is armed; during the countdown
 /// the window fills in. macOS tints it for light and dark menu bars.
@@ -22,7 +21,7 @@ public enum MenuBarGlyph: Equatable, Sendable {
     case armed(Content)
     case countdown
 
-    /// The still pose of the three bars, from the board.
+    /// The still pose of the three bars.
     public static let stillLevels = [2, 4, 3]
 
     /// Priority as `BarItemState`: countdown, armed, lid held, working, waiting, idle. `frame`
@@ -94,7 +93,7 @@ public enum MenuBarGlyph: Equatable, Sendable {
         case .countdown:
             context.saveGState()
             knockOutRing(context)
-            // The window filled in, the countdown's draining rule cut out of the fill.
+            // The window filled in, a short bar cut out of the fill.
             let frame = CGRect(x: 1, y: 2, width: 16, height: 11)
             let path = CGMutablePath()
             path.addRoundedRect(in: frame, cornerWidth: 2.9, cornerHeight: 2.9)
@@ -106,7 +105,7 @@ public enum MenuBarGlyph: Equatable, Sendable {
         }
     }
 
-    /// The display window: a rounded frame, 14.5 x 9.5 at `y`, and what it shows.
+    /// The window: a rounded frame, 14.5 x 9.5 at `y`, and what it shows.
     private func window(_ context: CGContext, y: CGFloat, content: Content) {
         context.addPath(CGPath(roundedRect: CGRect(x: 1.75, y: y, width: 14.5, height: 9.5), cornerWidth: 2.2, cornerHeight: 2.2, transform: nil))
         context.strokePath()
@@ -126,7 +125,7 @@ public enum MenuBarGlyph: Equatable, Sendable {
         context.fillPath()
     }
 
-    /// Three bars 2 pt wide; a level step is about 1.3 pt, level 4 is the board's tallest bar.
+    /// Three bars 2 pt wide; a level step is about 1.3 pt, level 4 is the tallest bar.
     static func barRects(levels: [Int], baseline: CGFloat) -> [CGRect] {
         zip([4.6, 8.0, 11.4], levels).map { x, level in
             let height = 1.5 + CGFloat(max(1, min(4, level)) - 1) * 1.33
@@ -145,7 +144,7 @@ public enum MenuBarGlyph: Equatable, Sendable {
 
     private func powerRing(_ context: CGContext) {
         // SVG: M11.3 11.3 a3.6 3.6 0 1 0 4.6 0, and the stem M13.6 10.2 v3.
-        // Half a point higher than the board, so the ring's stroke stays inside the 18 pt box.
+        // Half a point higher than that path, so the ring's stroke stays inside the 18 pt box.
         let center = CGPoint(x: 13.6, y: 13.57)
         let radius: CGFloat = 3.6
         let start = atan2(10.8 - center.y, 11.3 - center.x)

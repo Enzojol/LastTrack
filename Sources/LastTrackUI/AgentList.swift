@@ -1,22 +1,49 @@
 import LastTrackCore
 import SwiftUI
 
-/// The tracks on the display: each working session is a track with a play triangle, its name in
-/// dots and its running time in seven segments; its notes, subagents and "+ N more" are indented
-/// tracks under a dotted bracket; each session waiting for you is a paused track in amber.
-/// Scrolls past about 360 pt.
+/// The middle of the panel: the sessions, or a calm empty state while nobody is listed, then the
+/// line about sessions whose state cannot be told. The times tick once a second, and only while
+/// the panel is on screen and someone is listed (`MotionSchedule.popoverInterval`).
+struct AgentSection: View {
+    let state: PopoverState
+    let model: PanelModel
+    /// The panel is on screen: the times may tick.
+    let visible: Bool
+    var onShowApp: @MainActor @Sendable (Int32) -> Void = { _ in }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.showsAgents {
+                ClockReader(interval: MotionSchedule.popoverInterval(state, visible: visible, reduceMotion: reduceMotion)) { now in
+                    AgentList(state: state, now: now, onShowApp: onShowApp)
+                }
+            } else if let standby = model.standby {
+                EmptyState(standby: standby)
+            }
+            if let uncertain = model.uncertainLine {
+                UncertainLine(text: uncertain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The sessions at work, each with its notes, subagents and "+ N more" under it, then the sessions
+/// waiting for you. Scrolls past `maxHeight`.
 struct AgentList: View {
     let state: PopoverState
     let now: Date
     var onShowApp: @MainActor @Sendable (Int32) -> Void = { _ in }
-    static let maxHeight: CGFloat = 360
+    static let maxHeight = Metrics.listMaxHeight
+
+    /// How far a hovered row's fill reaches past the text on each side, and above and below.
+    static let rowInset: CGFloat = 8
+    static let rowPadding: CGFloat = 6
 
     @Environment(\.staticRender) private var staticRender
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// When each row was first seen while this view existed, for the arrival warm-up. Rows there
-    /// from the start count as old.
-    @State private var firstSeen: [String: Date] = [:]
-    @State private var knownIDs: Set<String>?
 
     private var rowIDs: [String] {
         state.sessions.flatMap { [$0.id] + $0.children.map(\.id) } + state.waiting.map(\.id)
@@ -25,7 +52,7 @@ struct AgentList: View {
     var body: some View {
         Group {
             if staticRender {
-                // ImageRenderer cannot draw a ScrollView: show the top of the list, clipped.
+                // No scrolling in a still image: the top of the list, clipped.
                 content
                     .frame(maxHeight: Self.maxHeight, alignment: .top)
                     .clipped()
@@ -33,132 +60,155 @@ struct AgentList: View {
                 ViewThatFits(in: .vertical) {
                     content
                     ScrollView(.vertical) { content }
-                        .scrollIndicators(.never)
-                        .softBottomScrollEdge()
                 }
                 .frame(maxHeight: Self.maxHeight)
             }
         }
-        .onAppear { knownIDs = Set(rowIDs) }
-        .onChange(of: rowIDs) { _, ids in
-            guard var known = knownIDs else { knownIDs = Set(ids); return }
-            let arrived = Date()
-            for id in ids where !known.contains(id) {
-                firstSeen[id] = arrived
-                known.insert(id)
-            }
-            knownIDs = known
-        }
-    }
-
-    /// Light of a row that may have just arrived (1 once settled).
-    private func arrival(_ id: String) -> Double {
-        guard !reduceMotion, let seen = firstSeen[id] else { return 1 }
-        return Motion.arrival(age: now.timeIntervalSince(seen))
+        // The fills of hovered rows reach a little past the text, which stays aligned with the
+        // rest of the panel and keeps the panel's spacing above and below.
+        .padding(.horizontal, -Self.rowInset)
+        .padding(.vertical, -Self.rowPadding)
+        .animation(reduceMotion ? nil : .snappy, value: rowIDs)
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
             if !state.sessions.isEmpty {
                 AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.agentsSection, dryRun: false))
             }
-            ForEach(Array(state.sessions.enumerated()), id: \.element.id) { index, session in
-                TrackSeparator(first: index == 0)
-                SessionTrack(
-                    row: session, now: now, light: arrival, reduceMotion: reduceMotion,
-                    marks: RowMarks(session: session, in: state), onShowApp: onShowApp)
+            ForEach(state.sessions) { session in
+                SessionBlock(
+                    row: session, now: now, marks: RowMarks(session: session, in: state),
+                    transition: .rowFade(reduceMotion: reduceMotion), onShowApp: onShowApp)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
             if !state.waiting.isEmpty {
                 AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.waitingSection, dryRun: false))
             }
-            ForEach(Array(state.waiting.enumerated()), id: \.element.id) { index, row in
-                TrackSeparator(first: index == 0 && state.sessions.isEmpty)
-                WaitingTrack(
-                    row: row, now: now, reduceMotion: reduceMotion, marks: RowMarks(waiting: row, in: state),
-                    onShowApp: onShowApp)
-                    .opacity(arrival(row.id))
+            ForEach(state.waiting) { row in
+                WaitingBlock(row: row, now: now, marks: RowMarks(waiting: row, in: state), onShowApp: onShowApp)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// The dotted line above every top track but the first.
-private struct TrackSeparator: View {
-    let first: Bool
-
-    var body: some View {
-        if !first {
-            DottedRule(color: Palette.vfd.opacity(0.16))
-                .padding(.top, 7)
-                .padding(.bottom, 8)
-        }
-    }
-}
-
-/// Glyph column, name, time: the board's 16 pt | 1fr | auto grid with 6 pt gaps.
-private struct TrackRow<Glyph: View, Name: View, Time: View>: View {
-    var height: CGFloat = 23
-    /// Top-aligned rows keep the glyph and the time on the first line when the name column
-    /// takes two lines.
-    var topAligned = false
-    @ViewBuilder let glyph: () -> Glyph
+/// The columns of a session's first line: the status mark, the name, the time.
+private struct RowLayout<Mark: View, Name: View, Time: View>: View {
+    @ViewBuilder let mark: () -> Mark
     @ViewBuilder let name: () -> Name
     @ViewBuilder let time: () -> Time
 
     var body: some View {
-        if topAligned {
-            HStack(alignment: .top, spacing: 6) {
-                glyph().frame(width: 16, height: 10).padding(.top, 4)
-                name().frame(maxWidth: .infinity, alignment: .leading)
-                time()
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            mark().frame(width: StatusMark.width)
+            name().frame(maxWidth: .infinity, alignment: .leading)
+            time()
+        }
+        .padding(.vertical, AgentList.rowPadding)
+        .frame(minHeight: Metrics.rowHeight)
+        // A minimum-height frame is flexible: keep a two-line row from being squeezed into one.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The small mark before a session's name: a green dot while it works, an orange pause sign while
+/// it waits for you, so the shape tells them apart as well as the colour.
+private struct StatusMark: View {
+    let waiting: Bool
+
+    static let width: CGFloat = 12
+    static let dot: CGFloat = 7
+
+    var body: some View {
+        Group {
+            if waiting {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Tone.caution)
+            } else {
+                Circle()
+                    .fill(Tone.working)
+                    .frame(width: Self.dot, height: Self.dot)
+                    // Centred on the capitals of the 13 pt name beside it.
+                    .alignmentGuide(.firstTextBaseline) { dimensions in dimensions[VerticalAlignment.center] + 4.5 }
             }
-            .padding(.vertical, 3)
-            .frame(minHeight: height)
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            HStack(alignment: .center, spacing: 6) {
-                glyph().frame(width: 16, height: 10)
-                name().frame(maxWidth: .infinity, alignment: .leading)
-                time()
-            }
-            .frame(minHeight: height)
-            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A session's name with its mark (tool, folder) after it; the name gives way first.
+private struct NameLine: View {
+    let name: String
+    let marks: RowMarks
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(name)
+                .font(.rowName)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            marks.view
         }
     }
 }
 
-/// The time column: the elapsed time since `since` in seven segments, with its afterglow.
-private struct ElapsedSegments: View {
+/// A running time that counts with a rolling digit change.
+private struct ElapsedText: View {
     let since: Date
     let now: Date
-    let height: CGFloat
-    let unitSize: CGFloat
-    let reduceMotion: Bool
+    var font: Font = .rowTime
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let change = Motion.elapsedChange(since: since, now: now)
-        SegmentTime(
-            text: change.current, previous: reduceMotion ? nil : change.previous, age: change.age, height: height,
-            unitSize: unitSize)
+        let text = ElapsedFormatter.string(from: since, to: now)
+        Text(text)
+            .font(font)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
             .fixedSize()
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : .snappy, value: text)
     }
 }
 
-private struct ChildBracket: View {
+/// A line under a session (a note, a subagent, "+ N more"), set in under the name behind a small
+/// turn arrow, with its own time when it has one.
+private struct ChildLine<Time: View>: View {
+    let text: String
+    var lineLimit = 1
+    @ViewBuilder let time: () -> Time
+
     var body: some View {
-        BracketGlyph()
-            .frame(width: 16, alignment: .leading)
-            .offset(x: 5, y: -3)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.childLine)
+                .foregroundStyle(.secondary)
+                .lineLimit(lineLimit)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            time()
+        }
+        .padding(.leading, Metrics.childIndent)
+        .padding(.vertical, 2)
     }
 }
 
-private struct SessionTrack: View {
+private struct SessionBlock: View {
     let row: PopoverState.SessionRow
     let now: Date
-    let light: (String) -> Double
-    let reduceMotion: Bool
     let marks: RowMarks
+    let transition: AnyTransition
     let onShowApp: @MainActor @Sendable (Int32) -> Void
 
     /// The profile and the process-only note first, then the parts of `SessionRow.note`, in its order.
@@ -170,131 +220,133 @@ private struct SessionTrack: View {
         ].compactMap { $0 }
     }
 
+    private var hasLinesUnder: Bool {
+        !noteParts.isEmpty || !row.children.isEmpty || row.hiddenChildrenLabel != nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TrackRow {
-                PlayGlyph()
+            RowLayout {
+                StatusMark(waiting: false)
             } name: {
-                HStack(spacing: 6) {
-                    DisplayText(text: row.name, size: 14, weight: 700)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(1)
-                    marks.view
-                }
+                NameLine(name: row.name, marks: marks)
             } time: {
-                ElapsedSegments(since: row.since, now: now, height: 17, unitSize: 11.5, reduceMotion: reduceMotion)
+                ElapsedText(since: row.since, now: now)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(marks.spoken(row.accessibilityLabel(now: now)))
             .ownerAppAction(pid: row.pid, onShowApp: onShowApp)
-            .opacity(light(row.id))
 
-            // The note's parts (suspended, background commands, idle commands) as dim tracks of
-            // their own, as the board draws "1 background command".
+            // The row's label already says the notes.
             ForEach(noteParts, id: \.self) { part in
-                DisplayText(text: part, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 22)
-                    .padding(.vertical, 3)
-                    .frame(minHeight: 21)
-                    // A minimum-height frame is flexible: without this, a list under height
-                    // pressure squeezes a two-line note into one line's height.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .overlay(alignment: .topLeading) { ChildBracket().padding(.top, 9) }
+                ChildLine(text: part, lineLimit: 2) { EmptyView() }
                     .accessibilityHidden(true)
             }
 
             ForEach(row.children) { child in
-                TrackRow(height: 21) {
-                    ChildBracket()
-                } name: {
-                    DisplayText(text: child.name, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(child.name)
-                } time: {
-                    ElapsedSegments(since: child.since, now: now, height: 13, unitSize: 10.5, reduceMotion: reduceMotion)
+                ChildLine(text: child.name) {
+                    ElapsedText(since: child.since, now: now, font: .childLine.monospacedDigit())
                 }
+                .help(child.name)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(L10n.current.childAccessibility(
                     name: child.name, elapsed: ElapsedFormatter.string(from: child.since, to: now)))
-                .opacity(light(child.id))
+                .transition(transition)
             }
 
             if let more = row.hiddenChildrenLabel {
-                TrackRow(height: 21) {
-                    ChildBracket()
-                } name: {
-                    DisplayText(text: more, size: 13, weight: 600, color: Palette.vfdDim, blur: 4)
-                        .lineLimit(1)
-                } time: {
-                    EmptyView()
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(L10n.current.moreChildrenAccessibility(row.hiddenChildCount))
+                ChildLine(text: more) { EmptyView() }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.current.moreChildrenAccessibility(row.hiddenChildCount))
             }
         }
+        .padding(.bottom, hasLinesUnder ? AgentList.rowPadding : 0)
+        .padding(.horizontal, AgentList.rowInset)
         .ownerAppClick(pid: row.pid, tooltip: RowMarks.tooltip(name: row.name, cwd: row.cwd), onShowApp: onShowApp)
     }
 }
 
-private struct WaitingTrack: View {
+/// A session waiting for you: the name, and under it the words in orange.
+private struct WaitingBlock: View {
     let row: PopoverState.WaitingRow
     let now: Date
-    let reduceMotion: Bool
     let marks: RowMarks
     let onShowApp: @MainActor @Sendable (Int32) -> Void
 
-    private var name: some View {
-        HStack(spacing: 6) {
-            DisplayText(text: row.name, size: 14, weight: 700)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(1)
-            marks.view
-        }
-    }
-
-    private var tag: some View {
-        DisplayText(
-            text: PopoverState.WaitingRow.detail, size: 12.5, weight: 600, color: Palette.amber, glowColor: Palette.amberGlow)
-            .lineLimit(1)
-            .fixedSize()
-    }
-
     var body: some View {
-        TrackRow(topAligned: true) {
-            PauseGlyph(opacity: reduceMotion ? 1 : Motion.breathe(now: now))
+        RowLayout {
+            StatusMark(waiting: true)
         } name: {
-            VStack(alignment: .leading, spacing: 3) {
-                // The board sets the words after the name; when both do not fit, they go under it.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        name.fixedSize()
-                        tag
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        name
-                        tag
-                    }
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                NameLine(name: row.name, marks: marks)
+                Text(PopoverState.WaitingRow.detail)
+                    .font(.detailLine)
+                    .foregroundStyle(Tone.caution)
+                    .lineLimit(1)
                 if !marks.noteLines.isEmpty {
-                    DisplayText(text: marks.noteLines.joined(separator: " · "), size: 12.5, weight: 600, color: Palette.vfdDim, blur: 4)
+                    Text(marks.noteLines.joined(separator: " · "))
+                        .font(.detailLine)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
             }
         } time: {
-            ElapsedSegments(since: row.since, now: now, height: 17, unitSize: 11.5, reduceMotion: reduceMotion)
+            ElapsedText(since: row.since, now: now)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(marks.spoken(L10n.current.waitingAccessibility(
             name: row.name, elapsed: ElapsedFormatter.string(from: row.since, to: now))))
         .ownerAppAction(pid: row.pid, onShowApp: onShowApp)
+        .padding(.horizontal, AgentList.rowInset)
         .ownerAppClick(pid: row.pid, tooltip: RowMarks.tooltip(name: row.name, cwd: row.cwd), onShowApp: onShowApp)
+    }
+}
+
+/// Nobody listed: one symbol, whether the Mac can sleep, and what the panel is for.
+private struct EmptyState: View {
+    let standby: PanelModel.Standby
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: standby.canSleep == nil ? "terminal" : "moon.zzz")
+                .font(.system(size: 22))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            if let canSleep = standby.canSleep {
+                Text(canSleep)
+                    .font(.rowName)
+                    .foregroundStyle(.primary)
+            }
+            Text(standby.invite)
+                .font(.detailLine)
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Live sessions whose state cannot be told: they keep nothing awake.
+private struct UncertainLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "questionmark.circle")
+                .frame(width: StatusMark.width)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.detailLine)
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
     }
 }
 
@@ -302,7 +354,7 @@ private struct WaitingTrack: View {
 /// Code folder when several are, and whether it is watched by its process only. Decided here so the
 /// tests can check it without drawing.
 struct RowMarks: Equatable {
-    /// "CODEX", in the display's manner; nil unless `PopoverState.showsToolBadges`.
+    /// The tool's short name; nil unless `PopoverState.showsToolBadges`.
     var badge: String?
     /// The tool, spoken: "Codex"; nil without a badge.
     var toolName: String?
@@ -312,7 +364,7 @@ struct RowMarks: Equatable {
 
     init(kind: AgentKind, source: SessionSource, profile: String?, in state: PopoverState) {
         let strings = L10n.current
-        badge = state.showsToolBadges ? strings.agentKindBadge(kind) : nil
+        badge = state.showsToolBadges ? strings.agentKindMark(kind) : nil
         toolName = state.showsToolBadges ? strings.agentKindName(kind) : nil
         self.profile = state.showsProfiles ? profile : nil
         processOnly = source == .process
@@ -327,12 +379,12 @@ struct RowMarks: Equatable {
         self.init(kind: waiting.kind, source: .sessionFile, profile: waiting.profile, in: state)
     }
 
-    /// The dim line under the name: "watched by its process".
+    /// The line under the name: "watched by its process".
     var noteLines: [String] {
         processOnly ? [L10n.current.processOnlyNote] : []
     }
 
-    /// The one mark after the name. With both a tool and a folder it reads "CLAUDE · work" (the
+    /// The one mark after the name. With both a tool and a folder it reads "Claude · work" (the
     /// default folder adds nothing), so the session's name, the row's main information, keeps the
     /// room; a folder is the owner's own name and is cut to `maxMarkLength`.
     var shown: String? {
@@ -361,7 +413,7 @@ struct RowMarks: Equatable {
     }
 
     @ViewBuilder var view: some View {
-        if let shown { ToolMark(text: shown) }
+        if let shown { MarkCapsule(text: shown) }
     }
 
     /// The row's VoiceOver label with the tool, the profile and the process-only note added.
@@ -378,23 +430,21 @@ struct RowMarks: Equatable {
     }
 }
 
-/// A row's tool, framed like a legend but never lit: it names, it does not signal.
-struct ToolMark: View {
+/// A row's tool or folder in a quiet capsule: it names, it does not signal.
+private struct MarkCapsule: View {
     let text: String
 
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         Text(text)
-            .font(Typeface.label.font(size: 10, weight: 600))
-            .tracking(0.8)
-            .foregroundStyle(Palette.vfdDim)
+            .font(.rowMark)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .fixedSize()
-            .padding(.top, 2)
-            .padding(.bottom, 1)
-            .padding(.horizontal, 4)
-            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Tube.green.ghost(contrast).opacity(2.4), lineWidth: 1))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Tone.quietFill(opaque: reduceTransparency)))
             .accessibilityHidden(true)
     }
 }
@@ -417,36 +467,27 @@ private extension View {
     }
 }
 
-/// A click anywhere on a session's track brings its application to the front; the track lights
-/// faintly under the pointer, and its tooltip names the project folder.
+/// A click anywhere on a session brings its application to the front; the session takes a quiet
+/// rounded fill under the pointer, and its tooltip names the project folder.
 private struct OwnerAppClick: ViewModifier {
     let pid: Int32
     let tooltip: String
     let onShowApp: @MainActor @Sendable (Int32) -> Void
 
     @State private var hovering = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         content
             .background {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Palette.vfd.opacity(hovering ? 0.07 : 0))
-                    .padding(.horizontal, -4)
+                if hovering {
+                    RoundedRectangle(cornerRadius: Metrics.rowRadius, style: .continuous)
+                        .fill(Tone.quietFill(opaque: reduceTransparency))
+                }
             }
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: Metrics.rowRadius, style: .continuous))
             .onHover { hovering = $0 && pid > 0 }
             .onTapGesture { if pid > 0 { onShowApp(pid) } }
             .help(tooltip)
-    }
-}
-
-private extension View {
-    /// The soft scroll edge exists from macOS 26; older systems keep the plain edge.
-    @ViewBuilder func softBottomScrollEdge() -> some View {
-        if #available(macOS 26, *) {
-            scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            self
-        }
     }
 }

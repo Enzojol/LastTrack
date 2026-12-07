@@ -3,14 +3,16 @@ import LastTrackCore
 import LastTrackUI
 import SwiftUI
 
-/// A plain window whose whole content is one of the panel's plates: the title bar is transparent
-/// and drawn over, so the window reads as the front panel's own, not a stock sheet.
+/// A standard titled window with a normal title bar, holding one SwiftUI view: the Settings window
+/// and the clock chooser. It is made once and shown again on the next call.
 @MainActor
-final class PlateWindow {
+final class TitledWindow {
     private var window: NSWindow?
 
     var isVisible: Bool { window?.isVisible ?? false }
 
+    /// Shows the window with `content`. A `size.height` of 0 asks for the content's own height;
+    /// any other height is cut to fit the screen.
     func show(title: String, size: NSSize, resizable: Bool = false, content: () -> some View) {
         let window = window ?? make(size: size, resizable: resizable)
         self.window = window
@@ -18,8 +20,8 @@ final class PlateWindow {
         if window.contentView == nil || !window.isVisible {
             let host = NSHostingView(rootView: content())
             window.contentView = host
-            // A height of 0 asks for the content's own height.
-            window.setContentSize(size.height > 0 ? size : NSSize(width: size.width, height: host.fittingSize.height))
+            let height = size.height > 0 ? min(size.height, Self.roomOnScreen) : host.fittingSize.height
+            window.setContentSize(NSSize(width: size.width, height: height))
             window.center()
         }
         NSApp.activate()
@@ -31,17 +33,21 @@ final class PlateWindow {
         window?.contentView = nil
     }
 
+    /// The height a window may take on the main screen, leaving room for the menu bar and title bar.
+    private static var roomOnScreen: CGFloat {
+        (NSScreen.main?.visibleFrame.height ?? 800) - 60
+    }
+
     private func make(size: NSSize, resizable: Bool) -> NSWindow {
-        var style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView]
+        var style: NSWindow.StyleMask = [.titled, .closable]
         if resizable { style.insert(.resizable) }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace]
-        window.minSize = NSSize(width: size.width, height: 320)
-        window.maxSize = NSSize(width: size.width, height: 4000)
+        if resizable {
+            window.minSize = NSSize(width: size.width, height: 320)
+            window.maxSize = NSSize(width: size.width, height: 4000)
+        }
         return window
     }
 }

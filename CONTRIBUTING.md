@@ -22,7 +22,7 @@ The `Makefile` wraps the same commands and the other scripts; `make help` lists 
 | `make test` | `swift test` |
 | `make app` | `scripts/build-app.sh` (`CODESIGN_IDENTITY` and `NOTARIZE` are read from the environment, see the script header) |
 | `make preview` | `scripts/preview.sh`: renders the popover from sample data to `build/preview.png` |
-| `make screenshots` | `scripts/make-screenshots.sh`: renders the README screenshots and the animation from the built app into `docs/images` (needs `make app` and python3 with Pillow) |
+| `make screenshots` | `scripts/make-screenshots.sh`: captures the README screenshots and the animation from the built app on screen into `docs/images` (needs `make app`, python3 with Pillow, a screen and Screen Recording permission for the terminal) |
 | `make check-version` | `scripts/check-version.sh`: fails when the bundle or the CLI disagree with the version in the source |
 | `make release-zip` | `scripts/release.sh`: `dist/LastTrack-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
 | `make install`, `make uninstall` | `scripts/install.sh`, `scripts/uninstall.sh`, with flags passed as `ARGS=...` |
@@ -78,14 +78,14 @@ The rules of the design: the policy is pure (no clock, no I/O); everything that 
 
 ## Adding a language
 
-Every string people see, in the app and in the client, lives in `Sources/LastTrackCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no string resources; its only resources are the icon and the interface fonts). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
+Every string people see, in the app and in the client, lives in `Sources/LastTrackCore/Localization/`, written as Swift code rather than `.strings` files (the app bundle carries no string resources; its only resource is the icon). `Localization.swift` is a protocol with one member per string, and each language is one struct that conforms to it: `English.swift` is the base, `French.swift` the second. The protocol has no default implementations, so a missing translation does not compile.
 
 To add a language:
 
 1. Copy `English.swift` to `<Language>.swift` in the same folder, rename the struct, and translate every member. Plural rules and typography belong in that file too; `French.swift` shows how (singular for 0 and 1, typographic apostrophes, no-break spaces).
 2. In `Language.swift`, add a case to `Language` whose raw value is the ISO 639-1 code, and return your struct from `strings`. Nothing else needs to change: the language resolution, the CLI, the tests and the bundle's `CFBundleLocalizations` (written by `scripts/build-app.sh`) all follow the cases of `Language`.
 3. Run `swift test`. `LocalizationTests` checks every language: it fails on a blank string, on a straight apostrophe, and on a string left identical to English (words that are the same in every language, such as command names, are listed in `everyConstantIsTranslated`; add yours there if a word really does not change).
-4. Look at the result: `LASTTRACK_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, `swift run LastTrackApp --render-review <folder>` draws every popover state, the countdown panel and the menu-bar glyphs in each language and appearance, and `LASTTRACK_LANGUAGE=<code> .build/debug/lasttrack --help` shows the client. Check that nothing is cut off, and that the display face draws every character of the language (`FrontPanelTests` checks the strings it knows of).
+4. Look at the result: `LASTTRACK_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, `swift run LastTrackApp --render-review <folder>` draws every popover state, the countdown panel and the menu-bar glyphs in each language and appearance, and `LASTTRACK_LANGUAGE=<code> .build/debug/lasttrack --help` shows the client. Check that nothing is cut off.
 5. Do not translate machine-readable output: JSON keys, state codes, exit codes and log lines are a stable contract, and `--json` replies stay in English.
 6. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`.
 

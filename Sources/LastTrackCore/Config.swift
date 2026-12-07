@@ -66,7 +66,7 @@ public enum ConfigKey: String, CaseIterable, Codable, Sendable {
 
     public var defaultValue: ConfigValue { value(in: .defaults) }
 
-    /// The printed label (window) and the label of `config list`, in the current language.
+    /// The label in the Settings window and in `config list`, in the current language.
     public var title: String { L10n.current.configTitle(self) }
     /// One line under the label in the window, in the current language; nil when the label says it all.
     public var help: String? { L10n.current.configHelp(self) }
@@ -201,7 +201,7 @@ public enum ConfigKey: String, CaseIterable, Codable, Sendable {
 public enum ConfigSection: String, CaseIterable, Sendable {
     case endAction, power, notifications, agents, general
 
-    /// Stamped upper-case label, in the current language.
+    /// The section name, in the current language (written in capitals; the window shows it in sentence case).
     public var title: String { L10n.current.configSectionTitle(self) }
 
     public var keys: [ConfigKey] { ConfigKey.allCases.filter { $0.section == self } }

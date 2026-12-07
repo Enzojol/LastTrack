@@ -218,7 +218,7 @@ public struct PopoverState: Equatable, Sendable {
     public var endAction: EndAction
     /// A countdown runs: the selector cannot move.
     public var endActionLocked: Bool
-    /// The manual hold while active: its own lit legend with the time left. Nil otherwise.
+    /// The manual hold while active: its own badge with the time left. Nil otherwise.
     public var manualHold: ManualHoldDisplay?
     /// Notifications are off and the hint was not dismissed: one quiet line offers to turn them on.
     public var showsNotificationHint: Bool
@@ -228,7 +228,7 @@ public struct PopoverState: Equatable, Sendable {
     public var showsProfiles: Bool
     /// The display assertion is held (`Settings.keepDisplayOn`).
     public var displayHeld: Bool
-    /// Live sessions whose state cannot be told (`Snapshot.uncertainCount`): a line on the display
+    /// Live sessions whose state cannot be told (`Snapshot.uncertainCount`): a line on the panel
     /// says they keep nothing awake and hold the end action off.
     public var uncertainCount: Int
 
@@ -344,7 +344,7 @@ public struct PopoverState: Equatable, Sendable {
         }
     }
 
-    /// On the display while some live session cannot be judged; nil when none.
+    /// On the panel while some live session cannot be judged; nil when none.
     public var uncertainLine: String? {
         uncertainCount > 0 ? L10n.current.uncertainDisplayLine(uncertainCount, action: endAction) : nil
     }

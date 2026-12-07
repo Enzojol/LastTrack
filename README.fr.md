@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Last Track : l'icône de l'app, le logotype, et un afficheur façon chaîne hi-fi qui liste trois agents au travail avec leurs durées" width="830">
+  <img src="docs/images/banner.png" alt="Last Track : sur un fond indigo, l'icône de l'app, trois barres qui montent dont la dernière est orange, le logotype et une phrase sur ce que fait l'app, à côté d'une carte en verre dépoli qui montre trois agents au travail et un badge Shutdown" width="830">
 </p>
 
 # Last Track
@@ -9,35 +9,35 @@
 **Une app de barre de menus pour macOS qui montre quels agents de code travaillent en ce moment (Claude Code, Codex et d'autres outils d'agent), garde le Mac éveillé pendant qu'ils travaillent, et peut l'éteindre ou le mettre en veille quand le dernier a fini.**
 
 <p align="center">
-  <img src="docs/images/popover-dark-fr.png" alt="Le menu en mode sombre : un afficheur à points qui liste cinq agents au travail comme des pistes, étiquetées Claude, Codex et Autre, avec des durées en sept segments, une session en attente en ambre, et deux interrupteurs à glissière en dessous, le premier avec un sélecteur Extinction ou Veille" width="320">
-  <img src="docs/images/popover-light-fr.png" alt="Le même menu en mode clair, sur une façade en aluminium" width="320">
+  <img src="docs/images/popover-dark-fr.png" alt="Le menu en mode sombre, sur le Liquid Glass du système : un titre avec le nombre d'agents au travail, des pastilles Capot fermé et Extinction, les sessions au travail en lignes simples avec un point vert, leurs sous-agents et leurs durées en dessous, une session en attente avec des barres de pause orange, et deux interrupteurs, le premier avec un sélecteur Éteindre ou Veille" width="320">
+  <img src="docs/images/popover-light-fr.png" alt="Le même menu en mode clair" width="320">
 </p>
 
 ## Ce que ça fait
 
-**Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part viennent après, comme des pistes en pause, en ambre. Les sessions Codex sont lues dans les fichiers de Codex, et les autres outils d'agent (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp et les noms que vous ajoutez) sont suivis par leur processus. Un clic sur une ligne amène au premier plan le terminal ou l'éditeur qui la fait tourner.
+**Voir qui travaille.** L'icône de la barre de menus indique combien d'agents travaillent. Le menu liste uniquement les sessions au travail, avec en dessous les sous-agents et les agents de workflow en cours, les commandes lancées en arrière-plan, et depuis combien de temps chacun tourne. Les sessions qui attendent une réponse de votre part viennent après, avec des barres de pause orange. Les sessions Codex sont lues dans les fichiers de Codex, et les autres outils d'agent (Gemini CLI, opencode, aider, GitHub Copilot CLI, cursor-agent, goose, amp et les noms que vous ajoutez) sont suivis par leur processus. Un clic sur une ligne amène au premier plan le terminal ou l'éditeur qui la fait tourner.
 
-**Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous 15 %, quand le Mac chauffe, ou au bout de 12 heures d'affilée (de 1 à 72, ou sans limite). Sans aucun agent, « Maintenir éveillé » dans le menu du panneau garde le Mac éveillé 1, 2, 4 ou 8 heures, jusqu'à une heure donnée, ou jusqu'à ce que vous l'arrêtiez ; il s'allume sur l'afficheur avec le temps restant, compte comme du travail pour tous les maintiens et pour une action de fin armée, et s'oublie au redémarrage de l'app. Deux options à votre goût : garder l'écran allumé pendant que des agents travaillent (désactivé), et verrouiller l'écran quand le capot se ferme pendant le maintien capot fermé, sans écran externe (activé).
+**Garder le Mac éveillé.** Tant que des agents travaillent, et 60 secondes après, l'app empêche macOS de passer en veille automatique. Cela ne demande aucune autorisation et c'est activé par défaut. Un deuxième interrupteur garde le Mac en marche capot fermé, soit seulement pendant que des agents travaillent, soit jusqu'à ce que vous le coupiez. Il se relâche tout seul quand la batterie passe sous 15 %, quand le Mac chauffe, ou au bout de 12 heures d'affilée (de 1 à 72, ou sans limite). Sans aucun agent, « Maintenir éveillé » dans le menu du panneau garde le Mac éveillé 1, 2, 4 ou 8 heures, jusqu'à une heure donnée, ou jusqu'à ce que vous l'arrêtiez ; il apparaît en pastille avec le temps restant, compte comme du travail pour tous les maintiens et pour une action de fin armée, et s'oublie au redémarrage de l'app. Deux options à votre goût : garder l'écran allumé pendant que des agents travaillent (désactivé), et verrouiller l'écran quand le capot se ferme pendant le maintien capot fermé, sans écran externe (activé).
 
 **Fermer boutique après le dernier.** Un troisième interrupteur éteint le Mac quand tous les agents ont fini. Il n'est jamais armé au lancement. Quand le dernier agent est resté inactif pendant un délai de grâce (2 minutes par défaut), un panneau avec un son et un grand bouton d'annulation compte 60 secondes, puis macOS reçoit une demande d'extinction normale, qui laisse les apps proposer d'enregistrer. Un sélecteur à côté de l'interrupteur lui fait mettre le Mac en veille à la place : même délai de grâce, même compte à rebours, aucune fenêtre d'automatisation. Dans les deux cas il agit une seule fois, et l'interrupteur est coupé ensuite.
 
-**Prévenir quand ça compte.** Une fois les notifications activées dans les Réglages, l'app peut vous dire quand tous les agents ont fini, quand une session vous attend depuis 30 secondes, quand le maintien capot fermé se relâche, et quand un garde-fou arrête le compte à rebours. Chacune a son propre interrupteur ; une notification nomme le dossier du projet, jamais la conversation, et même ce nom peut être masqué. Tous les réglages sont dans une fenêtre Réglages dessinée dans le même style de façade, et dans `lasttrack config`.
+**Prévenir quand ça compte.** Une fois les notifications activées dans les Réglages, l'app peut vous dire quand tous les agents ont fini, quand une session vous attend depuis 30 secondes, quand le maintien capot fermé se relâche, et quand un garde-fou arrête le compte à rebours. Chacune a son propre interrupteur ; une notification nomme le dossier du projet, jamais la conversation, et même ce nom peut être masqué. Tous les réglages sont dans la fenêtre Réglages, un formulaire groupé standard, et dans `lasttrack config`.
 
 <p align="center">
-  <img src="docs/images/manual-hold-fr.png" alt="Le menu quand personne ne travaille, avec un témoin allumé, Maintenir éveillé 1 h 59, sous les trois autres témoins ; la ligne du bas dit que la veille est empêchée, maintenu éveillé à la main" width="280">
-  <img src="docs/images/settings-fr.png" alt="La fenêtre Réglages, dans le même style de façade : sélecteur de l'action de fin, délai de grâce, seuil de batterie, durée maximale capot fermé, interrupteurs, notifications et leurs choix, autres commandes d'agent, autres dossiers Claude Code, son du compte à rebours et langue" width="280">
+  <img src="docs/images/manual-hold-fr.png" alt="Le menu quand personne ne travaille : une pastille Maintenir éveillé 1 h 59 sous le titre, une invitation à lancer un agent de code, les deux interrupteurs désactivés, et une ligne en bas qui dit que la veille est empêchée, maintenu éveillé à la main" width="280">
+  <img src="docs/images/settings-fr.png" alt="La fenêtre Réglages, un formulaire groupé : l'action de fin et l'attente avant le compte à rebours, veille et énergie, notifications et leurs interrupteurs, agents (autres commandes et autres dossiers Claude Code), son du compte à rebours et langue" width="280">
 </p>
 
 Un client en ligne de commande, `lasttrack`, et une skill Claude Code permettent à un agent de lire le même état et d'actionner les mêmes interrupteurs.
 
 ## L'apparence
 
-Le menu est dessiné comme la façade d'une mini-chaîne hi-fi du milieu des années 2000 : les agents au travail défilent comme des pistes sur un afficheur fluorescent bleu-vert avec des durées en sept segments, au-dessus d'interrupteurs à glissière avec leurs voyants, sur une façade en aluminium (graphite en mode sombre). Le texte est composé en Doto et Barlow Semi Condensed, polices fournies avec l'app sous SIL Open Font License 1.1. Rien ne bouge quand personne ne travaille, et les animations suivent le réglage Réduire les animations.
+L'app a l'allure d'une app Mac ordinaire. Sous macOS 26, le menu repose sur le Liquid Glass du système, avec SF Pro, des symboles SF, les interrupteurs du système et un sélecteur Éteindre ou Veille. Les agents au travail sont de simples lignes avec un point vert, ceux qui attendent ont des barres de pause orange ; l'orange signale la prudence (armé, compte à rebours, attente, avertissements). Avant macOS 26, la même disposition utilise les matériaux du système. Rien ne bouge quand personne ne travaille, et les animations suivent le réglage Réduire les animations.
 
 <p align="center">
-  <img src="docs/images/popover-motion.gif" alt="Deux secondes du menu pendant que des agents travaillent : les barres de niveau bougent, le signe pause de la session en attente respire, et la durée d'un sous-agent passe de 52 à 54 secondes" width="320">
-  <img src="docs/images/countdown-fr.png" alt="Le panneau de compte à rebours : EXTINCTION DU MAC, 43 secondes en grands chiffres ambre à sept segments, une réglette qui se vide, et une touche Annuler sur toute la largeur" width="300">
-  <img src="docs/images/countdown-sleep-fr.png" alt="Le même panneau pour l'action de fin veille : MISE EN VEILLE, 43 secondes, Annuler" width="300">
+  <img src="docs/images/popover-motion.gif" alt="Deux secondes du menu pendant que des agents travaillent : les barres d'activité du titre bougent et les durées avancent" width="320">
+  <img src="docs/images/countdown-fr.png" alt="L'alerte de compte à rebours, un panneau de verre sombre : Extinction du Mac, 43 en grand chiffre, une fine barre orange qui se vide dessous, et un bouton Annuler orange sur toute la largeur" width="300">
+  <img src="docs/images/countdown-sleep-fr.png" alt="La même alerte pour l'action de fin veille : Mise en veille du Mac, 43, Annuler" width="300">
 </p>
 
 L'icône, le logotype, les couleurs et la façon de les redessiner sont dans [docs/brand](docs/brand/README.md) (en anglais). Les images de cette page sont dessinées par l'app elle-même à partir de données d'exemple (`scripts/make-screenshots.sh`).
@@ -276,7 +276,7 @@ La documentation détaillée est en anglais.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : modules, le tick, la politique, la chaîne de sécurité.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) : quels fichiers et champs de Claude Code et de Codex sont lus, et les noms de processus surveillés.
 - [docs/TESTING.md](docs/TESTING.md) : les vérifications manuelles qui demandent votre mot de passe, votre capot ou une vraie extinction.
-- [docs/brand](docs/brand/README.md) : l'icône, le logotype, les couleurs, les polices et la façon de les redessiner.
+- [docs/brand](docs/brand/README.md) : l'icône, le logotype, les couleurs et la façon de les redessiner.
 - [CONTRIBUTING.md](CONTRIBUTING.md) et [CHANGELOG.md](CHANGELOG.md).
 
 ## Indépendance
@@ -285,4 +285,4 @@ Last Track est un projet open source indépendant. Il n'est ni affilié à Anthr
 
 ## Licence
 
-[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). Les polices fournies avec l'app (Doto, Barlow Semi Condensed, Michroma) sont sous SIL Open Font License 1.1 ; leurs licences sont dans [Resources/Fonts](Resources/Fonts), et les copies qui servent à redessiner les visuels ont les leurs dans [Assets/fonts](Assets/fonts).
+[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). L'app n'embarque aucune police. Le logotype est tracé d'après Inter, sous SIL Open Font License 1.1 ; son texte de licence est dans [Assets/fonts/Inter](Assets/fonts/Inter).

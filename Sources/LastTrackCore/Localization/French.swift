@@ -20,6 +20,10 @@ public enum FrenchTypography {
 
 private func fr(_ text: String) -> String { FrenchTypography.apply(text) }
 
+/// A no-break space written inside a string, where a number must stay with its unit or a short
+/// parenthesis must stay in one piece.
+private let nbsp = FrenchTypography.noBreakSpace
+
 /// French, complete. Vouvoiement, Mac vocabulary ("cliquez", "Réglages Système").
 public struct French: Localization {
     public init() {}
@@ -57,7 +61,7 @@ public struct French: Localization {
     public let menuAccessibility = "Menu \(app)"
     public let nobodyAtWork = "Personne au travail"
     public let standbyCanSleep = "Le Mac peut se mettre en veille."
-    public let standbyInvite = "Lancez un agent de code et il passera ici."
+    public let standbyInvite = "Lancez un agent de code et il apparaîtra ici."
 
     public func agentsAtWork(_ count: Int) -> String {
         "\(count) \(plural(count, "agent", "agents")) au travail"
@@ -155,7 +159,7 @@ public struct French: Localization {
 
     public let stuckLine = "Le Mac ne peut pas se mettre en veille (SleepDisabled=1)"
     public let stuckResetAction = "Remettre la veille"
-    public let stuckReinstallAction = "réinstaller l’autorisation"
+    public let stuckReinstallAction = "Réinstaller l’autorisation"
     public var stuckDoctorNote: String {
         fr("\(stuckLine) : \(app) l’a mis à 1, mais la règle sudoers ne répond plus pour le remettre à 0. Ouvrez \(app) et cliquez sur « \(stuckResetAction) ».")
     }
@@ -204,7 +208,7 @@ public struct French: Localization {
 
     public let consentRequested = fr("autorisation d’automatisation demandée : répondez à la fenêtre")
     public let consentDenied =
-        fr("autorisation d’automatisation refusée : veille à la place (extinction forcée si la règle sudoers est installée). Réglages Système > Confidentialité et sécurité > Automatisation")
+        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille à la place (extinction forcée si la règle sudoers est installée). Réglages Système > Confidentialité et sécurité > Automatisation")
     public let consentNotYetAskedNote =
         fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, veille à la place (extinction forcée si la règle sudoers est installée).")
     public let consentDeniedNote =
@@ -212,7 +216,7 @@ public struct French: Localization {
 
     // MARK: Countdown panel
 
-    public func countdownTitle(pending: Bool) -> String { pending ? "MISE EN VEILLE DU MAC" : "EXTINCTION DU MAC" }
+    public func countdownTitle(pending: Bool) -> String { pending ? "Mise en veille du Mac" : "Extinction du Mac" }
 
     public func countdownSpoken(secondsLeft: Int, pending: Bool) -> String {
         "\(pending ? "Veille" : "Extinction") dans \(secondsLeft) \(plural(secondsLeft, "seconde", "secondes"))"
@@ -516,8 +520,8 @@ public struct French: Localization {
 
     public func endActionSelectorLabel(_ action: EndAction) -> String {
         switch action {
-        case .shutdown: "ÉTEINDRE"
-        case .sleep: "VEILLE"
+        case .shutdown: "Éteindre"
+        case .sleep: "Veille"
         }
     }
 
@@ -562,7 +566,7 @@ public struct French: Localization {
 
     // MARK: Manual hold
 
-    public let manualHoldLegend = "Maintien éveillé"
+    public let manualHoldBadge = "Maintien éveillé"
 
     public func manualHoldAccessibility(remaining: String?) -> String {
         remaining.map { "maintien éveillé, encore \($0)" } ?? "maintien éveillé jusqu’à l’arrêt"
@@ -593,6 +597,14 @@ public struct French: Localization {
         case .claudeCode: "CLAUDE"
         case .codex: "CODEX"
         case .other: "AUTRE"
+        }
+    }
+
+    public func agentKindMark(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claudeCode: "Claude"
+        case .codex: "Codex"
+        case .other: "Autre"
         }
     }
 
@@ -697,17 +709,19 @@ public struct French: Localization {
         }
     }
 
+    public let endActionRowLabel = "Action"
+
     public func configHelp(_ key: ConfigKey) -> String? {
         switch key {
-        case .grace: "Temps sans agent au travail avant le compte à rebours de 60 s."
+        case .grace: "Temps sans agent au travail avant le compte à rebours de 60\(nbsp)s."
         case .batteryFloor: "Sur batterie sous cette charge, rien n’est maintenu éveillé (pourcentage)."
         case .waitingPatience: "Durée pendant laquelle une session qui attend votre réponse compte encore comme du travail."
-        case .lidHoldCapHours: fr("Le maintien capot fermé s’arrête après ce nombre d’heures (0 : sans limite).")
+        case .lidHoldCapHours: fr("Le maintien capot fermé s’arrête après ce nombre d’heures (0 :\(nbsp)sans\(nbsp)limite).")
         case .keepDisplayOn: "Seulement capot ouvert."
         case .lockOnLidClose: "Quand le maintien capot fermé est actif et qu’aucun écran externe n’est branché."
         case .notifications: "macOS demande l’autorisation la première fois que vous l’activez."
         case .customAgentNames: "Noms de commande à suivre par leur processus, en plus de la liste intégrée."
-        case .extraClaudeRoots: "Dossiers utilisés avec CLAUDE_CONFIG_DIR, \(Settings.maxExtraClaudeRoots) au plus."
+        case .extraClaudeRoots: "Dossiers utilisés avec CLAUDE_CONFIG_DIR, \(Settings.maxExtraClaudeRoots)\(nbsp)au\(nbsp)plus."
         case .endAction, .keepAwakeWhileWorking, .countdownSound, .notifyAllDone, .notifyWaiting, .notifyLidReleased,
              .notifyEndActionCancelled, .notificationsHideNames, .language:
             nil
@@ -786,13 +800,10 @@ public struct French: Localization {
         return fr("\(count) \(plural(count, "session", "sessions")) à l’état inconnu : \(plural(count, "ne garde", "ne gardent")) rien éveillé, \(waits)")
     }
 
-    public let clockHourAccessibility = "Heure"
-    public let clockMinuteAccessibility = "Minutes"
-
     public func configEntryPlaceholder(_ key: ConfigKey) -> String {
         key == .extraClaudeRoots ? "chemin du dossier" : "nom de commande"
     }
 
-    public let manualHoldPreventsSleepLine = fr("veille automatique empêchée : maintien éveillé manuel")
+    public let manualHoldPreventsSleepLine = fr("veille automatique empêchée : maintien manuel")
     public let showOwnerAppHint = "Met au premier plan l’app qui fait tourner cette session"
 }

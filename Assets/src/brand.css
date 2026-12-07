@@ -1,98 +1,74 @@
-/* Shared styles for the banner and the social preview. Tokens, materials and display parts of the
-   "Auto Standby" direction: a mid-2000s mini hi-fi front panel. Colours match docs/brand/README.md. */
+/* Shared styles for the banner and the social preview: the colour tokens of docs/brand/README.md,
+   Inter as the one text face, a calm colour field and the frosted-glass card that echoes the app's
+   panel. Sizes inside the card are in em, so each page sets one font size on .card to scale it. */
 
-@font-face { font-family: "Michroma"; src: url("../fonts/Michroma/Michroma-Regular.ttf"); font-weight: 400; }
-@font-face { font-family: "Doto"; src: url("../fonts/Doto/Doto-Variable.ttf"); font-weight: 100 900; }
-@font-face { font-family: "Barlow Semi Condensed"; src: url("../fonts/BarlowSemiCondensed/BarlowSemiCondensed-SemiBold.ttf"); font-weight: 600; }
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter/Inter-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+}
 
 :root {
-  --smoke: #04100f;
-  --vfd: #5bf2d4; --vfd-hot: #a6fbe9; --vfd-core: #d4fff6; --vfd-dim: rgba(91, 242, 212, .74);
-  --vfd-glow: rgba(32, 226, 186, .55); --ghost: rgba(91, 242, 212, .13);
-  --amber: #ffb340; --amber-hot: #ffd08a;
-  --alu-hi: #edeff1; --alu: #c4c8cc; --alu-lo: #8e949a;
-  --graphite: #2a2d31; --ink: #181b1f; --print: #f2f5f4; --print-2: #a3acb0;
-  --dot: "Doto", ui-monospace, Menlo, monospace;
-  --lab: "Barlow Semi Condensed", "Helvetica Neue", Arial, sans-serif;
-  --wide: "Michroma", "Helvetica Neue", Arial, sans-serif;
-  --plate-silver:
-    linear-gradient(100deg, transparent 18%, rgba(255, 255, 255, .3) 36%, transparent 54%),
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, .24) 0 1px, rgba(40, 50, 60, .05) 1px 2px, rgba(255, 255, 255, 0) 2px 3px, rgba(40, 50, 60, .035) 3px 5px),
-    linear-gradient(180deg, #eceef0 0%, #d0d4d8 42%, #bec3c8 100%);
+  --night: #131A33;
+  --indigo: #3B4A7A;
+  --white: #FFFFFF;
+  --orange: #FF9F0A;
+  --green: #30D158;
+  --ink: #1D1D1F;
+  --paper: #F5F5F7;
+  --text: "Inter", "Helvetica Neue", Arial, sans-serif;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { background: #c4c8cc; }
-body { font: 600 16px/1.3 var(--lab); color: var(--ink); -webkit-font-smoothing: antialiased; }
+html, body { background: var(--night); }
+body { font: 400 16px/1.3 var(--text); color: var(--paper); -webkit-font-smoothing: antialiased; font-optical-sizing: auto; }
 
-/* The faceplate: one sheet of brushed aluminium filling the whole image. */
-.sheet { position: relative; overflow: hidden; background: var(--plate-silver);
-  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(0, 0, 0, .28); }
-.sheet::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .35), inset 0 2px 0 rgba(255, 255, 255, .8); }
-
-/* Smoked display with its dot grid and glass reflection. */
-.vfd { position: relative; border-radius: 14px; color: var(--vfd);
+/* The colour field: indigo at the top left deepening to night, a cooler lift behind the card and a
+   warm corner at the bottom right, soft like a wallpaper out of focus. */
+.field { position: relative; overflow: hidden;
   background:
-    radial-gradient(rgba(91, 242, 212, .045) 1px, transparent 1.3px) 0 0 / 4px 4px,
-    radial-gradient(130% 90% at 50% 0%, #0c231f 0%, #051211 55%, #030a0a 100%);
-  box-shadow: inset 0 0 0 1px #000, inset 0 3px 10px #000, inset 0 -1px 0 rgba(255, 255, 255, .05), 0 1px 0 rgba(255, 255, 255, .75), 0 0 0 3px rgba(0, 0, 0, .3); }
-.vfd::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(171deg, rgba(255, 255, 255, .075) 0 26%, transparent 26.4%), linear-gradient(0deg, rgba(255, 255, 255, .03), transparent 30%); }
+    radial-gradient(70% 95% at 100% 100%, rgba(255, 159, 10, .40), rgba(255, 159, 10, 0) 70%),
+    radial-gradient(55% 75% at 94% 100%, rgba(255, 94, 98, .20), rgba(255, 94, 98, 0) 70%),
+    radial-gradient(52% 80% at 78% 0%, rgba(120, 138, 214, .55), rgba(120, 138, 214, 0) 72%),
+    radial-gradient(60% 90% at 0% 100%, rgba(19, 26, 51, .85), rgba(19, 26, 51, 0) 75%),
+    linear-gradient(160deg, var(--indigo) 0%, #2A3560 48%, var(--night) 100%); }
 
-/* Lit legends, level bars, dot-matrix text. */
-.legends { display: flex; gap: 6px; flex-wrap: wrap; }
-.lg { font: 600 13px/1 var(--lab); letter-spacing: .09em; text-transform: uppercase; padding: 4px 6px 3px;
-  border: 1px solid var(--ghost); color: rgba(91, 242, 212, .27); border-radius: 2px; }
-.lg.on { color: var(--vfd-hot); border-color: var(--vfd); text-shadow: 0 0 6px var(--vfd-glow); }
-.lg.amb { --ghost: rgba(255, 179, 64, .13); color: rgba(255, 179, 64, .3); }
-.lg.amb.on { color: var(--amber-hot); border-color: var(--amber); text-shadow: 0 0 6px rgba(255, 150, 30, .6); }
+/* The lockup on the left: icon, wordmark, then the sentence. */
+.lockup { position: absolute; }
+.lockup .mark { display: flex; align-items: center; }
+.lockup img { display: block; }
+.lockup p { color: rgba(245, 245, 247, .84); font-weight: 400; text-wrap: balance; }
 
-.eq { display: flex; gap: 3px; align-items: flex-end; height: 24px; }
-.eq i { position: relative; display: block; width: 6px; height: 24px;
-  background: radial-gradient(circle, var(--ghost) 0 1px, transparent 1.35px) 0 0 / 3px 3px; }
-.eq i::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--h, 1) * 3px);
-  background: radial-gradient(circle, var(--vfd-hot) 0 1.05px, transparent 1.4px) 0 100% / 3px 3px; filter: drop-shadow(0 0 2px var(--vfd-glow)); }
-.eq.big { height: 36px; }
-.eq.big i { width: 9px; height: 36px; background-size: 4.5px 4.5px; background-image: radial-gradient(circle, var(--ghost) 0 1.5px, transparent 2px); }
-.eq.big i::after { height: calc(var(--h, 1) * 4.5px); background-size: 4.5px 4.5px; background-image: radial-gradient(circle, var(--vfd-hot) 0 1.5px, transparent 2px); }
+/* The card: translucent light-on-dark fill, blurred backdrop, a one-pixel light rim, a large
+   corner radius and a soft shadow. */
+.card { position: absolute; padding: 1.35em 1.45em 1.5em; border-radius: 1.5em; color: var(--paper);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .17) 0%, rgba(255, 255, 255, .09) 100%);
+  -webkit-backdrop-filter: blur(1.6em) saturate(1.4); backdrop-filter: blur(1.6em) saturate(1.4);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .24), inset 0 1px 0 rgba(255, 255, 255, .22),
+    0 1.8em 3.6em rgba(8, 11, 30, .42), 0 .3em .9em rgba(8, 11, 30, .22); }
 
-.dm { font-family: var(--dot); font-weight: 700; color: var(--vfd-hot); text-shadow: 0 0 5px var(--vfd-glow); font-variation-settings: "ROND" 100, "wght" 700; }
+.card .head { display: flex; align-items: center; justify-content: space-between; }
+.card h2 { font-size: 1.2em; font-weight: 600; line-height: 1.2; letter-spacing: -.012em; color: var(--white); }
 
-/* Seven-segment time, drawn as SVG by display.js. */
-.tm { display: inline-flex; align-items: flex-end; gap: 6px; white-space: nowrap; line-height: 1; --sh: 20px; }
-.sev { display: inline-flex; gap: 3px; }
-.sev svg { height: var(--sh); width: calc(var(--sh) * .5714); overflow: visible; transform: skewX(-4deg); filter: drop-shadow(0 0 2.5px var(--vfd-glow)); }
-.sev .s { fill: var(--ghost); stroke: var(--ghost); stroke-width: .5; stroke-linejoin: round; }
-.sev .s.on { fill: var(--vfd-hot); stroke: var(--vfd-hot); }
-.tm .u { font: 900 calc(var(--sh) * .72)/1 var(--dot); color: var(--vfd-dim); text-shadow: 0 0 4px var(--vfd-glow); font-variation-settings: "ROND" 100, "wght" 900; }
+/* Three small activity bars, round-ended, on one baseline. */
+.card .bars { display: flex; align-items: flex-end; gap: .22em; height: 1.1em; }
+.card .bars i { display: block; width: .22em; border-radius: .11em; background: rgba(255, 255, 255, .88); }
+.card .bars i:nth-child(1) { height: .55em; }
+.card .bars i:nth-child(2) { height: 1.1em; }
+.card .bars i:nth-child(3) { height: .8em; }
 
-/* A track: play glyph, name, running time. */
-.trk { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; column-gap: 8px; }
-.trk .nm { font-family: var(--dot); font-weight: 900; font-size: var(--nm, 18px); line-height: 1; color: var(--vfd-hot); text-shadow: 0 0 5px var(--vfd-glow); font-variation-settings: "ROND" 100, "wght" 900;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gl.play { display: block; justify-self: center; width: 11px; height: 12px; background: var(--vfd-hot); clip-path: polygon(0 0, 100% 50%, 0 100%);
-  filter: drop-shadow(0 0 3px var(--vfd-glow)); }
+.card .badge { display: inline-flex; align-items: center; gap: .4em; margin-top: .7em; padding: .32em .75em .32em .6em;
+  border-radius: 99em; font-size: .85em; font-weight: 600; line-height: 1.2; color: var(--orange);
+  background: rgba(255, 159, 10, .16); box-shadow: inset 0 0 0 1px rgba(255, 159, 10, .26); }
+.card .badge svg { width: 1.05em; height: 1.05em; display: block; }
 
-/* Dark control strip with slide switches and pilot lamps. */
-.ctl { border-radius: 12px; padding: 2px 16px; background: linear-gradient(#1d1f22, #131517);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 -1px 0 #000, 0 1px 0 rgba(255, 255, 255, .5), 0 0 0 1px rgba(0, 0, 0, .5); }
-.row { display: grid; grid-template-columns: 10px 1fr auto; column-gap: 14px; align-items: center; padding: 12px 0; }
-.row + .row { border-top: 1px solid rgba(255, 255, 255, .09); box-shadow: 0 -1px 0 rgba(0, 0, 0, .6); }
-.row b { font: 600 18px/1.15 var(--lab); color: var(--print); letter-spacing: .01em; }
-.row small { display: block; margin-top: 3px; font: 500 14px/1.2 var(--lab); color: var(--print-2); letter-spacing: .01em; }
-.led { width: 9px; height: 9px; border-radius: 50%; background: #1a2523; box-shadow: inset 0 1px 1px #000, 0 1px 0 rgba(255, 255, 255, .12); }
-.led.on { background: var(--vfd-core); box-shadow: 0 0 0 1px rgba(91, 242, 212, .5), 0 0 8px 2px rgba(32, 226, 186, .75); }
-.led.am.on { background: var(--amber-hot); box-shadow: 0 0 0 1px rgba(255, 179, 64, .5), 0 0 8px 2px rgba(255, 150, 30, .75); }
-.sw { display: grid; gap: 4px; justify-items: center; width: 64px; }
-.sw .slot { position: relative; width: 58px; height: 22px; border-radius: 5px; background: linear-gradient(#050607, #181a1d);
-  box-shadow: inset 0 2px 3px #000, 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px #000; }
-.sw .slot::before { content: ""; position: absolute; left: 8px; right: 8px; top: 10px; height: 2px; background: #000; border-radius: 1px; box-shadow: 0 1px 0 rgba(255, 255, 255, .1); }
-.sw .kn { position: absolute; top: -3px; left: 30px; width: 26px; height: 28px; border-radius: 4px;
-  background: linear-gradient(180deg, #f6f7f8, #c1c5ca 52%, #9aa0a6);
-  box-shadow: 0 3px 4px rgba(0, 0, 0, .75), 0 0 0 1px rgba(0, 0, 0, .55), inset 0 1px 0 #fff, inset 0 -1px 0 rgba(0, 0, 0, .3); }
-.sw .kn::after { content: ""; position: absolute; left: 7px; right: 7px; top: 4px; bottom: 4px;
-  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, .38) 0 1.5px, rgba(255, 255, 255, .65) 1.5px 2.5px, transparent 2.5px 4px); }
-.sw .pr { display: flex; justify-content: space-between; width: 54px; font: 600 10px/1 var(--lab); letter-spacing: .06em; text-transform: uppercase; color: #5f686d; }
-.sw .pr em { font-style: normal; }
-.sw .pr em:last-child { color: var(--print); }
+.card .rows { margin-top: 1.1em; display: grid; row-gap: .95em; }
+.card .row { display: grid; grid-template-columns: 1.05em 1fr auto; column-gap: .6em; align-items: start; }
+.card .mark { display: flex; justify-content: center; align-items: center; height: 1.5em; }
+.card .dot { width: .6em; height: .6em; border-radius: 50%; background: var(--green); }
+.card .pause { display: flex; gap: .15em; }
+.card .pause i { display: block; width: .2em; height: .62em; border-radius: .06em; background: var(--orange); }
+.card .name { font-size: 1em; font-weight: 500; line-height: 1.5; color: rgba(255, 255, 255, .95); }
+.card .state { margin-top: .05em; font-size: .92em; line-height: 1.3; color: var(--orange); }
+.card .time { font-size: 1em; line-height: 1.5; color: rgba(245, 245, 247, .62); font-variant-numeric: tabular-nums; }

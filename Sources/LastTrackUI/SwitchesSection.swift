@@ -1,13 +1,15 @@
 import LastTrackCore
 import SwiftUI
 
-/// The black control strip under the display: the two slide switches, each with its pilot lamp,
-/// title and the line that says its state; the Automation consent warning under the shutdown
-/// switch; the control-socket problem at the bottom.
+/// The two switch rows of the menu-bar panel, the end-action choice under the first, the
+/// Automation consent warning under it and the control-socket problem at the bottom. It draws no
+/// background and no horizontal padding: the panel owns both.
 struct SwitchesSection: View {
     let state: PopoverState
     let model: PanelModel
     let actions: PopoverActions
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -17,70 +19,53 @@ struct SwitchesSection: View {
                 onChange: { actions.setShutdownArmed($0) },
                 onRequestPermission: {},
                 onResetSleep: {},
-                onCancelPending: { actions.cancelCountdown() },
-                selector: model.selector,
-                onSelect: { actions.setEndAction($0) })
+                onCancelPending: { actions.cancelCountdown() })
+            // The choice spans the row and sits as far from the row above as from the one below.
+            EndActionSelector(
+                action: model.selector.action, locked: model.selector.locked, onChange: { actions.setEndAction($0) })
+                .padding(.top, Metrics.sectionSpacing)
             if let line = model.consentLine {
-                StripNote(text: line)
-                    .padding(.bottom, 10)
+                WarningLine(text: line)
+                    .padding(.top, Metrics.sectionSpacing)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
-            StripDivider()
             SwitchRow(
                 model: model.lid,
                 onChange: { actions.setLidAwake($0) },
                 onRequestPermission: { actions.requestPermission() },
                 onResetSleep: { actions.resetSleep() },
                 onCancelPending: {})
+                .padding(.top, Metrics.sectionSpacing)
             if let problem = model.problemLine {
-                StripDivider()
-                StripNote(text: problem, indent: 0)
-                    .padding(.vertical, 10)
+                WarningLine(text: problem)
+                    .padding(.top, Metrics.sectionSpacing)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 2)
-        .background(StripBackground(finish: .graphite).equatable())
+        .animation(reduceMotion ? nil : .snappy, value: model)
     }
 }
 
-/// The hairline between two rows of the strip: light line under a dark one, as a groove.
-struct StripDivider: View {
+/// The small state mark before a switch's line: a filled dot while the switch does its job
+/// (orange on a caution row, green otherwise), a hollow circle while it is on and holds nothing.
+/// The line beside it says the same in words.
+private struct StateMark: View {
+    let indicator: PanelModel.Indicator
+    let caution: Bool
+
     var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1)
-            Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
+        Group {
+            switch indicator {
+            case .active:
+                Circle().fill(caution ? Tone.caution : Tone.working)
+            case .standby:
+                Circle().strokeBorder(.secondary, lineWidth: 1.25)
+            case .off:
+                Color.clear
+            }
         }
+        .frame(width: 7, height: 7)
         .accessibilityHidden(true)
-    }
-}
-
-/// An amber warning printed on the strip, aligned with the switch titles.
-struct StripNote: View {
-    let text: String
-    var indent: CGFloat = 19
-
-    var body: some View {
-        Text(text)
-            .font(Typeface.label.font(size: 12, weight: 500))
-            .foregroundStyle(Palette.amber)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, indent)
-    }
-}
-
-/// Invisible, for VoiceOver: the section headers of the earlier layout ("at work", "waiting",
-/// "switches"), kept so the spoken structure does not change.
-struct AccessibilityHeader: View {
-    let label: String
-
-    var body: some View {
-        Rectangle()
-            .fill(Color.clear)
-            .frame(height: 0.5)
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -90,109 +75,89 @@ private struct SwitchRow: View {
     let onRequestPermission: @MainActor () -> Void
     let onResetSleep: @MainActor () -> Void
     let onCancelPending: @MainActor () -> Void
-    /// The end-action switch only: its selector, under the line.
-    var selector: PanelModel.Selector? = nil
-    var onSelect: @MainActor (EndAction) -> Void = { _ in }
+
+    /// The gap between a row's lines, and before its buttons.
+    private static let lineGap: CGFloat = 4
 
     var body: some View {
-        HStack(alignment: .center, spacing: 11) {
-            PilotLamp(level: model.lamp.level, amber: model.amberLamp)
-            VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Self.lineGap) {
+            // Line one: the title, and the switch centred on it.
+            HStack(alignment: .center, spacing: 12) {
                 Text(model.title)
-                    .font(Typeface.label.font(size: 14, weight: 600))
-                    .foregroundStyle(Palette.print)
-                    .allowsTightening(true)
+                    .font(.switchTitle)
+                    .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityHidden(true)
-                detailLine
-                if let selector {
-                    EndActionSelector(action: selector.action, locked: selector.locked, onChange: onSelect)
-                        .padding(.top, 5)
-                }
+                Toggle(model.title, isOn: Binding(get: { model.isOn }, set: { onChange($0) }))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityLabel(model.title)
+                    .accessibilityValue(model.detail.text)
             }
-            // No Spacer: it would add a third 11 pt gap and push the board's one-line titles to two.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SlideSwitch(isOn: model.isOn, label: model.title, value: model.detail.text, onChange: onChange)
+            // Line two: the state, across the row's full width.
+            stateLine
+            actions
         }
-        .padding(.top, 12)
-        .padding(.bottom, 11)
     }
 
-    private var detailFont: Font { Typeface.label.font(size: 12, weight: 400) }
-
-    @ViewBuilder private var detailLine: some View {
-        switch model.detail {
-        case .plain(let text):
-            Text(text)
-                .font(detailFont)
-                .foregroundStyle(Palette.print2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-        case .alert(let text):
-            Text(text)
-                .font(Typeface.label.font(size: 12, weight: 500))
-                .foregroundStyle(Palette.amber)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-        case .permissionLink(let text):
-            Button(action: { onRequestPermission() }) {
-                HStack(spacing: 3) {
-                    Text(text).underline()
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-                }
-                .font(Typeface.label.font(size: 12, weight: 500))
-                .foregroundStyle(Palette.amber)
+    /// The line under the title: the state mark, then the state in words, or the permission link.
+    private var stateLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if model.indicator != .off {
+                StateMark(indicator: model.indicator, caution: model.caution)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                    .transition(.opacity)
             }
-            .buttonStyle(.plain)
-            .help(L10n.current.permissionPromptHelp)
-            .accessibilityLabel(L10n.current.permissionNeededAccessibility)
-            .accessibilityHint(L10n.current.permissionPromptHelp)
-        case .stuck(let text):
-            VStack(alignment: .leading, spacing: 4) {
-                Text(text)
-                    .font(Typeface.label.font(size: 12, weight: 500))
-                    .foregroundStyle(Palette.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-                // Wraps the second action to its own line when both do not fit (French).
-                FlowLayout(spacing: 8, lineSpacing: 3) {
-                    Button(action: { onResetSleep() }) {
-                        HStack(spacing: 3) {
-                            Text(StuckAwake.resetAction).underline()
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-                        }
-                        .font(Typeface.label.font(size: 12, weight: 600))
-                        .foregroundStyle(Palette.amber)
-                        .fixedSize()
-                    }
-                    .buttonStyle(.plain)
+            switch model.detail {
+            case .plain(let text):
+                stateText(text, caution: false)
+            case .alert(let text), .stuck(let text), .pending(let text):
+                stateText(text, caution: true)
+            case .permissionLink(let text):
+                Button(text) { onRequestPermission() }
+                    .buttonStyle(.inlineAction(caution: true, chevron: true))
+                    .font(.detailLine.weight(.medium))
+                    .help(L10n.current.permissionPromptHelp)
+                    .accessibilityLabel(L10n.current.permissionNeededAccessibility)
+                    .accessibilityHint(L10n.current.permissionPromptHelp)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stateText(_ text: String, caution: Bool) -> some View {
+        Text(text)
+            .font(caution ? Font.detailLine.weight(.medium) : .detailLine)
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .foregroundStyle(caution ? AnyShapeStyle(Tone.caution) : AnyShapeStyle(.secondary))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
+    }
+
+    /// The buttons a stuck or pending state offers, under the line.
+    @ViewBuilder private var actions: some View {
+        switch model.detail {
+        case .stuck:
+            // Wraps the second button to its own line when both do not fit (French).
+            FlowLayout(spacing: 8, lineSpacing: 6) {
+                Button(StuckAwake.resetAction) { onResetSleep() }
                     .help(L10n.current.resetSleepHelp)
                     .accessibilityHint(L10n.current.resetSleepHelp)
-                    Button(action: { onRequestPermission() }) {
-                        Text(StuckAwake.reinstallAction).underline()
-                            .font(detailFont)
-                            .foregroundStyle(Palette.print2)
-                            .fixedSize()
-                    }
-                    .buttonStyle(.plain)
+                Button(StuckAwake.reinstallAction) { onRequestPermission() }
                     .accessibilityHint(L10n.current.permissionPromptHelp)
-                }
             }
-        case .pending(let text):
-            // "Cancel" under the line rather than in the middle of a wrapped sentence.
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text)
-                    .font(Typeface.label.font(size: 12, weight: 500))
-                    .foregroundStyle(Palette.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(action: { onCancelPending() }) {
-                    Text(L10n.current.cancel).underline()
-                        .font(Typeface.label.font(size: 12, weight: 600))
-                        .foregroundStyle(Palette.amber)
-                        .fixedSize()
-                }
-                .buttonStyle(.plain)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        case .pending:
+            Button(L10n.current.cancel) { onCancelPending() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .accessibilityLabel(L10n.current.cancelSleepAccessibility)
-            }
+        case .plain, .alert, .permissionLink:
+            EmptyView()
         }
     }
 }
