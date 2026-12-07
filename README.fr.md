@@ -66,7 +66,7 @@ Aucun hook n'est nécessaire. L'app lit les fichiers que Claude Code écrit déj
 git clone https://github.com/Enzojol/LastTrack.git lasttrack
 cd lasttrack
 scripts/install.sh
-lasttrack doctor
+~/.local/bin/lasttrack doctor
 ```
 
 `scripts/install.sh` compile un bundle de release s'il n'y en a pas (`--rebuild` force une nouvelle compilation) et n'utilise jamais `sudo`. Le script :

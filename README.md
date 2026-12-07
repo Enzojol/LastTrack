@@ -66,7 +66,7 @@ No hook is needed. The app reads the files Claude Code already writes under `~/.
 git clone https://github.com/Enzojol/LastTrack.git lasttrack
 cd lasttrack
 scripts/install.sh
-lasttrack doctor
+~/.local/bin/lasttrack doctor
 ```
 
 `scripts/install.sh` builds a release bundle if there is none (`--rebuild` forces a new build) and never uses `sudo`. It:
