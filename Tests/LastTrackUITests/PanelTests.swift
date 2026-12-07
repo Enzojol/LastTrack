@@ -62,6 +62,19 @@ import Testing
     #expect(PanelModel(state).consentLine == nil, "a line of its own, not the consent warning")
 }
 
+@Test func theRuleOfAnEarlierVersionGetsItsOwnLineButNotInADryRun() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).olderRuleLine == nil)
+    state.olderRuleGrantsShutdown = true
+    #expect(PanelModel(state).olderRuleLine == PanelModel.keepingProductName(L10n.current.olderRuleLine))
+    #expect(PanelModel(state).privilegeLine == nil)
+
+    let dryRun = PopoverState(
+        snapshot: .empty(at: Date()), policy: .initial, settings: Settings(), power: .unknown, now: Date(),
+        launchAtLogin: false, dryRun: true, olderRuleGrantsShutdown: true)
+    #expect(dryRun.olderRuleLine == nil)
+}
+
 @Test func warningsAndPromptsHaveAPlace() {
     var state = PopoverState.sampleBusyNight()
     state.sleepDisabledStuck = true

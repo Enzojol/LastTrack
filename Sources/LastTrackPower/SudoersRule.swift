@@ -7,9 +7,10 @@ public enum SudoersRule {
 
     /// Commands the rule allows, verbatim. sudoers matches the argument list exactly, so any other
     /// pmset invocation still asks for a password. Nothing else is granted: the app never forces a
-    /// shutdown. A rule installed by an older version also grants `/sbin/shutdown -h now`; it still
-    /// counts as installed, because `privilegeStatus()` only asks sudo about the pmset write, and
-    /// reinstalling the permission writes the shorter line over it.
+    /// shutdown. A rule installed by an earlier version also grants `/sbin/shutdown -h now`; it
+    /// still counts as installed, because `privilegeStatus()` only asks sudo about the pmset write.
+    /// `olderRuleGrantsShutdown()` finds it, the panel and doctor then ask for the permission to be
+    /// reinstalled, and reinstalling writes the shorter line over it.
     public static let allowedCommands = [
         "/usr/bin/pmset -a disablesleep 0",
         "/usr/bin/pmset -a disablesleep 1",

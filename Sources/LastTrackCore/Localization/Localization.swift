@@ -93,6 +93,9 @@ public protocol Localization: Sendable {
     /// Under the lid-closed switch when installing the permission failed: "The permission could
     /// not be installed: ..." and why, in a few words.
     func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String
+    /// Under the lid-closed switch while the rule of an earlier version, which also granted a
+    /// shutdown without a password, is still in place.
+    var olderRuleLine: String { get }
     /// Tooltip of "Restore sleep": "Opens the administrator prompt that resets SleepDisabled to 0"
     var resetSleepHelp: String { get }
     /// VoiceOver label of the "permission needed" button: "Permission needed"
@@ -281,6 +284,8 @@ public protocol Localization: Sendable {
     var idlePreventedNote: String { get }
     var idleOffNote: String { get }
     func bootResetMissingNote(path: String) -> String
+    /// Doctor: the rule of an earlier version still grants `/sbin/shutdown -h now`.
+    var olderRuleNote: String { get }
     /// A `CLAUDE_CONFIG_DIR` found in a process's environment that points outside the home folder
     /// or into a folder macOS guards (Documents, Desktop, Downloads, iCloud Drive, a volume).
     func skippedClaudeRootNote(path: String) -> String

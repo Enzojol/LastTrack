@@ -8,6 +8,8 @@ public enum PowerCommands {
     public static let pmset = "/usr/bin/pmset"
     public static let osascript = "/usr/bin/osascript"
     public static let shell = "/bin/sh"
+    /// Never run by the app; only named by the probes of an older rule.
+    public static let shutdown = "/sbin/shutdown"
 
     /// `sudo -n` never prompts: without the sudoers rule it fails at once instead of hanging.
     public static func setSleepDisabled(_ disabled: Bool) -> ExternalCommand {
@@ -23,6 +25,13 @@ public enum PowerCommands {
 
     /// Exit 0 when the NOPASSWD rule covers the write. Lists only; changes nothing.
     public static let privilegeCheck = ExternalCommand(sudo, ["-n", "-l", pmset, "-a", "disablesleep", "1"], timeout: probeTimeout)
+
+    /// Exit 0 when a NOPASSWD entry covers `/sbin/shutdown -h now`, which the rule of earlier
+    /// versions granted. Lists only; changes nothing.
+    public static let olderRuleCheck = ExternalCommand(sudo, ["-n", "-l", shutdown, "-h", "now"], timeout: probeTimeout)
+    /// The same question for `-r now`, which that rule never granted: exit 0 there too means a wider
+    /// grant covers shutdown, one that reinstalling the permission would not remove.
+    public static let widerShutdownCheck = ExternalCommand(sudo, ["-n", "-l", shutdown, "-r", "now"], timeout: probeTimeout)
 
     public static let sleepNow = ExternalCommand(pmset, ["sleepnow"])
 

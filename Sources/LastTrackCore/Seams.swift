@@ -248,6 +248,15 @@ public protocol PowerControlling: PowerReading {
     func installPrivilegeRule() throws
     /// Removes the sudoers rule through the same prompt.
     func removePrivilegeRule() throws
+    /// The sudoers rule of an earlier version is still in place: besides the pmset writes it lets
+    /// any process of the account run `/sbin/shutdown -h now` without a password. Reinstalling the
+    /// permission writes the current rule over it. Lists only; changes nothing.
+    func olderRuleGrantsShutdown() -> Bool
+}
+
+extension PowerControlling {
+    /// A controller that runs no sudo never sees such a rule.
+    public func olderRuleGrantsShutdown() -> Bool { false }
 }
 
 // MARK: Shutdown

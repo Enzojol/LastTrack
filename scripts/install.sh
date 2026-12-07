@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs Last Track for the current user. No sudo: the one administrator prompt (the sudoers
-# rule for lid-closed mode and the forced shutdown tier) is triggered later from the app's popover.
+# rule for lid-closed mode) is triggered later from the app's popover.
 #
 #   scripts/install.sh            build if needed, install, start the app
 #   scripts/install.sh --rebuild  rebuild build/Last Track.app first

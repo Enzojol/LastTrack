@@ -1161,6 +1161,9 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     private(set) var releases: [Date] = []
     private(set) var ruleRemovals = 0
     private(set) var ruleInstalls = 0
+    /// The rule of an earlier version, which also granted a shutdown, is in place.
+    var olderRule = false
+    private(set) var olderRuleProbes = 0
 
     init(paths: LastTrackPaths, clock: ManualWallClock, privilege: PrivilegeStatus = .installed) {
         self.paths = paths
@@ -1225,11 +1228,18 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     func setIdleAssertion(_ held: Bool) throws {}
     func reconcileAtLaunch(wantSleepDisabled: Bool) throws {}
     func releaseForQuit() throws {}
+    func olderRuleGrantsShutdown() -> Bool {
+        with { power in
+            power.olderRuleProbes += 1
+            return power.olderRule
+        }
+    }
     func installPrivilegeRule() throws {
         try with { power in
             power.ruleInstalls += 1
             if let error = power.installError { throw error }
             power.privilege = .installed
+            power.olderRule = false
         }
     }
     func removePrivilegeRule() throws {
@@ -1419,6 +1429,36 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     await install(nil)
     #expect(h.store.popover.privilegeInstallProblem == nil, "a success clears it")
     #expect(h.store.popover.lidAwake != .needsPermission)
+}
+
+@MainActor
+@Test func theRuleOfAnEarlierVersionAsksForTheReinstallUntilItIsDone() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    power.with { $0.olderRule = true }
+
+    await h.store.tickNow()
+    #expect(h.store.olderRuleGrantsShutdown)
+    #expect(h.store.popover.olderRuleLine != nil)
+    let doctor = await h.store.doctorReport()
+    #expect(doctor.notes.contains(Language.english.strings.olderRuleNote))
+    let french = await h.store.doctorReport(language: .french)
+    #expect(french.notes.contains(Language.french.strings.olderRuleNote))
+
+    // Only a prompt changes the rule: the ticks do not ask sudo about it again.
+    let probes = power.with { $0.olderRuleProbes }
+    for _ in 0..<40 { await tick(h) }
+    #expect(power.with { $0.olderRuleProbes } == probes)
+
+    h.store.actions.requestPermission()
+    for _ in 0..<50 where power.with({ $0.ruleInstalls }) == 0 || h.store.installingPrivilege {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(power.with { $0.ruleInstalls } == 1)
+    #expect(!h.store.olderRuleGrantsShutdown)
+    #expect(h.store.popover.olderRuleLine == nil)
+    let after = await h.store.doctorReport()
+    #expect(!after.notes.contains(Language.english.strings.olderRuleNote))
 }
 
 @Test func everyInstallFailureButACancelIsAProblem() {

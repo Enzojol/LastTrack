@@ -140,6 +140,9 @@ public struct French: Localization {
         return fr("L’autorisation n’a pas pu être installée : " + reason)
     }
 
+    public let olderRuleLine =
+        fr("L’autorisation d’une version précédente permet aussi à n’importe quelle app d’éteindre le Mac sans mot de passe. Réinstallez-la pour retirer ce droit.")
+
     public let resetSleepHelp = "Ouvre la demande administrateur qui remet SleepDisabled à 0"
     public let permissionNeededAccessibility = "Autorisation requise"
     public let cancelSleepAccessibility = "Annuler la mise en veille"
@@ -498,6 +501,10 @@ public struct French: Localization {
 
     public func bootResetMissingNote(path: String) -> String {
         fr("Remise à zéro au démarrage absente (\(path)) : si le Mac s’éteint pendant que le capot fermé le tient éveillé, SleepDisabled reste à 1 jusqu’à ce que \(app) soit relancé. Réinstallez l’autorisation pour l’ajouter.")
+    }
+
+    public var olderRuleNote: String {
+        fr("La règle sudoers d’une version précédente autorise aussi /sbin/shutdown -h now sans mot de passe, dont \(app) ne se sert plus : n’importe quel processus de ce compte peut éteindre le Mac sur-le-champ, sans rien enregistrer. Cliquez sur « \(stuckReinstallAction) » dans \(app) pour la retirer.")
     }
 
     public var sudoersMissingNote: String {

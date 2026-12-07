@@ -9,6 +9,15 @@ import Testing
         #expect(PowerCommands.setSleepDisabled(false).argv == ["/usr/bin/sudo", "-n", "/usr/bin/pmset", "-a", "disablesleep", "0"])
         #expect(PowerCommands.privilegeCheck.argv == ["/usr/bin/sudo", "-n", "-l", "/usr/bin/pmset", "-a", "disablesleep", "1"])
         #expect(PowerCommands.sleepNow.argv == ["/usr/bin/pmset", "sleepnow"])
+        #expect(PowerCommands.olderRuleCheck.argv == ["/usr/bin/sudo", "-n", "-l", "/sbin/shutdown", "-h", "now"])
+        #expect(PowerCommands.widerShutdownCheck.argv == ["/usr/bin/sudo", "-n", "-l", "/sbin/shutdown", "-r", "now"])
+    }
+
+    @Test func theOlderRuleProbesOnlyListAndHaveADeadline() {
+        for command in [PowerCommands.olderRuleCheck, PowerCommands.widerShutdownCheck] {
+            #expect(Array(command.arguments.prefix(2)) == ["-n", "-l"])
+            #expect(command.timeout == PowerCommands.probeTimeout)
+        }
     }
 
     @Test func sudoCommandsMatchTheRuleVerbatim() {

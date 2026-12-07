@@ -51,6 +51,7 @@ public struct SystemPowerEnvironment: Sendable {
 /// - `readings()`: `SleepDisabled` and `AppleClamshellState` from IORegistry `IOPMrootDomain`,
 ///   battery through IOPS, thermal from `ProcessInfo`; no root, never throws.
 /// - `privilegeStatus()`: `sudo -n -l /usr/bin/pmset -a disablesleep 1` exit 0 -> `.installed`.
+/// - `olderRuleGrantsShutdown()`: the rule of an earlier version, which also granted a shutdown.
 /// - `setSleepDisabled`: `sudo -n pmset -a disablesleep 1|0`, read back, ownership flag, watchdog.
 ///   The watchdog also releases when the app stops touching its heartbeat (a frozen app).
 ///   Ownership rule: a 1 that Last Track did not set is never taken over nor reset, so a 1 found
@@ -110,6 +111,15 @@ public final class SystemPowerController: PowerControlling {
             return .unknown
         }
         return result.succeeded ? .installed : .missing
+    }
+
+    /// `sudo -n -l /sbin/shutdown -h now` exits 0 while `-r now` does not: only the rule of an
+    /// earlier version grants that exact line. Both exiting 0 is a wider grant (`NOPASSWD: ALL`,
+    /// say) that reinstalling would not change, so it is not reported; nor is a probe that hangs.
+    public func olderRuleGrantsShutdown() -> Bool {
+        guard environment.runner.run(PowerCommands.olderRuleCheck).succeeded else { return false }
+        let wider = environment.runner.run(PowerCommands.widerShutdownCheck)
+        return !wider.succeeded && !wider.timedOut
     }
 
     // MARK: SleepDisabled

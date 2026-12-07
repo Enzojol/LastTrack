@@ -118,6 +118,9 @@ public struct English: Localization {
         return "The permission could not be installed: " + reason
     }
 
+    public let olderRuleLine =
+        "The permission from an earlier version also lets any app shut the Mac down without a password. Reinstall it to remove that."
+
     public let resetSleepHelp = "Opens the administrator prompt that resets SleepDisabled to 0"
     public let permissionNeededAccessibility = "Permission needed"
     public let cancelSleepAccessibility = "Cancel sleep"
@@ -466,6 +469,10 @@ public struct English: Localization {
 
     public func bootResetMissingNote(path: String) -> String {
         "Reset at boot missing (\(path)): if the Mac shuts down while the lid-closed switch holds it awake, SleepDisabled stays at 1 until \(app) starts again. Reinstall the permission to add it."
+    }
+
+    public var olderRuleNote: String {
+        "The sudoers rule from an earlier version also allows /sbin/shutdown -h now without a password, which \(app) no longer uses: any process of this account can turn the Mac off at once, without saving. Click “\(stuckReinstallAction)” in \(app) to remove it."
     }
 
     public var sudoersMissingNote: String {

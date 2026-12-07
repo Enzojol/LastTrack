@@ -97,6 +97,9 @@ struct PanelModel: Equatable {
     var consentLine: String?
     /// Under the lid-closed switch: installing the permission failed, and why.
     var privilegeLine: String?
+    /// Under the lid-closed switch: the rule of an earlier version still grants a shutdown, with
+    /// the button that reinstalls the permission.
+    var olderRuleLine: String?
     /// After the switches: the control socket could not be opened.
     var problemLine: String?
     /// After the switches: "Open at Login" was refused for this copy.
@@ -189,6 +192,7 @@ struct PanelModel: Equatable {
 
         consentLine = state.automationConsentLine.map(Self.keepingProductName)
         privilegeLine = state.privilegeInstallLine.map(Self.keepingProductName)
+        olderRuleLine = state.olderRuleLine.map(Self.keepingProductName)
         problemLine = state.controlSocketProblem.map(Self.keepingProductName)
         loginItemLine = state.loginItemLine.map(Self.keepingProductName)
         // With nobody listed, the manual hold is what prevents idle sleep: the line says so

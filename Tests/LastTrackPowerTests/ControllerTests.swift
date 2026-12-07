@@ -276,6 +276,29 @@ final class RunnerBox: @unchecked Sendable {
         #expect(missing.controller.privilegeStatus() == .missing)
     }
 
+    @Test func theRuleOfAnEarlierVersionIsToldApartFromAWiderGrant() throws {
+        // The earlier rule: `-h now` listed, `-r now` refused.
+        let older = try ControllerRig(results: [PowerCommands.widerShutdownCheck: sudoRefusal])
+        #expect(older.controller.olderRuleGrantsShutdown())
+        #expect(older.runner.commands == [PowerCommands.olderRuleCheck, PowerCommands.widerShutdownCheck])
+
+        // The current rule: neither listed.
+        let current = try ControllerRig(results: [
+            PowerCommands.olderRuleCheck: sudoRefusal, PowerCommands.widerShutdownCheck: sudoRefusal,
+        ])
+        #expect(!current.controller.olderRuleGrantsShutdown())
+        #expect(current.runner.commands == [PowerCommands.olderRuleCheck])
+
+        // A wider grant covers both: reinstalling would not change it.
+        let wider = try ControllerRig()
+        #expect(!wider.controller.olderRuleGrantsShutdown())
+
+        let hung = try ControllerRig(results: [PowerCommands.olderRuleCheck: .timeout])
+        #expect(!hung.controller.olderRuleGrantsShutdown())
+        let hungWider = try ControllerRig(results: [PowerCommands.widerShutdownCheck: .timeout])
+        #expect(!hungWider.controller.olderRuleGrantsShutdown())
+    }
+
     @Test func aTimedOutPrivilegeProbeIsUnknownNotMissing() throws {
         let rig = try ControllerRig(results: [PowerCommands.privilegeCheck: .timeout])
         #expect(rig.controller.privilegeStatus() == .unknown)

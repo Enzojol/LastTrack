@@ -97,6 +97,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     for problem in problems { add("usageProblem(\(problem))", strings.usageProblem(problem)) }
     add("warning", strings.warning("x"))
     add("bootResetMissingNote", strings.bootResetMissingNote(path: "/x"))
+    add("olderRuleNote", strings.olderRuleNote)
     add("ruleKept", strings.ruleKept("/x"))
     add("bootResetKept", strings.bootResetKept("/x"))
     add("adminWindowWillOpen", strings.adminWindowWillOpen(removing: "/x", and: "/y"))

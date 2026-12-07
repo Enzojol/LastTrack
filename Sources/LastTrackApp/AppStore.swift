@@ -37,6 +37,10 @@ final class AppStore {
     /// Why the last install of the permission failed; nil after a success, a cancel, or while an
     /// attempt runs.
     private(set) var privilegeInstallProblem: PrivilegeInstallProblem?
+    /// The sudoers rule of an earlier version, which also granted `/sbin/shutdown -h now`, is still
+    /// in place. Probed at the first tick, after every administrator prompt and by doctor: only a
+    /// prompt can change it, and each `sudo -n -l` leaves a line in the auth log.
+    private(set) var olderRuleGrantsShutdown = false
 
     @ObservationIgnored let dependencies: AppDependencies
     @ObservationIgnored private let defaults: UserDefaults
@@ -299,6 +303,7 @@ final class AppStore {
     private struct Gathered: Sendable {
         var readings: PowerReadings
         var privilege: PrivilegeStatus?
+        var olderRule: Bool?
         var automationPermission: AppleEventPermission?
         var ownsSleepDisabled: Bool
     }
@@ -310,6 +315,7 @@ final class AppStore {
         let refreshPrivilege = privilegeCheckedAt.map {
             deps.clock.now().timeIntervalSince($0) >= Self.privilegeRefreshInterval
         } ?? true
+        let probeOlderRule = privilegeCheckedAt == nil
 
         // The power side runs beside the scan, so a scan that never returns cannot hold back the
         // readings the guards need.
@@ -329,6 +335,7 @@ final class AppStore {
             return Gathered(
                 readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
+                olderRule: probeOlderRule ? deps.power.olderRuleGrantsShutdown() : nil,
                 automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
                 ownsSleepDisabled: owns)
         }
@@ -342,6 +349,7 @@ final class AppStore {
         let sleptFor = lastAsleepTotal.map { max(0, asleepTotal - $0) } ?? 0
         lastAsleepTotal = asleepTotal
         if let fresh = gathered.privilege { updatePrivilege(fresh, at: now) }
+        if let fresh = gathered.olderRule { updateOlderRule(fresh) }
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
         if let scanned {
             snapshot = scanned
@@ -828,6 +836,15 @@ final class AppStore {
         privilegeCheckedAt = now
     }
 
+    private func updateOlderRule(_ fresh: Bool) {
+        if fresh != olderRuleGrantsShutdown {
+            log.log(fresh
+                ? "privilege: the rule of an earlier version is in place, it also grants a shutdown without a password"
+                : "privilege: the rule of an earlier version is gone")
+        }
+        olderRuleGrantsShutdown = fresh
+    }
+
     /// One line when the scan turns blind or uncertain, and one when it is clean again.
     private func logScanHealth() {
         let summary = snapshot.summary
@@ -868,7 +885,7 @@ final class AppStore {
             automationPermission: settings.endAction == .sleep ? .unknown : automationPermission,
             privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
             controlSocketUnavailable: controlSocketUnavailable, privilegeInstallProblem: privilegeInstallProblem,
-            loginItemRefused: loginItemRefused)
+            olderRuleGrantsShutdown: olderRuleGrantsShutdown, loginItemRefused: loginItemRefused)
         if hintDismissPending { popover.showsNotificationHint = false }
     }
 
@@ -1052,8 +1069,9 @@ final class AppStore {
 
     private func refreshPrivilege() async {
         let power = dependencies.power
-        let fresh = await Task.detached { power.privilegeStatus() }.value
-        updatePrivilege(fresh, at: dependencies.clock.now())
+        let fresh = await Task.detached { (power.privilegeStatus(), power.olderRuleGrantsShutdown()) }.value
+        updatePrivilege(fresh.0, at: dependencies.clock.now())
+        updateOlderRule(fresh.1)
     }
 
     func doctorReport(language: Language = .english) async -> DoctorReport {
@@ -1061,6 +1079,7 @@ final class AppStore {
         let probed = await Task.detached {
             (
                 privilege: deps.power.privilegeStatus(),
+                olderRule: deps.power.olderRuleGrantsShutdown(),
                 appleEvent: deps.shutdown.appleEventPermission(),
                 claude: ClaudeVersion.newest(in: deps.paths.claudeSessions),
                 owns: !deps.paths.existingOwnershipFlags().isEmpty,
@@ -1071,6 +1090,7 @@ final class AppStore {
         }.value
         await refreshNotificationAuthorization()
         updatePrivilege(probed.privilege, at: deps.clock.now())
+        updateOlderRule(probed.olderRule)
 
         let t = language.strings
         var notes: [String] = []
@@ -1098,6 +1118,9 @@ final class AppStore {
             notes.append(t.bootResetMissingNote(path: BootResetDaemon.path))
         } else if probed.privilege == .missing {
             notes.append(t.sudoersMissingNote)
+        }
+        if probed.olderRule, !deps.dryRun {
+            notes.append(t.olderRuleNote)
         }
         if !deps.dryRun { updateAutomationPermission(probed.appleEvent) }
         switch probed.appleEvent {

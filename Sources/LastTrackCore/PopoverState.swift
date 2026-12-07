@@ -205,6 +205,9 @@ public struct PopoverState: Equatable, Sendable {
     /// The last attempt to install the permission failed (not cancelled): a line under the
     /// lid-closed switch says why. Cleared by the next attempt.
     public var privilegeInstallProblem: PrivilegeInstallProblem?
+    /// The sudoers rule of an earlier version, which also granted a shutdown, is still in place: a
+    /// line under the lid-closed switch asks for the permission to be reinstalled.
+    public var olderRuleGrantsShutdown: Bool
     /// The idle-sleep assertion is held (correction D): the footer says so.
     public var idleSleepPrevented: Bool
     /// The footer menu's "Prevent Sleep While Agents Work" toggle.
@@ -245,7 +248,7 @@ public struct PopoverState: Equatable, Sendable {
         lidAwakeScope: LidAwakeScope, shutdown: ShutdownDisplay, power: PowerReadings,
         launchAtLogin: Bool, dryRun: Bool, bar: BarItemState, pendingSleepSecondsLeft: Int? = nil,
         pendingSleepResetFailed: Bool = false, automationConsentIssue: AppleEventPermission? = nil,
-        privilegeInstallProblem: PrivilegeInstallProblem? = nil,
+        privilegeInstallProblem: PrivilegeInstallProblem? = nil, olderRuleGrantsShutdown: Bool = false,
         idleSleepPrevented: Bool = false, keepAwakeWhileWorking: Bool = true, sleepDisabledStuck: Bool = false,
         controlSocketUnavailable: Bool = false, waitingHoldSeconds: Int? = nil, waitingHoldGrace: TimeInterval? = nil,
         endAction: EndAction = .shutdown, endActionLocked: Bool = false, manualHold: ManualHoldDisplay? = nil,
@@ -271,6 +274,7 @@ public struct PopoverState: Equatable, Sendable {
         self.pendingSleepResetFailed = pendingSleepResetFailed
         self.automationConsentIssue = automationConsentIssue
         self.privilegeInstallProblem = privilegeInstallProblem
+        self.olderRuleGrantsShutdown = olderRuleGrantsShutdown
         self.agentCount = agentCount
         self.sessions = sessions
         self.waiting = waiting
@@ -289,7 +293,8 @@ public struct PopoverState: Equatable, Sendable {
         launchAtLogin: Bool, dryRun: Bool, pendingShutdown: ShutdownPending? = nil,
         automationPermission: AppleEventPermission = .unknown, privilege: PrivilegeStatus = .installed,
         ownsSleepDisabled: Bool = false, controlSocketUnavailable: Bool = false,
-        privilegeInstallProblem: PrivilegeInstallProblem? = nil, loginItemRefused: Bool = false
+        privilegeInstallProblem: PrivilegeInstallProblem? = nil, olderRuleGrantsShutdown: Bool = false,
+        loginItemRefused: Bool = false
     ) {
         let agentCount = snapshot.agentCount
         let pending = policy.shutdown == .disarmed && pendingShutdown?.helper != nil ? pendingShutdown : nil
@@ -312,6 +317,7 @@ public struct PopoverState: Equatable, Sendable {
             automationConsentIssue: policy.shutdown == .disarmed || dryRun
                 ? nil : Self.consentIssue(automationPermission),
             privilegeInstallProblem: privilegeInstallProblem,
+            olderRuleGrantsShutdown: olderRuleGrantsShutdown && !dryRun,
             idleSleepPrevented: policy.idleAwake == .holding,
             keepAwakeWhileWorking: settings.keepAwakeWhileWorking,
             sleepDisabledStuck: StuckAwake.isStuck(
@@ -357,6 +363,9 @@ public struct PopoverState: Equatable, Sendable {
 
     /// Under the lid-closed switch after a failed install of the permission.
     public var privilegeInstallLine: String? { privilegeInstallProblem?.line }
+
+    /// Under the lid-closed switch while the rule of an earlier version is still in place.
+    public var olderRuleLine: String? { olderRuleGrantsShutdown ? L10n.current.olderRuleLine : nil }
 
     /// On the panel while some live session cannot be judged; nil when none.
     public var uncertainLine: String? {
