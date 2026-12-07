@@ -116,6 +116,36 @@ import Testing
         #expect(!provider.lastStatistics.opened.contains(documents))
     }
 
+    @Test func aProcessWhoseFolderIsRefusedIsNeverGivenAnotherFoldersFile() throws {
+        defer { codex.remove() }
+        let main = try rollout(Self.idMain)
+        _ = try rollout(Self.idWork, in: "../Documents/codex/")
+        // Its open files cannot be listed: a fresh file of ~/.codex is not matched to it by time.
+        processes.set(inspector([(70, "codex")], environment: [70: "~/Documents/codex"]))
+        #expect(scan(provider()).sessions.isEmpty)
+
+        // Nor is a ~/.codex file it would hold.
+        processes.set(inspector([(80, "codex")], environment: [80: "~/Documents/codex"], held: [80: main]))
+        let held = scan(provider())
+        #expect(held.sessions.isEmpty && held.claimedPIDs.isEmpty, "left to the process-only watcher")
+    }
+
+    @Test func aProcessPastTheFolderLimitIsNeverGivenAnotherFoldersFile() throws {
+        defer { codex.remove() }
+        _ = try rollout(Self.idMain)
+        let table = (1...8).map { (pid: Int32(100 + $0), name: "codex") }
+        let environment = Dictionary(uniqueKeysWithValues: table.map { ($0.pid, "~/codex\($0.pid)") })
+        let held = Dictionary(uniqueKeysWithValues: table.dropLast().map { ($0.pid, "/elsewhere/x") })
+        // 101 to 107 fill the limit with ~/.codex; 108's folder is not scanned and its files cannot
+        // be listed: the ~/.codex file is not its own.
+        processes.set(inspector(table, environment: environment, held: held))
+        let provider = provider()
+        let result = scan(provider)
+        #expect(provider.lastRoots.count == Tunables.maxClaudeRoots)
+        #expect(!provider.lastRoots.contains(root + "/codex108"))
+        #expect(result.sessions.isEmpty)
+    }
+
     @Test func aLinkIntoAGuardedPlaceIsGuardedToo() throws {
         defer { codex.remove() }
         let documents = try rollout(Self.idWork, in: "../Documents/codex/")

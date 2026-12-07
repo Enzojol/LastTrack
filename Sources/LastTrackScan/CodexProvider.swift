@@ -16,7 +16,9 @@ import Foundation
 ///   folder of a process is read only when it lies under the home folder and outside the places
 ///   macOS guards with a privacy prompt (`ProtectedFolders`), as for the extra Claude folders; no
 ///   more than `Tunables.maxClaudeRoots` folders in all. A process with a folder of its own is
-///   matched only to files in that folder.
+///   matched only to files in that folder; one whose folder is left unread (guarded, outside the
+///   home folder, or past the limit) is matched to no file at all, held or not, and is left to the
+///   process-only watcher.
 /// - Its files: the `rollout-*.jsonl` files under a Codex sessions folder that the process (or a
 ///   `codex` process below it) holds open: Codex keeps a session's file open while the session
 ///   lives, so a file nobody holds is an ended session (a finished or killed `codex exec`, a crashed
@@ -113,11 +115,13 @@ public final class CodexRolloutProvider: AgentProviding {
         }
 
         // The rollout files each instance holds open; nil for an instance whose files cannot be listed.
+        // An instance whose own folder is left unread holds none of the folders scanned.
         var held: [Int32: [String: String]] = [:]
         for pid in instances {
-            if let files = heldRollouts(of: pid, tree: tree, roots: folders.roots) { held[pid] = files }
+            let roots = folders.refusedPIDs.contains(pid) ? [] : folders.roots
+            if let files = heldRollouts(of: pid, tree: tree, roots: roots) { held[pid] = files }
         }
-        let unlisted = instances.filter { held[$0] == nil }
+        let unlisted = instances.filter { held[$0] == nil && !folders.refusedPIDs.contains($0) }
         let heldNames = Set(held.values.flatMap(\.keys))
 
         // Which instance each file belongs to, then what it says.
@@ -187,6 +191,8 @@ public final class CodexRolloutProvider: AgentProviding {
     struct CodexFolders {
         var roots: [String]
         var rootOfPID: [Int32: String] = [:]
+        /// Processes that name a folder left unread: no file of another folder is theirs.
+        var refusedPIDs: Set<Int32> = []
     }
 
     private func folders(
@@ -212,7 +218,11 @@ public final class CodexRolloutProvider: AgentProviding {
         var folders = CodexFolders(roots: baseRoots.map(\.path))
         var known = Dictionary(baseRoots.map { ($0.key, $0.path) }, uniquingKeysWith: { first, _ in first })
         for (pid, value) in named {
-            guard let path = RootFolders.normalized(value, home: home), !RootFolders.isGuarded(path, home: home) else { continue }
+            guard let path = RootFolders.normalized(value, home: home) else { continue }
+            if RootFolders.isGuarded(path, home: home) {
+                folders.refusedPIDs.insert(pid)
+                continue
+            }
             let key = RootFolders.resolved(path)
             if let root = known[key] {
                 folders.rootOfPID[pid] = root
@@ -220,6 +230,8 @@ public final class CodexRolloutProvider: AgentProviding {
                 known[key] = path
                 folders.roots.append(path)
                 folders.rootOfPID[pid] = path
+            } else {
+                folders.refusedPIDs.insert(pid)
             }
         }
         return folders
