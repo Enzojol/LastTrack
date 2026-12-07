@@ -1205,6 +1205,14 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
         for flag in paths.existingOwnershipFlags() { try? FileManager.default.removeItem(at: flag) }
     }
 
+    /// What the watchdog does when the heartbeat goes stale: SleepDisabled back to 0, flag removed.
+    func releaseAsTheWatchdog() {
+        with { power in
+            power.sleepDisabled = false
+            power.removeFlags()
+        }
+    }
+
     func setIdleAssertion(_ held: Bool) throws {}
     func reconcileAtLaunch(wantSleepDisabled: Bool) throws {}
     func releaseForQuit() throws {}
@@ -1429,6 +1437,43 @@ func aLateScanIsDroppedAndTheNextTickScansAgain() async throws {
     #expect(h.store.snapshot.sessions.count == 2, "the late answer is never used")
     #expect(!h.store.snapshot.scanFailed)
     #expect(h.log.lines.contains { $0.hasPrefix("scan: the late scan returned") })
+}
+
+// MARK: Watchdog heartbeat
+
+@MainActor
+@Test func theHeartbeatIsTouchedOnEveryTickWhileTheHoldIsOurs() async throws {
+    let (h, _) = try scriptedHarness()
+    defer { h.cleanUp() }
+    let heartbeat = h.store.dependencies.paths.sleepDisabledHeartbeat.path(percentEncoded: false)
+
+    await h.store.tickNow()
+    #expect(!FileManager.default.fileExists(atPath: heartbeat), "nothing owned, nothing touched")
+
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    await tick(h)
+    let old = Date(timeIntervalSinceNow: -600)
+    try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: heartbeat)
+    await tick(h)
+    let touched = try #require(try FileManager.default.attributesOfItem(atPath: heartbeat)[.modificationDate] as? Date)
+    #expect(touched.timeIntervalSinceNow > -60)
+}
+
+@MainActor
+@Test func aHoldTheWatchdogReleasedIsAskedForAgainThroughTheController() async throws {
+    let (h, power) = try scriptedHarness()
+    defer { h.cleanUp() }
+    _ = await h.store.respond(to: .setLidAwake(on: true, scope: .always))
+    #expect(power.acquires.count == 1)
+
+    // The app was frozen long enough for the watchdog to give the hold back.
+    power.releaseAsTheWatchdog()
+    await tick(h)
+    #expect(power.acquires.count == 2, "the controller is asked again and reads the value back")
+    #expect(h.store.readings.sleepDisabled)
+    #expect(h.log.lines.contains { $0.hasPrefix("lid-awake: the ownership flag is gone while holding") })
+    for _ in 0..<5 { await tick(h) }
+    #expect(power.acquires.count == 2)
 }
 
 // MARK: Features F1 to F11, app side

@@ -312,11 +312,14 @@ final class AppStore {
                     deps.log.log("launch: SleepDisabled reconcile failed: \(error)")
                 }
             }
+            let owns = !deps.paths.existingOwnershipFlags().isEmpty
+            // Tells the watchdog this app still ticks; it releases the hold when this stops.
+            if owns { WatchdogHeartbeat.touch(deps.paths.sleepDisabledHeartbeat) }
             return Gathered(
                 readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
                 automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
-                ownsSleepDisabled: !deps.paths.existingOwnershipFlags().isEmpty)
+                ownsSleepDisabled: owns)
         }
         // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
         let scanned = await scanWithDeadline(settings: settings.scanSettings)
@@ -331,7 +334,9 @@ final class AppStore {
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
         snapshot = scanned ?? blindSnapshot(at: now)
         readings = gathered.readings
+        let ownedBefore = ownsSleepDisabled
         ownsSleepDisabled = gathered.ownsSleepDisabled
+        reassertIfTheFlagWentAway(ownedBefore: ownedBefore)
 
         reviewPendingShutdown(
             now: now,
@@ -400,17 +405,32 @@ final class AppStore {
     /// True while a scan that missed its deadline has not returned.
     var scanIsLate: Bool { lateScan.map { !$0.hasReturned } ?? false }
 
+    /// Our flag went away while the policy believes it holds: the watchdog released the hold of an
+    /// app it took for frozen, or the flag was removed by hand. The policy is made to believe the
+    /// hold was never written, so it asks again if it still wants it; the controller then reads
+    /// SleepDisabled back and never takes over a 1 it did not set.
+    private func reassertIfTheFlagWentAway(ownedBefore: Bool) {
+        guard ownedBefore, !ownsSleepDisabled, policy.sleepDisabledRequested,
+              writeRetry == nil, releaseBlockedAt == nil
+        else { return }
+        policy.sleepDisabledRequested = false
+        log.log("lid-awake: the ownership flag is gone while holding, asking the controller again")
+    }
+
     func execute(_ effect: PolicyEffect) async {
         let deps = dependencies
         switch effect {
         case .setSleepDisabled(let on):
             let result = await Task.detached { Result { try deps.power.setSleepDisabled(on) } }.value
             let now = deps.clock.now()
+            // The write may have created or removed our flag: a flag that disappears before the
+            // next tick must still be seen as gone (`reassertIfTheFlagWentAway`).
+            ownsSleepDisabled = !deps.paths.existingOwnershipFlags().isEmpty
             switch result {
             case .success(let write):
                 // The readings were taken before the write; answer with what it read back.
                 readings.sleepDisabled = write.actual
-                if write.isMismatch, !on, !deps.paths.existingOwnershipFlags().isEmpty {
+                if write.isMismatch, !on, ownsSleepDisabled {
                     // A release that did not take while the 1 is still ours: release again later.
                     noteWriteFailure(value: false, at: now)
                     sleepDisabledProblem = .releaseDidNotTake(retryIn: Int(Self.retryDelay(afterFailures: writeRetry?.failures ?? 1)))
