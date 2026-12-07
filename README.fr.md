@@ -199,7 +199,7 @@ Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats
 ```json
 {"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
  "sessions": [{"id": "...", "pid": 4242, "name": "my-project", "status": "busy", "tool": "claudeCode",
-               "source": "sessionFile", "profile": "claude",
+               "source": "sessionFile", "profile": ".claude",
                "since": "2026-12-06T09:40:00Z", "elapsedSeconds": 1200, "cwd": "/path/to/project",
                "backgroundShells": 0, "activeShells": 0, "idleShells": 0, "suspended": false,
                "children": []}],
