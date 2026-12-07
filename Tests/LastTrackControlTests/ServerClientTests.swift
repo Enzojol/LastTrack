@@ -128,7 +128,7 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: socket.path.path))
 
         close(lock)
-        try second.start()
+        try await startOnceTheLockIsFree(second)
         defer { second.stop() }
         #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status) == .failure(.refused, "second"))
     }
@@ -141,18 +141,7 @@ import Testing
 
         first.stop()
 
-        // A process another test spawns at that very moment can hold a copy of the lock's file
-        // description for the instant between its fork and its exec, so the lock is given a
-        // moment to come free rather than being expected free on the first try.
-        let deadline = ContinuousClock.now + .seconds(2)
-        while true {
-            do {
-                try second.start()
-                break
-            } catch ControlServerError.alreadyRunning where ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-        }
+        try await startOnceTheLockIsFree(second)
         defer { second.stop() }
         #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status) == .failure(.refused, "second"))
     }
@@ -310,10 +299,14 @@ import Testing
         let client = ControlClient(socketPath: socket.path)
         let results = ResultBox(count: 40)
 
-        // GCD threads, so the blocking clients cannot starve the server's own tasks.
-        DispatchQueue.concurrentPerform(iterations: 40) { index in
-            let response = try? client.send(.armShutdown(grace: TimeInterval(index)), timeout: 10)
-            results.set(index, response?.error?.message)
+        // A thread each, so the blocking clients cannot starve the server's own tasks.
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<40 {
+                group.addTask {
+                    let response = await offThePool { try? client.send(.armShutdown(grace: TimeInterval(index)), timeout: 10) }
+                    results.set(index, response?.error?.message)
+                }
+            }
         }
 
         #expect(results.values == (0..<40).map { "grace \($0)" })
@@ -372,6 +365,21 @@ private func leaveStaleSocket(at url: URL) throws {
     close(fd)
 }
 
+/// Starts `server`, giving the instance lock a moment to come free. A process another test spawns
+/// at the very moment the lock was given back can hold a copy of the lock's file description for
+/// the instant between its fork and its exec, so the lock is not always free on the first try.
+private func startOnceTheLockIsFree(_ server: ControlServer) async throws {
+    let deadline = ContinuousClock.now + .seconds(2)
+    while true {
+        do {
+            try server.start()
+            return
+        } catch ControlServerError.alreadyRunning where ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+}
+
 private func connectRaw(_ url: URL) throws -> Int32 {
     let (address, length) = try #require(SocketSupport.makeAddress(path: url.path))
     let fd = try #require(SocketSupport.makeSocket())
@@ -416,7 +424,7 @@ private final class RawListener: @unchecked Sendable {
         #expect(SocketSupport.bind(fd: fd, address: address, length: length) == 0)
         #expect(listen(fd, 8) == 0)
         let listenFD = fd
-        DispatchQueue.global().async {
+        let thread = Thread {
             while true {
                 guard case .ready = SocketSupport.wait(fd: listenFD, events: Int16(POLLIN), deadline: SocketSupport.deadline(after: 5)) else { return }
                 let client = accept(listenFD, nil, nil)
@@ -427,6 +435,7 @@ private final class RawListener: @unchecked Sendable {
                 Darwin.close(client)
             }
         }
+        thread.start()
     }
 
     func close() {

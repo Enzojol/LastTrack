@@ -83,11 +83,16 @@ func fr(_ text: String) -> String { FrenchTypography.apply(text) }
 /// `body` with French as the current language (task-local: parallel tests are unaffected).
 func french<T>(_ body: () throws -> T) rethrows -> T { try Language.withLanguage(.french, body) }
 
-/// Runs blocking work on a GCD thread. The server answers on the cooperative pool, so a test that
-/// blocked a pool thread on a client call could starve it.
+/// Runs blocking work on a thread of its own. Not on a GCD worker: the server answers on the
+/// cooperative pool and on its own dispatch queues, and GCD caps its worker threads at 64. A
+/// parallel run starts dozens of clients that each block until the server has answered, so on
+/// shared workers they take every thread the server needs to answer them, and each waits out its
+/// whole deadline. A thread per call is not counted against that cap.
 func offThePool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
     await withCheckedContinuation { continuation in
-        DispatchQueue.global().async { continuation.resume(returning: work()) }
+        let thread = Thread { continuation.resume(returning: work()) }
+        thread.stackSize = 1 << 20
+        thread.start()
     }
 }
 

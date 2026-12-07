@@ -78,7 +78,7 @@ private final class ScanGate: Sendable {
     func waitUntilEntered(_ scan: Int = 1) async {
         let semaphore = entered[scan - 1]
         await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
+            Thread.detachNewThread {
                 semaphore.wait()
                 continuation.resume()
             }
@@ -888,7 +888,7 @@ private final class GatedExecutor: ShutdownExecuting {
     func execute(cancellation: ShutdownCancellation) async -> [ShutdownTierResult] {
         entered.signal()
         await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
+            Thread.detachNewThread {
                 self.release.wait()
                 continuation.resume()
             }
@@ -910,7 +910,7 @@ private final class GatedExecutor: ShutdownExecuting {
     h.helpers.setRunning([7777])
     await h.store.execute(.shutdown)
     await withCheckedContinuation { continuation in
-        DispatchQueue.global().async {
+        Thread.detachNewThread {
             executor.entered.wait()
             continuation.resume()
         }
