@@ -50,6 +50,9 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         self.logPath = logPath
     }
 
+    /// The outcome text of a sleep that ran after SleepDisabled could not be reset.
+    public static let sleepMayBeBlocked = "sleep requested, but SleepDisabled could not be reset: the Mac may still be awake"
+
     public func appleEventPermission() -> AppleEventPermission { appleEvents.permission() }
 
     public var fallbackCommand: ExternalCommand {
@@ -75,7 +78,7 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         guard permission == .granted else {
             log.log("shutdown tier appleEvent not sent: Automation consent \(permission.rawValue)")
             results.append(ShutdownTierResult(tier: .appleEvent, outcome: .skipped("consent \(permission.rawValue)")))
-            return results + sleepInstead(cancellation: cancellation)
+            return results + sleepInstead(cancellation: cancellation, resetFailed: resetFailed(results))
         }
 
         log.log("shutdown tier fallbackHelper: spawn \(PowerCommands.shutdownFallbackProcessName) \(fallbackCommand.arguments.dropFirst(3).joined(separator: " "))")
@@ -98,7 +101,7 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
             log.log("shutdown Apple event failed: \(error)")
             if let helper { runner.terminateDetached(pid: helper) }
             results.append(ShutdownTierResult(tier: .appleEvent, outcome: .failed("\(error)")))
-            return results + sleepInstead(cancellation: cancellation)
+            return results + sleepInstead(cancellation: cancellation, resetFailed: resetFailed(results))
         }
         results.append(ShutdownTierResult(tier: .appleEvent, outcome: .performed))
         if let helper {
@@ -116,15 +119,27 @@ public final class SystemShutdownExecutor: ShutdownExecuting {
         return [ShutdownTierResult(tier: .appleEvent, outcome: .skipped("cancelled"))]
     }
 
-    /// The event could not be sent: the Mac sleeps, whether the sudoers rule exists or not.
-    private func sleepInstead(cancellation: ShutdownCancellation) -> [ShutdownTierResult] {
+    private func resetFailed(_ results: [ShutdownTierResult]) -> Bool {
+        results.contains { $0.tier == .resetSleepDisabled && $0.isFailure }
+    }
+
+    /// The event could not be sent: the Mac sleeps, whether the sudoers rule exists or not. After a
+    /// failed reset of SleepDisabled the command may exit 0 and the Mac stay up, so a sleep that
+    /// ran is then recorded as one that may not have worked.
+    private func sleepInstead(cancellation: ShutdownCancellation, resetFailed: Bool) -> [ShutdownTierResult] {
         guard !cancellation.isCancelled else {
             log.log("shutdown: cancelled, no sleep")
             return [ShutdownTierResult(tier: .sleepNow, outcome: .skipped("cancelled"))]
         }
         log.log("shutdown tier sleepNow: the Apple event could not be used, the Mac sleeps instead")
         let result = runner.run(PowerCommands.sleepNow)
-        return [ShutdownTierResult(tier: .sleepNow, outcome: result.succeeded ? .performed : .failed("exit \(result.status)"))]
+        guard result.succeeded else {
+            log.log("shutdown: pmset sleepnow failed (exit \(result.status))")
+            return [ShutdownTierResult(tier: .sleepNow, outcome: .failed("exit \(result.status)"))]
+        }
+        guard resetFailed else { return [ShutdownTierResult(tier: .sleepNow, outcome: .performed)] }
+        log.log("shutdown: pmset sleepnow ran but SleepDisabled could not be reset: the Mac may still be awake")
+        return [ShutdownTierResult(tier: .sleepNow, outcome: .failed(Self.sleepMayBeBlocked))]
     }
 }
 
