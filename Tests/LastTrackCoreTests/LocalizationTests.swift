@@ -122,6 +122,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     for kind in AgentKind.allCases {
         add("agentKindBadge(\(kind))", strings.agentKindBadge(kind))
         add("agentKindName(\(kind))", strings.agentKindName(kind))
+        add("agentKindMark(\(kind))", strings.agentKindMark(kind))
     }
     add("profileAccessibility", strings.profileAccessibility(".claude-work"))
     let events: [NotificationEvent] = [
@@ -210,7 +211,7 @@ private func everyString(_ strings: any Localization) -> [(label: String, text: 
     func everyConstantIsTranslated(language: Language) {
         // Words that are the same in both: product names, commands, units.
         let sameEverywhere: Set<String> = [
-            "Claude Code", "macOS", "--version", "--help", "--json", "--grace", "--timeout", "--dry-run", "0  ok",
+            "Claude Code", "Claude", "macOS", "--version", "--help", "--json", "--grace", "--timeout", "--dry-run", "0  ok",
             // Words French shares with English.
             "USAGE", "OPTIONS", "App", "switches", "Action",
             // Badges, help commands and language names that stay as typed.
