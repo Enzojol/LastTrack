@@ -131,8 +131,9 @@ public struct French: Localization {
     public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
         let reason = switch problem {
         case .invalidUserName(let name):
-            "le nom de compte « \(name) » ne peut pas figurer dans la règle sudoers. Il doit commencer par une lettre ou « _ », ne contenir que des lettres, des chiffres, « _ », « - » et « . », ne pas être tout en majuscules et compter 255 caractères au plus."
-        case .invalidHomeFolder: "le chemin du dossier personnel n’est pas un chemin absolu simple (il contient une apostrophe droite, un caractère de contrôle ou « .. »)."
+            "le nom de compte « \(name) » ne peut pas figurer dans la règle sudoers. Il doit commencer par une lettre ou « _ », puis ne compter que des lettres a–z et A–Z, des chiffres, « _ », « - » et « . », 255 caractères au plus. Un nom qui commence par une majuscule et ne contient que des majuscules, des chiffres et « _ » (comme « ADMIN ») est refusé, de même que les mots-clés de sudoers comme « Defaults »."
+        case .invalidHomeFolder:
+            "le chemin du dossier personnel est inutilisable : il doit commencer par « / » et ne contenir ni apostrophe droite, ni caractère de contrôle, ni élément « . », « .. » ou vide (« // »)."
         case .ruleNotActive: "la règle a été écrite, mais sudo ne l’utilise pas."
         case .promptFailed(let status): "la demande administrateur a échoué (code \(status))."
         case .unexpected: "erreur inattendue, voir le journal."

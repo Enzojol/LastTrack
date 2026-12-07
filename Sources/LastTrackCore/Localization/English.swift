@@ -109,8 +109,9 @@ public struct English: Localization {
     public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
         let reason = switch problem {
         case .invalidUserName(let name):
-            "the account name “\(name)” cannot go into the sudoers rule. It must start with a letter or “_”, use only letters, digits, “_”, “-” and “.”, not be all capitals, and have at most 255 characters."
-        case .invalidHomeFolder: "the home folder path is not a plain absolute path (it holds a quote, a control character or “..”)."
+            "the account name “\(name)” cannot go into the sudoers rule. Start it with a letter or “_”, then use only letters a–z and A–Z, digits, “_”, “-” and “.”, 255 characters at most. A name that starts with a capital and holds only capitals, digits and “_” (like “ADMIN”) is refused, and so are sudoers keywords such as “Defaults”."
+        case .invalidHomeFolder:
+            "the home folder path cannot be used: it must start with “/” and hold no straight apostrophe, no control character and no “.”, “..” or empty (“//”) part."
         case .ruleNotActive: "the rule was written, but sudo does not use it."
         case .promptFailed(let status): "the administrator prompt failed (exit \(status))."
         case .unexpected: "unexpected error, see the log."
