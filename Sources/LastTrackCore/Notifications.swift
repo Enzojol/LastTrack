@@ -108,6 +108,13 @@ public enum NotificationEvent: Equatable, Sendable {
         }
     }
 
+    /// The end action event worded for what will happen: a shutdown that cannot be sent is a sleep
+    /// (`EndAction.worded(willSleep:)`). Unchanged for the other events.
+    public func worded(willSleep: Bool) -> NotificationEvent {
+        guard case .endActionCancelled(let action, let reason) = self else { return self }
+        return .endActionCancelled(action: action.worded(willSleep: willSleep), reason: reason)
+    }
+
     /// The waiting event with the session's project folder name from `snapshot` (unchanged for the
     /// other events). Never the session's title: Claude Code derives it from the conversation, and
     /// macOS stores delivered notifications and may show them on the lock screen.

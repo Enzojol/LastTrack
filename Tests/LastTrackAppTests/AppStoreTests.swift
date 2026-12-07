@@ -1438,6 +1438,45 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(h.store.popover.lidAwake != .needsPermission)
 }
 
+/// A shutdown that cannot be sent puts the Mac to sleep: the notification says what will happen,
+/// as the switch and the countdown do.
+@MainActor
+@Test(arguments: Language.allCases, [
+    (AppleEventPermission.granted, false), (.denied, true), (.wouldPrompt, true), (.unknown, true),
+])
+func theNotificationOfAHeldOffEndActionIsWordedLikeTheSwitch(
+    language: Language, permission: (AppleEventPermission, Bool)
+) async throws {
+    let notifier = TextNotifier()
+    let h = try Harness(dryRun: false, shutdown: PermissionExecutor(permission.0), notifier: notifier)
+    defer { h.cleanUp() }
+    await h.store.execute(.saveSettings(Settings(endAction: .shutdown, notificationsEnabled: true)))
+    _ = await h.store.respond(to: .doctor)
+
+    await Language.withLanguage(language) {
+        await h.store.execute(.notify(.endActionCancelled(action: .shutdown, reason: .scanFailed)))
+    }
+    let worded: EndAction = permission.1 ? .sleep : .shutdown
+    let expected = Language.withLanguage(language) {
+        NotificationEvent.endActionCancelled(action: worded, reason: .scanFailed).text(hideSessionNames: false)
+    }
+    #expect(notifier.texts == [expected])
+    let held = language == .french
+        ? (worded == .sleep ? "Mise en veille retenue" : "Extinction retenue")
+        : (worded == .sleep ? "Sleep held off" : "Shutdown held off")
+    #expect(notifier.texts.first?.title == held)
+}
+
+@MainActor
+@Test func aDryRunKeepsTheShutdownWordingOfTheNotification() async throws {
+    let notifier = TextNotifier()
+    let h = try Harness(dryRun: true, notifier: notifier)
+    defer { h.cleanUp() }
+    await h.store.execute(.saveSettings(Settings(endAction: .shutdown, notificationsEnabled: true)))
+    await h.store.execute(.notify(.endActionCancelled(action: .shutdown, reason: .uncertainSession)))
+    #expect(notifier.texts.first?.title == Language.english.strings.notificationTitle(.endActionCancelled(action: .shutdown, reason: .scanFailed)))
+}
+
 @MainActor
 @Test func theRuleOfAnEarlierVersionAsksForTheReinstallUntilItIsDone() async throws {
     let (h, power) = try scriptedHarness()

@@ -567,8 +567,11 @@ final class AppStore {
 
     /// Posts a notification decided by the policy, if its switch and the master switch are on. The
     /// session name is filled from the current snapshot here (the policy never sees names) and left
-    /// out when names are hidden. The log gets the event code only, never the text.
-    func notify(_ event: NotificationEvent) async {
+    /// out when names are hidden. The log gets the event code only, never the text. The end action
+    /// is worded as the switch words it: a shutdown that cannot be sent is a sleep.
+    func notify(_ policyEvent: NotificationEvent) async {
+        let sleeps = settings.endAction.willSleep(automation: automationPermission, dryRun: dependencies.dryRun)
+        let event = policyEvent.worded(willSleep: sleeps)
         guard event.isEnabled(in: settings) else {
             log.log("notification off: \(event.logLine)")
             return

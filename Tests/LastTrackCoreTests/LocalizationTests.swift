@@ -425,3 +425,14 @@ func aRefusedUserNameIsShortInThePanelLine(_ language: Language) {
     #expect(line.count <= 115, "\(line.count) characters: \(line)")
     #expect(!line.contains("255"))
 }
+
+@Test func onlyTheEndActionEventIsWordedForTheSleep() {
+    let held = NotificationEvent.endActionCancelled(action: .shutdown, reason: .scanFailed)
+    #expect(held.worded(willSleep: true) == .endActionCancelled(action: .sleep, reason: .scanFailed))
+    #expect(held.worded(willSleep: false) == held)
+    let blocked = NotificationEvent.endActionCancelled(action: .sleep, reason: .sleepBlocked)
+    #expect(blocked.worded(willSleep: false) == blocked)
+    for event in [NotificationEvent.allAgentsFinished, .sessionWaiting(sessionID: "a", name: nil), .lidHoldReleased(.thermal)] {
+        #expect(event.worded(willSleep: true) == event)
+    }
+}
