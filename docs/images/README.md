@@ -2,7 +2,7 @@
 
 Nothing here is drawn by hand. `banner.png` and `social-preview.png` come from the sources in `Assets/src` through `scripts/make-brand.sh` (see `docs/brand/README.md`). The screenshots are captured on screen by the built app from sample data, through `scripts/make-screenshots.sh` (`make screenshots`, after `make app`), which also reduces them to 256 colours and assembles the animation. It needs a Mac with a screen and Screen Recording permission for the terminal: the app shows each state in its own windows over a backdrop it draws and captures only that rectangle, so the pictures show the real Liquid Glass. Run it again after a change to the interface, and commit the result with that change.
 
-The off-screen renders (`LastTrackApp --render-review <folder>`, `scripts/preview.sh`) need neither, and draw the real system controls, but put an opaque stand-in where the glass would be: they are for review and tests, never for this folder.
+The off-screen renders (`LastTrackApp --render-review <folder>`, `scripts/preview.sh`) need neither, and draw the real system controls, but put an opaque stand-in where the glass would be: they are for checking the layout and for tests, never for this folder.
 
 When an image is added, link it from both READMEs (`README.md` and `README.fr.md`) in the same commit, never before, so the READMEs never point to a missing file.
 
@@ -19,5 +19,3 @@ When an image is added, link it from both READMEs (`README.md` and `README.fr.md
 | `settings.png`, `settings-fr.png` | The Settings window, Dark mode, default values, first part: end action, sleep and power. The whole form is taller than a screen, where the real window scrolls, so it is captured in three parts |
 | `settings-notifications.png`, `settings-notifications-fr.png` | The second part: notifications and their switches |
 | `settings-more.png`, `settings-more-fr.png` | The last part: agents, then countdown sound and language |
-
-Planned: `cli.png`, `lasttrack status` in a terminal.

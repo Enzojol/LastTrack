@@ -4,7 +4,7 @@ This document is written for a skeptical reader. It says what the app can do wit
 
 ## Reporting a vulnerability
 
-Use GitHub's private vulnerability reporting. Open <https://github.com/Enzojol/LastTrack/security/advisories/new>, or the repository's **Security** tab and then **Report a vulnerability**. That opens a private advisory visible only to you and the maintainers. The owner switches the feature on when the repository becomes public; if the link says it is not available yet, wait for that rather than opening an issue. Please do not open a public issue for a vulnerability, and do not post exploit details in discussions or pull requests.
+Use GitHub's private vulnerability reporting. Open <https://github.com/Enzojol/LastTrack/security/advisories/new>, or the repository's **Security** tab and then **Report a vulnerability**. That opens a private advisory visible only to you and the maintainers. Please do not open a public issue for a vulnerability, and do not post exploit details in discussions or pull requests.
 
 Include the version (`lasttrack --version`), the output of `lasttrack doctor`, what you did, what you expected and what happened. No version has been released yet, so the `main` branch is what is supported. Once a first version is released, the latest released version will be the supported one, and this paragraph will say so. Reports are handled on a best-effort basis by volunteers; expect an acknowledgement within about a week.
 
@@ -40,9 +40,9 @@ The administrator prompt is therefore only for the lid-closed mode. If you never
 
 The app checks that the rule is present with `sudo -n -l /usr/bin/pmset -a disablesleep 1`, at most once a minute. That command lists what is allowed and changes nothing. It does leave a line in the system log each time sudo runs, which is why the check is rate-limited.
 
-### A rule written by an earlier build
+### A rule from before December 2026
 
-An earlier build wrote a rule that also allowed `/sbin/shutdown -h now` without a password. This build never runs that command. Such a rule still counts as installed for the lid-closed mode, but it leaves a standing way for any process of your account to turn the Mac off without saving, so the app looks for it. At launch, after each administrator prompt and in `lasttrack doctor` it runs two more list-only probes, `sudo -n -l /sbin/shutdown -h now` and `sudo -n -l /sbin/shutdown -r now`. If the first succeeds and the second does not, the rule is the earlier one: `doctor` says so, and the panel shows a line under the lid-closed switch with a "Reinstall permission" button. Reinstalling writes the two-command rule over the old file. Whoever upgrades from an earlier build must do it once. If both probes succeed, some other sudo rule (for example `NOPASSWD: ALL`) lets the account shut the Mac down; reinstalling would not change that, so the app says nothing about it. The probes change nothing and leave a line in the system log each time sudo runs. The app cannot read the rule file (it belongs to root), so these probes are the only way it knows.
+A rule written by a build from before December 2026 also allowed `/sbin/shutdown -h now` without a password. The app detects it with two more list-only `sudo -n -l` probes (at launch, after each administrator prompt and in `lasttrack doctor`) and offers to reinstall the permission, which removes that right.
 
 ### What an attacker who already runs as you gains
 
@@ -51,7 +51,7 @@ Be clear about the threat: the rule is a standing permission for your user accou
 - It can keep the Mac from sleeping, including with the lid closed in a bag. Result: heat and a flat battery. No data is exposed by that.
 - It can undo the app's own hold. Result: the Mac sleeps when the app meant it to stay awake.
 
-What it does not gain: any other command as root, a shutdown included (a rule from an earlier build is the exception, see above, and the app asks you to replace it); the ability to edit or replace the rule or the daemon (both files are owned by root); any read access it did not already have. An attacker who already runs as you can already delete your files and read your documents, so the rule adds two narrow capabilities to that position, both about sleep.
+What it does not gain: any other command as root, a shutdown included (a rule from before December 2026 is the exception, see above); the ability to edit or replace the rule or the daemon (both files are owned by root); any read access it did not already have. An attacker who already runs as you can already delete your files and read your documents, so the rule adds two narrow capabilities to that position, both about sleep.
 
 Nothing user-writable is ever executed as root. In particular the app bundle (in `~/Applications` or `/Applications`) is not referenced by the rule or by the daemon, so replacing the app does not yield root.
 
@@ -159,7 +159,7 @@ When the request cannot be sent (the Automation permission is not granted, was r
 - Claude Code's and Codex's file formats are not a contract, and an agent watched by its process is judged by its CPU only. A forged or corrupted session file can make the app believe agents are working (it then keeps the Mac awake) or not working (an armed shutdown could start earlier than you expect). An attacker who can write those files already runs as you and has the rule's power directly. An armed shutdown that starts early is still a request that apps can refuse, or a sleep.
 - The battery and heat guards stay on when the scan of the agents is stuck. Each tick waits at most 10 seconds for that scan; after that the tick goes on without it, the end action waits, and the guards run on fresh readings. For at most 10 minutes the holds follow the last scan that answered; after that nothing is held for agents. The battery floor accepts 5 to 95 %.
 - A frozen app cannot release its own hold, so the watchdog does it: it resets `SleepDisabled` when the app has quit, or when the heartbeat file has not been touched for 3 minutes. A frozen app's lid-closed hold therefore ends about 3 minutes after its last tick. This was tested only with a stand-in for `sudo`, never against a really frozen app.
-- The lock on lid close depends on a private function and its fallback is only as good as the Mac's "require password" setting. Both real paths are manual checks; no automated test and no review run ever locks the real screen.
+- The lock on lid close depends on a private function and its fallback is only as good as the Mac's "require password" setting. Both real paths are manual checks; no test and no script ever locks the real screen.
 - The automated tests use fakes and dry-run mode. The real administrator prompt, the real lid test and the real shutdown are manual checks, listed in [docs/TESTING.md](docs/TESTING.md).
 
 ## Removing everything
