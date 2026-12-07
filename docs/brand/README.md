@@ -60,9 +60,9 @@ Nothing under `Assets/fonts` ships in the app, which bundles no font at all and 
 
 The banner and the social preview are drawn alike: a soft gradient field that runs from indigo to night at the bottom left, with a cooler lift at the top right and a warm orange corner at the bottom right, and no images.
 
-On the left, the app icon, the light wordmark centred on the icon's visible square, and one sentence taken from the README: "Keeps your Mac awake while coding agents work, and can shut it down after the last one finishes." On the right, one frosted-glass card (a translucent fill, a blur of what lies behind, a one-pixel light rim and a soft shadow) that shows the panel with sample data: the headline "3 agents at work" with three small white activity bars, an orange "Shutdown" badge, and three session rows. "Refactor billing" and "Write docs" have a green dot and run for 1 h 04 and 12 min; "Fix flaky tests" has orange pause bars, "waiting for you" in orange, and 3 min. The words and the times are those of the app (`English.swift`, `ElapsedFormatter`), and a test checks that they stay equal.
+On the left, the app icon, the light wordmark centred on the icon's visible square, and one sentence, a short form of the README's opening line: "Keeps your Mac awake while coding agents work, and can shut it down after the last one finishes." On the right, one frosted-glass card (a translucent fill, a blur of what lies behind, a one-pixel light rim and a soft shadow) that shows the panel with sample data: the headline "3 agents at work" with three small white activity bars, an orange "Shutdown" badge, and three session rows. "Refactor billing" and "Write docs" have a green dot and run for 1 h 04 and 12 min; "Fix flaky tests" has orange pause bars, "waiting for you" in orange, and 3 min. The words and the times are those of the app (`English.swift`, `ElapsedFormatter`), and a test checks that they stay equal.
 
-The banner card is 480 px wide at a 20 px base size, the social card 552 px at 25 px. Both are rendered by Chrome from `Assets/src/banner.html` and `social.html`, which share `Assets/src/brand.css`; the sentence is kept in step with the README by hand.
+The banner card is 480 px wide at a 20 px base size, the social card 552 px at 25 px. Both are rendered by Chrome from `Assets/src/banner.html` and `social.html`, which share `Assets/src/brand.css`; the sentence is written in both pages and pinned by a test, so change it in the three places together.
 
 ## Do and do not
 
@@ -73,7 +73,7 @@ The banner card is 480 px wide at a 20 px base size, the social card 552 px at 2
 5. Do not recolour the icon, rotate it, add a border or put it inside another shape.
 6. Do not stretch the wordmark or set it in another face; the wordmark is Inter semibold, outlined.
 7. Do not put vendor logos, product names or screenshots of other tools in brand images; sample agent names stay generic.
-8. Do not claim in a banner or image what the app cannot do; one plain sentence, taken from the README.
+8. Do not claim in a banner or image what the app cannot do; one plain sentence that says what the README's opening line says.
 9. Do not add glow, gradients or shadows to the wordmark.
 
 ## Regenerate
@@ -87,4 +87,4 @@ Needs macOS, Google Chrome (set `CHROME` for another path), python3, and network
 
 The README screenshots are a separate job, captured on screen from the built app: `make app`, then `make screenshots` (see [../images/README.md](../images/README.md)).
 
-To change the sample text on the banner, edit `banner.html` and `social.html`; keep the sentence in step with the README.
+To change the sample text on the banner, edit `banner.html` and `social.html`; keep the sentence true to the README's opening line and update `BrandPagesTests.swift` with it.
