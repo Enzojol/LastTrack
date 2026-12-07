@@ -78,16 +78,16 @@ struct AgentList: View {
             }
             ForEach(state.sessions) { session in
                 SessionBlock(
-                    row: session, now: now, marks: RowMarks(session: session, in: state), transition: .rowFade,
-                    onShowApp: onShowApp)
-                    .transition(.rowFade)
+                    row: session, now: now, marks: RowMarks(session: session, in: state),
+                    transition: .rowFade(reduceMotion: reduceMotion), onShowApp: onShowApp)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
             if !state.waiting.isEmpty {
                 AccessibilityHeader(label: L10n.current.sectionAccessibility(L10n.current.waitingSection, dryRun: false))
             }
             ForEach(state.waiting) { row in
                 WaitingBlock(row: row, now: now, marks: RowMarks(waiting: row, in: state), onShowApp: onShowApp)
-                    .transition(.rowFade)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

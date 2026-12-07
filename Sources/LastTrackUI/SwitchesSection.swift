@@ -27,7 +27,7 @@ struct SwitchesSection: View {
             if let line = model.consentLine {
                 WarningLine(text: line)
                     .padding(.top, Metrics.sectionSpacing)
-                    .transition(.rowFade)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
             SwitchRow(
                 model: model.lid,
@@ -39,7 +39,7 @@ struct SwitchesSection: View {
             if let problem = model.problemLine {
                 WarningLine(text: problem)
                     .padding(.top, Metrics.sectionSpacing)
-                    .transition(.rowFade)
+                    .transition(.rowFade(reduceMotion: reduceMotion))
             }
         }
         .animation(reduceMotion ? nil : .snappy, value: model)
