@@ -189,7 +189,7 @@ lasttrack doctor                      # what is installed and what is missing
 
 Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 
-With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md). `status --json` also carries `manualHold`, `lidAwake` (with its time limit) and `shutdown.endAction`; `tool` is `claudeCode`, `codex` or `other`. For example, `agents --json` looks like this (with a subagent, `children` holds an entry for it):
+With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md). `status --json` also carries `manualHold`, `lidAwake` (with its time limit) and `shutdown.endAction` and `shutdown.willSleep` (true when the Mac will really go to sleep, for example a shutdown without the Automation permission); `tool` is `claudeCode`, `codex` or `other`. For example, `agents --json` looks like this (with a subagent, `children` holds an entry for it):
 
 ```json
 {"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,

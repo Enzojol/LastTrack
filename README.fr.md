@@ -189,7 +189,7 @@ lasttrack doctor                      # ce qui est installé et ce qui manque
 
 Codes de sortie : `0` ok, `1` app injoignable (ou `wait` a dépassé son délai), `2` usage, `3` refusé (par exemple `awake on` sans la règle sudoers), `4` une commande d'interrupteur a dépassé son délai et a peut-être été appliquée. En cas d'échec, la sortie standard reste vide et la raison va sur l'erreur standard.
 
-Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats de `status`, `agents` et `doctor` sont documentés dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md) (en anglais). `status --json` porte aussi `manualHold`, `lidAwake` (avec sa durée maximale) et `shutdown.endAction` ; `tool` vaut `claudeCode`, `codex` ou `other`. Par exemple, `agents --json` ressemble à ceci (avec un sous-agent, `children` contient une entrée pour lui) :
+Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats de `status`, `agents` et `doctor` sont documentés dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md) (en anglais). `status --json` porte aussi `manualHold`, `lidAwake` (avec sa durée maximale) et `shutdown.endAction` et `shutdown.willSleep` (vrai quand le Mac va réellement se mettre en veille, par exemple un arrêt sans la permission Automatisation) ; `tool` vaut `claudeCode`, `codex` ou `other`. Par exemple, `agents --json` ressemble à ceci (avec un sous-agent, `children` contient une entrée pour lui) :
 
 ```json
 {"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,

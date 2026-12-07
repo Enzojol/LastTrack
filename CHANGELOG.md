@@ -31,7 +31,7 @@ First public version. The date is set when the version is tagged. It runs on mac
 
 - End action: when the last agent has been idle for a grace period (2 minutes by default), a 60 second cancellable countdown starts, then the Mac shuts down or goes to sleep. The action is chosen with a two-position selector or `lasttrack shutdown arm --action shutdown|sleep`. It is never armed at launch and is off again once it has fired.
 - The app never forces a shutdown. A shutdown sends the system's own shut-down request, so other apps can ask about unsaved documents, and a helper puts the Mac to sleep 90 seconds later if it is still up.
-- When that request cannot be sent (the Automation permission is not granted, refused or unknown, or the send fails), the Mac goes to sleep instead. Until the permission is granted, the texts say "sleep" while the action is "shut down".
+- When that request cannot be sent (the Automation permission is not granted, refused or unknown, or the send fails), the Mac goes to sleep instead. Until the permission is granted, the texts say "sleep" while the action is "shut down": the armed reminder, the countdown, the panel, `lasttrack status` and the reply of `lasttrack shutdown arm`. `lasttrack status --json` adds `shutdown.willSleep`, true when the Mac will really sleep, and `endAction` keeps the chosen action. If `SleepDisabled` could not be reset before that sleep, the sleep still runs once and is recorded as one that may not have worked.
 
 ### The administrator permission
 
@@ -49,7 +49,7 @@ First public version. The date is set when the version is tagged. It runs on mac
 
 - A Settings window holds every setting and is mirrored by `lasttrack config list|get|set`.
 - Notifications, off until you turn them on in Settings: every agent done, a session waiting for 30 seconds, the lid-closed hold released, an armed end action stopped by a guard.
-- Open at Login points at the copy that is running, so `/Applications` works. It is refused for a copy that cannot stay in place: a disk image, a translocated copy or a build folder.
+- Open at Login points at the copy that is running, so `/Applications` works. It is refused for a copy that cannot stay in place: a translocated copy, a build folder, or a copy on a read-only or removable volume (a disk image, a USB stick). An app on a second internal volume is accepted.
 - A native macOS look: Liquid Glass on macOS 26, system materials before it. Motion follows Reduce Motion, and nothing animates while nobody works. No fonts are bundled.
 - English and French, chosen from `LASTTRACK_LANGUAGE`, the `language` setting or the system's languages. `--json` is the same in every language.
 
