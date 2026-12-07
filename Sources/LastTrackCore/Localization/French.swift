@@ -208,7 +208,7 @@ public struct French: Localization {
 
     public let consentRequested = fr("autorisation d’automatisation demandée : répondez à la fenêtre")
     public let consentDenied =
-        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille à la place (extinction forcée si la règle sudoers est installée). Réglages Système > Confidentialité et sécurité > Automatisation.")
+        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille à la place (extinction forcée si la règle sudoers est installée). Réglages Système > Confidentialité et sécurité > Automatisation")
     public let consentNotYetAskedNote =
         fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, veille à la place (extinction forcée si la règle sudoers est installée).")
     public let consentDeniedNote =
