@@ -202,6 +202,9 @@ struct PanelModel: Equatable {
     static func keepingProductName(_ text: String) -> String {
         text.replacingOccurrences(
             of: LastTrackVersion.appName,
-            with: LastTrackVersion.appName.replacingOccurrences(of: " ", with: "\u{00A0}"))
+            with: LastTrackVersion.appName.replacingOccurrences(of: " ", with: noBreakSpace))
     }
+
+    /// The no-break space the language tables use, so the product name and the tables agree.
+    private static let noBreakSpace = FrenchTypography.noBreakSpace
 }

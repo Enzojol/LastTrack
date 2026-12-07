@@ -246,21 +246,24 @@ extension ButtonStyle where Self == InlineActionStyle {
 }
 
 extension AnyTransition {
-    /// A row or line that appears or leaves with a short fade and a small move; Reduce Motion keeps
-    /// the fade only. Used wherever rows come and go, so every surface moves the same way.
-    static var rowFade: AnyTransition {
-        .modifier(active: RowFadeTransition(progress: 0), identity: RowFadeTransition(progress: 1))
+    /// A row or line that appears or leaves, used wherever rows come and go so every surface moves
+    /// the same way. It fades and moves 6 pt, and follows the animation of the change it is part of.
+    /// Under Reduce Motion it only fades, on a short animation of its own: the change itself is not
+    /// animated there, so the rows around it do not slide but take their places at once.
+    static func rowFade(reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return AnyTransition.opacity.animation(.easeInOut(duration: 0.2))
+        }
+        return .modifier(active: RowFadeTransition(progress: 0), identity: RowFadeTransition(progress: 1))
     }
 }
 
 private struct RowFadeTransition: ViewModifier {
     let progress: Double
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func body(content: Content) -> some View {
         content
             .opacity(progress)
-            .offset(y: reduceMotion ? 0 : (1 - progress) * -6)
+            .offset(y: (1 - progress) * -6)
     }
 }
