@@ -16,6 +16,8 @@ When an image is added, link it from both READMEs (`README.md` and `README.fr.md
 | `countdown.png`, `countdown-fr.png` | The shutdown countdown alert, English and French |
 | `countdown-sleep.png`, `countdown-sleep-fr.png` | The same alert worded for the sleep end action |
 | `manual-hold.png`, `manual-hold-fr.png` | The panel with nobody at work and the manual hold on, with its time left |
-| `settings.png`, `settings-fr.png` | The Settings window, Dark mode, default values |
+| `settings.png`, `settings-fr.png` | The Settings window, Dark mode, default values, first part: end action, sleep and power. The whole form is taller than a screen, where the real window scrolls, so it is captured in three parts |
+| `settings-notifications.png`, `settings-notifications-fr.png` | The second part: notifications and their switches |
+| `settings-more.png`, `settings-more-fr.png` | The last part: agents, then countdown sound and language |
 
 Planned: `cli.png`, `lasttrack status` in a terminal.

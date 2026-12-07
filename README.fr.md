@@ -29,7 +29,12 @@ Il peut fermer boutique à votre place. Une fois armé, il éteint le Mac ou le 
 
 <p align="center">
   <img src="docs/images/manual-hold-fr.png" alt="Le menu quand personne ne travaille : une pastille Maintenir éveillé 1 h 59 sous le titre, une invitation à lancer un agent de code, les deux interrupteurs désactivés, et une ligne en bas qui dit que la veille est empêchée, maintenu éveillé à la main" width="280">
-  <img src="docs/images/settings-fr.png" alt="La fenêtre Réglages, un formulaire groupé : l'action de fin et l'attente avant le compte à rebours, veille et énergie, notifications et leurs interrupteurs, agents (autres commandes et autres dossiers Claude Code), son du compte à rebours et langue" width="280">
+</p>
+
+<p align="center">
+  <img src="docs/images/settings-fr.png" alt="La fenêtre Réglages, première partie du formulaire : l'action de fin et l'attente avant le compte à rebours, puis veille et énergie" width="280">
+  <img src="docs/images/settings-notifications-fr.png" alt="La fenêtre Réglages, deuxième partie : notifications et leurs interrupteurs" width="280">
+  <img src="docs/images/settings-more-fr.png" alt="La fenêtre Réglages, dernière partie : agents (autres commandes et autres dossiers Claude Code), son du compte à rebours et langue" width="280">
 </p>
 
 Un client en ligne de commande, `lasttrack`, et une skill Claude Code permettent à un agent de lire le même état et d'actionner les mêmes interrupteurs.

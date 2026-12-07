@@ -29,7 +29,12 @@ It can end the day for your Mac. Once armed, it shuts the Mac down or puts it to
 
 <p align="center">
   <img src="docs/images/manual-hold.png" alt="The popover with nobody at work: a Keep awake 1 h 59 badge under the header, a short invitation to start a coding agent, the two switches off, and a line at the bottom saying idle sleep is prevented, kept awake by hand" width="280">
-  <img src="docs/images/settings.png" alt="The Settings window, a grouped form: the end action and the wait before the countdown, sleep and power, notifications and their switches, agents (other commands and other Claude Code folders), countdown sound and language" width="280">
+</p>
+
+<p align="center">
+  <img src="docs/images/settings.png" alt="The Settings window, first part of the form: the end action and the wait before the countdown, then sleep and power" width="280">
+  <img src="docs/images/settings-notifications.png" alt="The Settings window, second part: notifications and their switches" width="280">
+  <img src="docs/images/settings-more.png" alt="The Settings window, last part: agents (other commands and other Claude Code folders), countdown sound and language" width="280">
 </p>
 
 A command-line client, `lasttrack`, and a Claude Code skill let an agent read the same state and flip the same switches.

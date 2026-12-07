@@ -20,7 +20,10 @@
 #   docs/images/manual-hold.png, manual-hold-fr.png        nobody at work, kept awake by hand
 #   docs/images/countdown.png, countdown-fr.png            the shutdown countdown alert
 #   docs/images/countdown-sleep.png, countdown-sleep-fr.png  the same alert for sleep
-#   docs/images/settings.png, settings-fr.png              the Settings window, Dark mode
+#   docs/images/settings.png, settings-fr.png              the Settings window, Dark mode: end action, sleep and power
+#   docs/images/settings-notifications.png, ...-fr.png     the notifications section
+#   docs/images/settings-more.png, settings-more-fr.png    agents, then countdown sound and language
+#                                                          (the form is taller than a screen: the real window scrolls, the captures show it in three parts)
 #   docs/images/popover-motion.gif                         eight frames over two seconds, looping
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
@@ -56,6 +59,10 @@ copies = {
     "sleep-countdown-panel-fr-dark.png": "countdown-sleep-fr.png",
     "settings-en-dark.png": "settings.png",
     "settings-fr-dark.png": "settings-fr.png",
+    "settings-notifications-en-dark.png": "settings-notifications.png",
+    "settings-notifications-fr-dark.png": "settings-notifications-fr.png",
+    "settings-more-en-dark.png": "settings-more.png",
+    "settings-more-fr-dark.png": "settings-more-fr.png",
 }
 for source, target in copies.items():
     reduce(Image.open(captures / source)).save(images / target, optimize=True)
