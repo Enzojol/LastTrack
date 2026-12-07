@@ -1141,6 +1141,8 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     private let clock: ManualWallClock
     private var sleepDisabled = false
     private var privilege: PrivilegeStatus
+    var onBattery = false
+    var batteryPercent = 100
     /// A release reads back 1. `keepFlag`: the flag stays (still ours) or goes (not ours any more).
     var releaseSticks = false
     var keepFlagOnStuckRelease = true
@@ -1166,7 +1168,11 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
     func setPrivilege(_ value: PrivilegeStatus) { with { $0.privilege = value } }
 
     func readings() -> PowerReadings {
-        with { PowerReadings(onBattery: false, batteryPercent: 100, thermal: .nominal, lidClosed: false, sleepDisabled: $0.sleepDisabled) }
+        with {
+            PowerReadings(
+                onBattery: $0.onBattery, batteryPercent: $0.batteryPercent, thermal: .nominal, lidClosed: false,
+                sleepDisabled: $0.sleepDisabled)
+        }
     }
 
     func privilegeStatus() -> PrivilegeStatus { with { $0.privilege } }
@@ -1216,10 +1222,10 @@ private final class ScriptedPower: PowerControlling, @unchecked Sendable {
 @MainActor
 private func scriptedHarness(
     privilege: PrivilegeStatus = .installed, notifier: any Notifying = RecordingNotifier(authorization: .unavailable),
-    extras: AppExtras = AppExtras()
+    extras: AppExtras = AppExtras(), scanGate: ScanGate? = nil
 ) throws -> (Harness, ScriptedPower) {
     let box = Box<ScriptedPower>()
-    let h = try Harness(dryRun: false, notifier: notifier, extras: extras, controller: { paths, clock in
+    let h = try Harness(dryRun: false, scanGate: scanGate, notifier: notifier, extras: extras, controller: { paths, clock in
         let power = ScriptedPower(paths: paths, clock: clock, privilege: privilege)
         box.value = power
         return power
@@ -1366,6 +1372,63 @@ private func tick(_ h: Harness, seconds: TimeInterval = Tunables.tickInterval) a
     #expect(!StuckAwake.isStuck(privilege: .installed, ownsSleepDisabled: true, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: false, sleepDisabled: true))
     #expect(!StuckAwake.isStuck(privilege: .missing, ownsSleepDisabled: true, sleepDisabled: false))
+}
+
+// MARK: A scan that does not answer
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aScanThatNeverAnswersStepsThePolicyBlindSoTheGuardsStillRun() async throws {
+    let gate = ScanGate()
+    let (h, power) = try scriptedHarness(scanGate: gate)
+    defer {
+        gate.release()
+        h.cleanUp()
+    }
+    h.store.scanDeadline = 0.05
+
+    let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: .always)).status)
+    #expect(on.lidAwake?.state == "holding")
+    #expect(h.store.snapshot.scanFailed, "the tick went on with a blind scan")
+    #expect(h.log.lines.contains { $0.hasPrefix("scan: no answer within") })
+
+    // The battery runs low while the scan is still stuck: the guard releases the hold.
+    power.with { $0.onBattery = true; $0.batteryPercent = 3 }
+    await tick(h)
+    #expect(h.store.policy.lidAwake == .releasedBattery(percent: 3))
+    #expect(power.releases.count == 1)
+    #expect(h.store.snapshot.scanFailed)
+    #expect(gate.count == 1, "no second scan while the first one is stuck")
+    #expect(h.store.policy.shutdown == .disarmed)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aLateScanIsDroppedAndTheNextTickScansAgain() async throws {
+    let gate = ScanGate()
+    let (h, _) = try scriptedHarness(scanGate: gate)
+    defer { h.cleanUp() }
+    h.store.scanDeadline = 0.05
+    h.snapshots.set(h.busy(1))
+
+    await h.store.tickNow()
+    #expect(h.store.snapshot.scanFailed)
+    #expect(h.store.scanIsLate)
+    await tick(h)
+    #expect(gate.count == 1)
+
+    // The stuck scan answers with one session; by the next tick two are working.
+    gate.release()
+    for _ in 0..<500 where h.store.scanIsLate {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(!h.store.scanIsLate)
+    h.snapshots.set(h.busy(2))
+    await tick(h)
+    #expect(gate.count == 2, "a new scan once the late one returned")
+    #expect(h.store.snapshot.sessions.count == 2, "the late answer is never used")
+    #expect(!h.store.snapshot.scanFailed)
+    #expect(h.log.lines.contains { $0.hasPrefix("scan: the late scan returned") })
 }
 
 // MARK: Features F1 to F11, app side

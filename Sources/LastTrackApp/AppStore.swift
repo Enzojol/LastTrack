@@ -12,7 +12,8 @@ import Observation
 /// policy, executes the effects in order and publishes `popover`. Ticks never overlap: a tick
 /// requested while one runs (a switch moved, a control request) runs right after it, and the
 /// commands queued meanwhile are all handed to that next step. A switching control request is
-/// answered by the tick that applied its command, whichever that is.
+/// answered by the tick that applied its command, whichever that is. A scan that does not answer
+/// within `scanDeadline` leaves the tick blind rather than stuck (`scanWithDeadline`).
 @MainActor
 @Observable
 final class AppStore {
@@ -116,6 +117,11 @@ final class AppStore {
     private(set) var resettingSleep = false
     /// For the status: why SleepDisabled is not what the switch asks; nil when it is.
     @ObservationIgnored private(set) var sleepDisabledProblem: SleepDisabledProblem?
+    /// How long a tick waits for the scan before it steps the policy blind.
+    @ObservationIgnored var scanDeadline: TimeInterval = AppStore.scanDeadline
+    /// A scan that missed its deadline. Until it returns no other scan starts, and every tick steps
+    /// the policy blind.
+    @ObservationIgnored private var lateScan: ScanRun?
 
     /// 2, 4, 8 ... seconds after the last failure, at most 60.
     static func retryDelay(afterFailures failures: Int) -> TimeInterval {
@@ -124,6 +130,10 @@ final class AppStore {
 
     /// `sudo -n -l` is a process launch and leaves a line in the auth log, so it is not run every tick.
     static let privilegeRefreshInterval: TimeInterval = 60
+
+    /// A scan takes well under a tick. Past five ticks it is taken as stuck, so the guards of a
+    /// lid-closed hold keep running on fresh power readings.
+    static let scanDeadline: TimeInterval = 5 * Tunables.tickInterval
 
     static var permissionMissingMessage: String { L10n.current.permissionMissingReply }
 
@@ -276,7 +286,6 @@ final class AppStore {
     }
 
     private struct Gathered: Sendable {
-        var snapshot: Snapshot
         var readings: PowerReadings
         var privilege: PrivilegeStatus?
         var automationPermission: AppleEventPermission?
@@ -291,9 +300,9 @@ final class AppStore {
             deps.clock.now().timeIntervalSince($0) >= Self.privilegeRefreshInterval
         } ?? true
 
-        // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
-        let scanSettings = settings.scanSettings
-        let gathered = await Task.detached {
+        // The power side runs beside the scan, so a scan that never returns cannot hold back the
+        // readings the guards need.
+        let power = Task.detached {
             if reconcile {
                 do {
                     try deps.power.reconcileAtLaunch(wantSleepDisabled: false)
@@ -304,11 +313,14 @@ final class AppStore {
                 }
             }
             return Gathered(
-                snapshot: Self.composedScan(deps, settings: scanSettings), readings: deps.power.readings(),
+                readings: deps.power.readings(),
                 privilege: refreshPrivilege ? deps.power.privilegeStatus() : nil,
                 automationPermission: refreshPrivilege ? deps.shutdown.appleEventPermission() : nil,
                 ownsSleepDisabled: !deps.paths.existingOwnershipFlags().isEmpty)
-        }.value
+        }
+        // Read on the main actor, so a setting changed by the window or the CLI steers this very tick.
+        let scanned = await scanWithDeadline(settings: settings.scanSettings)
+        let gathered = await power.value
         guard !stopped else { return }
 
         let now = deps.clock.now()
@@ -317,7 +329,7 @@ final class AppStore {
         lastAsleepTotal = asleepTotal
         if let fresh = gathered.privilege { updatePrivilege(fresh, at: now) }
         if let fresh = gathered.automationPermission { updateAutomationPermission(fresh) }
-        snapshot = gathered.snapshot
+        snapshot = scanned ?? blindSnapshot(at: now)
         readings = gathered.readings
         ownsSleepDisabled = gathered.ownsSleepDisabled
 
@@ -357,6 +369,36 @@ final class AppStore {
         publish(now: now)
         hasTicked = true
     }
+
+    /// Claude Code's scan and the providers, given `scanDeadline` to answer; nil when they did not.
+    /// A scan past its deadline is left to finish and its answer is dropped. Until it returns no
+    /// other scan starts, so a stuck scan never piles up more of itself.
+    private func scanWithDeadline(settings: ScanSettings) async -> Snapshot? {
+        if let late = lateScan {
+            guard late.hasReturned else { return nil }
+            lateScan = nil
+            log.log("scan: the late scan returned, its answer dropped")
+        }
+        let deps = dependencies
+        let run = ScanRun()
+        if let snapshot = await run.result(within: scanDeadline, scan: { Self.composedScan(deps, settings: settings) }) {
+            return snapshot
+        }
+        lateScan = run
+        log.log("scan: no answer within \(Int(scanDeadline)) s, the policy steps without it until it returns")
+        return nil
+    }
+
+    /// The scan did not answer: what the scanner reports when it cannot look. It holds the end
+    /// action off and keeps nothing awake; the guards run as on any tick.
+    private func blindSnapshot(at now: Date) -> Snapshot {
+        var blind = Snapshot(takenAt: now, sessions: [], scanFailed: true, claudeRoots: snapshot.claudeRoots)
+        blind.skippedClaudeRoots = snapshot.skippedClaudeRoots
+        return blind
+    }
+
+    /// True while a scan that missed its deadline has not returned.
+    var scanIsLate: Bool { lateScan.map { !$0.hasReturned } ?? false }
 
     func execute(_ effect: PolicyEffect) async {
         let deps = dependencies
@@ -1149,5 +1191,41 @@ enum ClaudeVersion {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
         return object["version"] as? String
+    }
+}
+
+/// One scan, run on a dispatch thread and raced against a deadline: the first of the two resumes
+/// the waiting tick. Dispatch rather than a task, so a scan that never returns holds a thread of
+/// its own and none of the pool the tasks share.
+private final class ScanRun: Sendable {
+    private struct State {
+        var waiter: CheckedContinuation<Snapshot?, Never>?
+        var returned = false
+    }
+    private let state = Locked(State())
+
+    /// The scan has returned, in time or not.
+    var hasReturned: Bool { state.withLock { $0.returned } }
+
+    func result(within deadline: TimeInterval, scan: @escaping @Sendable () -> Snapshot) async -> Snapshot? {
+        await withCheckedContinuation { continuation in
+            state.withLock { $0.waiter = continuation }
+            DispatchQueue.global(qos: .utility).async {
+                let snapshot = scan()
+                self.resume(with: snapshot, returned: true)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + deadline) {
+                self.resume(with: nil, returned: false)
+            }
+        }
+    }
+
+    private func resume(with snapshot: Snapshot?, returned: Bool) {
+        let waiter = state.withLock { state in
+            if returned { state.returned = true }
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume(returning: snapshot)
     }
 }
