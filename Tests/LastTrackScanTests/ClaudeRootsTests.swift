@@ -151,6 +151,39 @@ import Testing
         #expect(snapshot.session(pid: 100) == nil)
     }
 
+    @Test func aClaudeInstalledThroughNpmNamesItsFolderToo() throws {
+        defer { home.remove() }
+        try write("../.claude-npm/sessions/400.json", Self.session(pid: 400, id: "d0000000-0000-4000-8000-000000000400", cwd: "/w/npm"))
+        let npm = home.root.path(percentEncoded: false) + ".claude-npm"
+        processes.update {
+            $0.alive.insert(400)
+            $0.claude.insert(400)
+            $0.alive.insert(500)
+            $0.processes += [
+                ProcessEntry(pid: 400, parentPID: 1, commandLine: "node"),
+                ProcessEntry(pid: 500, parentPID: 1, commandLine: "node"),
+            ]
+            $0.cpu[400] = 1
+            $0.cpu[500] = 1
+            $0.argv[400] = ["node", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"]
+            $0.argv[500] = ["node", "/x/node_modules/typescript/bin/tsc"]
+            $0.environment[400] = [ClaudeRootsProvider.configDirectoryKey: npm]
+            $0.environment[500] = [ClaudeRootsProvider.configDirectoryKey: root + "/.claude-other"]
+        }
+        let scan = AgentScan(paths: home.paths, processes: processes, clock: clock)
+        let snapshot = scan.scan(ScanSettings())
+        let session = try #require(snapshot.session(pid: 400))
+        #expect(session.source == .sessionFile && session.profile == ".claude-npm" && session.kind == .claudeCode)
+        #expect(snapshot.claudeRoots == [root + "/.claude", root + "/.claude-work", root + "/cfg/empty", root + "/.claude-npm"])
+        #expect(!processes.environmentReads.contains(500), "a script that is not Claude Code is not asked")
+
+        // Once per process and name list: the argv of a script host is read one time for every provider.
+        clock.advance(by: 2)
+        _ = scan.scan(ScanSettings())
+        #expect(processes.argumentReads.filter { $0 == 400 }.count == 1)
+        #expect(processes.environmentReads.filter { $0 == 400 }.count == 1)
+    }
+
     @Test func aDryRunOnAnotherFolderLeavesTheRealFoldersClaudesAlone() throws {
         defer { home.remove() }
         // The dry run scans `dry/` instead of `~/.claude`: 100 (no variable) and a Claude naming
