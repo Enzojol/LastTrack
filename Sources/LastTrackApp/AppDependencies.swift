@@ -38,6 +38,8 @@ struct AppDependencies: Sendable {
     var bootTime: @Sendable () -> Date? = { SystemBoot.time() }
     /// A language chosen in Settings becomes the process language. Off in tests, which share one.
     var appliesLanguage = false
+    /// The executable of the copy that is running: what the login item must point at.
+    var runningExecutable: URL = Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])
 
     /// Production wiring; `dryRun` swaps every system action for a log line.
     static func live(dryRun: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppDependencies {

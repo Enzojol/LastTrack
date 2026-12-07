@@ -123,6 +123,8 @@ public struct English: Localization {
     public let cancelSleepAccessibility = "Cancel sleep"
     public let controlSocketUnavailable =
         "The \(cli) command is unavailable: the control socket could not be opened. Restart \(app)."
+    public let loginItemRefusedLine =
+        "Open at Login needs \(app) to stay in one place: move it to the Applications folder first."
 
     // MARK: Lid-closed switch
 
@@ -470,7 +472,16 @@ public struct English: Localization {
         "Sudoers rule missing: “\(lidAwakeSwitchTitle)” will not work. Click “\(lidAwakeDetail(.needsPermission))” in \(app)."
     }
 
-    public let notInstalledCopyNote = "This copy is not running from ~/Applications/\(app).app."
+    public let notInstalledCopyNote =
+        "This copy cannot be an Open at Login item: it runs from a build folder, a disk image or a translocated location. Move \(app) to the Applications folder."
+
+    public func loginItemMissingNote(path: String) -> String {
+        "Open at Login points at \(path), which no longer exists. Turn it on again to point it at this copy."
+    }
+
+    public func loginItemOtherCopyNote(path: String) -> String {
+        "Open at Login points at another copy of \(app): \(path). Turn it on again to use this copy."
+    }
 
     // MARK: Uninstall cleanup
 

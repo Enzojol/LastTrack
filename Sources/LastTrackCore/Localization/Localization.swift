@@ -101,6 +101,8 @@ public protocol Localization: Sendable {
     var cancelSleepAccessibility: String { get }
     /// Above the footer when the control socket could not be opened.
     var controlSocketUnavailable: String { get }
+    /// On the panel after "Open at Login" was refused for this copy.
+    var loginItemRefusedLine: String { get }
 
     // MARK: Lid-closed switch
 
@@ -283,7 +285,12 @@ public protocol Localization: Sendable {
     /// or into a folder macOS guards (Documents, Desktop, Downloads, iCloud Drive, a volume).
     func skippedClaudeRootNote(path: String) -> String
     var sudoersMissingNote: String { get }
+    /// This copy cannot be an Open at Login item (translocated, on a volume, in a build folder).
     var notInstalledCopyNote: String { get }
+    /// The login item file points at a program that no longer exists.
+    func loginItemMissingNote(path: String) -> String
+    /// The login item file points at another copy than the one running.
+    func loginItemOtherCopyNote(path: String) -> String
 
     // MARK: Uninstall cleanup
 

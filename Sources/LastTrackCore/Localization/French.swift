@@ -145,6 +145,8 @@ public struct French: Localization {
     public let cancelSleepAccessibility = "Annuler la mise en veille"
     public let controlSocketUnavailable =
         fr("Commande \(cli) indisponible : le socket de contrôle n’a pas pu être ouvert. Relancez \(app).")
+    public let loginItemRefusedLine =
+        fr("Pour se lancer au démarrage, \(app) doit rester au même endroit : déplacez-le d’abord dans le dossier Applications.")
 
     // MARK: Lid-closed switch
 
@@ -502,7 +504,16 @@ public struct French: Localization {
         fr("Règle sudoers absente : « \(lidAwakeSwitchTitle) » ne fonctionnera pas. Cliquez sur « \(lidAwakeDetail(.needsPermission)) » dans \(app).")
     }
 
-    public let notInstalledCopyNote = "Cette copie ne tourne pas depuis ~/Applications/\(app).app."
+    public let notInstalledCopyNote =
+        fr("Cette copie ne peut pas être lancée au démarrage : elle tourne depuis un dossier de compilation, une image disque ou un emplacement temporaire. Déplacez \(app) dans le dossier Applications.")
+
+    public func loginItemMissingNote(path: String) -> String {
+        fr("« \(launchAtLoginMenuItem) » pointe vers \(path), qui n’existe plus. Réactivez-le pour viser cette copie.")
+    }
+
+    public func loginItemOtherCopyNote(path: String) -> String {
+        fr("« \(launchAtLoginMenuItem) » pointe vers une autre copie de \(app) : \(path). Réactivez-le pour utiliser cette copie.")
+    }
 
     // MARK: Uninstall cleanup
 

@@ -99,6 +99,8 @@ struct PanelModel: Equatable {
     var privilegeLine: String?
     /// After the switches: the control socket could not be opened.
     var problemLine: String?
+    /// After the switches: "Open at Login" was refused for this copy.
+    var loginItemLine: String?
     var idleSleepLine: String?
     var powerLine: String
     /// Dry run: VoiceOver hears it with the switches header, and a badge shows it.
@@ -188,6 +190,7 @@ struct PanelModel: Equatable {
         consentLine = state.automationConsentLine.map(Self.keepingProductName)
         privilegeLine = state.privilegeInstallLine.map(Self.keepingProductName)
         problemLine = state.controlSocketProblem.map(Self.keepingProductName)
+        loginItemLine = state.loginItemLine.map(Self.keepingProductName)
         // With nobody listed, the manual hold is what prevents idle sleep: the line says so
         // rather than blaming agents.
         idleSleepLine = state.idleSleepLine.map { line in

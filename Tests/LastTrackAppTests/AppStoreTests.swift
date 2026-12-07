@@ -469,6 +469,11 @@ private struct Harness {
     defer { try? FileManager.default.removeItem(at: home) }
     let agent = LaunchAgentFile(paths: LastTrackPaths(home: home))
     try agent.install()
+    #expect(!agent.isInstalled, "the program it points at does not exist yet")
+    let program = home.appending(path: "Applications/Last Track.app/Contents/MacOS/LastTrackApp")
+    try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\n".utf8).write(to: program)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
     #expect(agent.isInstalled)
     let data = try Data(contentsOf: agent.url)
     let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])

@@ -89,6 +89,18 @@ import Testing
     #expect(model.badges[2].active)
 }
 
+@Test func aRefusedLoginItemHasALineAndNothingElseDoes() {
+    var state = PopoverState.sampleEmpty()
+    #expect(PanelModel(state).loginItemLine == nil)
+    state.loginItemRefused = true
+    #expect(PanelModel(state).loginItemLine == PanelModel.keepingProductName(L10n.current.loginItemRefusedLine))
+    for language in Language.allCases {
+        Language.withLanguage(language) {
+            #expect(PanelModel(state).loginItemLine?.contains("Applications") == true)
+        }
+    }
+}
+
 @Test func theEmptyPanelSaysWhatItIsFor() {
     let empty = PopoverState.sampleEmpty()
     #expect(PanelModel(empty).standby == .init(canSleep: L10n.current.standbyCanSleep, invite: L10n.current.standbyInvite))
