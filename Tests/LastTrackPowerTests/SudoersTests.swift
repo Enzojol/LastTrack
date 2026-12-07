@@ -7,43 +7,66 @@ import Testing
     @Test func ruleTextIsExactlyTheSpecLine() throws {
         #expect(
             try SudoersRule.text(for: "longusername")
-                == "longusername ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now\n"
+                == "longusername ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n"
         )
     }
 
-    @Test(arguments: ["longusername", "_svc", "a", "a-b_c9", "x1-"])
-    func acceptsPlainUserNames(_ name: String) throws {
+    @Test func theRuleGrantsOnlyTheTwoPmsetWrites() throws {
+        #expect(SudoersRule.allowedCommands == ["/usr/bin/pmset -a disablesleep 0", "/usr/bin/pmset -a disablesleep 1"])
+        #expect(!(try SudoersRule.text(for: "alice")).contains("shutdown"))
+    }
+
+    @Test(arguments: [
+        "longusername", "_svc", "a", "a-b_c9", "x1-", "john.smith", "Robin", "Alice", "J.Doe", "a.b", "Ab_C9",
+        "x.", String(repeating: "a", count: 255),
+    ])
+    func acceptsUserNamesSudoersTakesUnquoted(_ name: String) throws {
         #expect(SudoersRule.isValidUserName(name))
         #expect(try SudoersRule.text(for: name).hasPrefix("\(name) ALL=(root) NOPASSWD: "))
     }
 
     @Test(arguments: [
-        "", "Alice", "1abc", "-n", "a b", "bob ALL=(ALL) NOPASSWD: ALL", "eve\nroot ALL=(ALL) ALL",
-        "eve'; rm -rf /; '", "a\"b", "a\\b", "a,b", "%admin", "#0", "a:b", "a=b", "é", "ａlice", "alice\u{0}",
-        "alice\t", "$(id)", "`id`", "a.b", "a/b", "a*", "ALL",
+        "", "1abc", "-n", ".hidden", "a b", "bob ALL=(ALL) NOPASSWD: ALL", "eve\nroot ALL=(ALL) ALL",
+        "eve'; rm -rf /; '", "a\"b", "a\\b", "a,b", "%admin", "+group", "#0", "a:b", "a=b", "é", "zoé", "ａlice",
+        "alice\u{0}", "alice\t", "alice\u{85}", "$(id)", "`id`", "a/b", "a*", "a!", "a@b", "a(b)",
+        // A word of capitals, digits and underscores that starts with a capital is an alias to sudoers.
+        "ALL", "ADMINS", "A_1", "X",
+        "Defaults", "User_Alias", "Runas_Alias", "Host_Alias", "Cmnd_Alias", "Cmd_Alias",
+        String(repeating: "a", count: 256),
     ])
-    func rejectsHostileUserNames(_ name: String) {
+    func rejectsEverythingElse(_ name: String) {
         #expect(!SudoersRule.isValidUserName(name))
         #expect(throws: PowerControlError.invalidUserName(name)) { try SudoersRule.text(for: name) }
-        #expect(throws: PowerControlError.invalidUserName(name)) { try SudoersRule.installScript(for: name) }
+        #expect(throws: PowerControlError.invalidUserName(name)) { try SudoersRule.installScript(for: name, home: "/Users/x") }
+    }
+
+    /// visudo checks the syntax only; it reads the file as the current user and installs nothing.
+    @Test(arguments: ["john.smith", "Robin", "_svc", "a-b.c_d", "x."])
+    func visudoAcceptsTheWidenedNames(_ name: String) throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "lasttrack-name-\(UUID().uuidString)")
+        try SudoersRule.text(for: name).write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let result = SystemCommandRunner().run(ExternalCommand("/usr/sbin/visudo", ["-cf", file.path(percentEncoded: false)]))
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(!result.stderr.contains("Alias"), "read as a user, not as an alias")
     }
 
     @Test func installScriptIsExact() throws {
         let expected = "umask 077; t=$(/usr/bin/mktemp /tmp/lasttrack-sudoers.XXXXXX) || exit 1; "
-            + "/usr/bin/printf '%s\\n' 'alice ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /sbin/shutdown -h now' "
+            + "/usr/bin/printf '%s\\n' 'alice ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1' "
             + "> \"$t\" && /usr/sbin/visudo -cf \"$t\" && /usr/bin/install -m 0440 -o root -g wheel \"$t\" /etc/sudoers.d/lasttrack; "
             + "s=$?; /bin/rm -f \"$t\"; [ $s -eq 0 ] || exit $s; "
             + "t=$(/usr/bin/mktemp /tmp/lasttrack-boot-reset.XXXXXX) || exit 1; "
-            + "/usr/bin/printf '%s\\n' '\(try BootResetDaemon.plist(for: "alice"))' > \"$t\" && /usr/bin/plutil -lint -s \"$t\" "
+            + "/usr/bin/printf '%s\\n' '\(try BootResetDaemon.plist(home: "/Users/alice"))' > \"$t\" && /usr/bin/plutil -lint -s \"$t\" "
             + "&& /usr/bin/install -m 0644 -o root -g wheel \"$t\" /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist; "
             + "s=$?; /bin/rm -f \"$t\"; exit $s"
-        #expect(try SudoersRule.installScript(for: "alice") == expected)
+        #expect(try SudoersRule.installScript(for: "alice", home: "/Users/alice") == expected)
     }
 
     // MARK: Boot-reset daemon
 
     @Test func theBootResetPlistRunsTheFixedScriptOnceAtBootForTheOwnersFolder() throws {
-        let plist = try BootResetDaemon.plist(for: "alice")
+        let plist = try BootResetDaemon.plist(home: "/Users/alice")
         #expect(!plist.contains("'"), "single-quoted by the install script")
         let parsed = try #require(
             try PropertyListSerialization.propertyList(from: Data(plist.utf8), format: nil) as? [String: Any])
@@ -56,7 +79,50 @@ import Testing
             "/bin/sh", "-c", BootResetDaemon.script, "lasttrack-boot-reset",
             "/Users/alice/Library/Application Support/LastTrack",
         ])
-        #expect(throws: PowerControlError.invalidUserName("a b")) { try BootResetDaemon.plist(for: "a b") }
+    }
+
+    @Test(arguments: [
+        ("/Volumes/Data/Users/john.smith", "/Volumes/Data/Users/john.smith/Library/Application Support/LastTrack"),
+        ("/Users/Zoé Martin/", "/Users/Zoé Martin/Library/Application Support/LastTrack"),
+        ("/Users/a&b", "/Users/a&b/Library/Application Support/LastTrack"),
+    ])
+    func theSupportFolderComesFromTheRealHome(_ home: String, _ folder: String) throws {
+        #expect(try BootResetDaemon.supportFolder(home: home) == folder)
+        let parsed = try #require(
+            try PropertyListSerialization.propertyList(from: Data(BootResetDaemon.plist(home: home).utf8), format: nil)
+                as? [String: Any])
+        #expect((parsed["ProgramArguments"] as? [String])?.last == folder)
+    }
+
+    @Test(arguments: [
+        "", "/", "Users/alice", "~/x", "/Users/o'brien", "/Users/a\nb", "/Users/a\u{0}", "/Users/a\tb", "/Users/a\u{7F}",
+        "/Users/a\u{85}", "/Users/../etc", "/Users/./alice", "/Users//alice",
+    ])
+    func aHomeTheScriptCannotCarryIsRefused(_ home: String) {
+        #expect(!BootResetDaemon.isValidHomeFolder(home))
+        #expect(throws: PowerControlError.invalidHomeFolder(home)) { try BootResetDaemon.plist(home: home) }
+        #expect(throws: PowerControlError.invalidHomeFolder(home)) { try SudoersRule.installScript(for: "alice", home: home) }
+    }
+
+    /// Runs only the folder check of the daemon's program, with `echo` in place of everything after
+    /// it: nothing is reset and no file is touched.
+    @Test(arguments: [
+        ("/Users/alice/Library/Application Support/LastTrack", true),
+        ("/Volumes/Data/Users/john.smith/Library/Application Support/LastTrack", true),
+        ("/Users/Zoé Martin/Library/Application Support/LastTrack", true),
+        ("/Library/Application Support/LastTrack", false),
+        ("Users/alice/Library/Application Support/LastTrack", false),
+        ("/Users/alice/../../etc/Library/Application Support/LastTrack", false),
+        ("/Users/alice/./Library/Application Support/LastTrack", false),
+        ("/etc", false),
+        ("", false),
+    ])
+    func theDaemonChecksItsFolderArgument(_ folder: String, _ accepted: Bool) {
+        let check = (["d=$1"] + BootResetDaemon.folderCheck + ["echo accepted"]).joined(separator: "; ")
+        #expect(BootResetDaemon.script.hasPrefix((["d=$1"] + BootResetDaemon.folderCheck).joined(separator: "; ")))
+        let result = SystemCommandRunner().run(ExternalCommand("/bin/sh", ["-c", check, "lasttrack-boot-reset", folder]))
+        #expect(result.status == 0)
+        #expect(result.stdout == (accepted ? "accepted\n" : ""))
     }
 
     @Test func theBootResetScriptResetsOnlyWhenOneOfOurRealFlagsExists() {
@@ -70,9 +136,9 @@ import Testing
         #expect(check.upperBound <= reset.lowerBound)
         #expect(script.components(separatedBy: "pmset").count == 2, "one pmset call")
         #expect(!script.contains("disablesleep 1"))
-        // The folder argument is checked like the user name and must be the owner's support folder.
-        #expect(script.contains(#"case $u in ""|[!a-z_]*|*[!a-z0-9_-]*) exit 0;; esac"#))
-        #expect(script.contains(#"[ "$d" = "/Users/$u/Library/Application Support/LastTrack" ] || exit 0"#))
+        // The folder check comes before anything is read or reset.
+        let folderCheck = try! #require(script.range(of: BootResetDaemon.folderCheck.joined(separator: "; ")))
+        #expect(folderCheck.upperBound <= check.lowerBound)
     }
 
     @Test func removeScriptResetsOnlyWhenOwned() {
@@ -93,9 +159,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let output = folder.appending(path: "lasttrack").path(percentEncoded: false)
         let user = NSUserName()
+        let home = NSHomeDirectory()
         try #require(SudoersRule.isValidUserName(user))
 
-        let real = try SudoersRule.installScript(for: user)
+        let real = try SudoersRule.installScript(for: user, home: home)
         let rootStep = "/usr/bin/install -m 0440 -o root -g wheel \"$t\" /etc/sudoers.d/lasttrack"
         try #require(real.contains(rootStep))
         let daemonStep = "/usr/bin/install -m 0644 -o root -g wheel \"$t\" /Library/LaunchDaemons/dev.lasttrack.boot-reset.plist"
@@ -112,7 +179,7 @@ import Testing
         #expect(result.status == 0, "\(result.stderr)")
         #expect(result.stdout.contains("parsed OK"))
         #expect(try String(contentsOfFile: output, encoding: .utf8) == SudoersRule.text(for: user))
-        #expect(try String(contentsOfFile: daemonOutput, encoding: .utf8) == BootResetDaemon.plist(for: user) + "\n")
+        #expect(try String(contentsOfFile: daemonOutput, encoding: .utf8) == BootResetDaemon.plist(home: home) + "\n")
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
         #expect(leftovers.sorted() == ["boot-reset.plist", "lasttrack"], "the temp files are removed")
     }

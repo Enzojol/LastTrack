@@ -127,6 +127,19 @@ public struct French: Localization {
     }
 
     public let permissionPromptHelp = "Ouvre la demande d’autorisation administrateur"
+
+    public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
+        let reason = switch problem {
+        case .invalidUserName(let name):
+            "le nom de compte « \(name) » ne peut pas figurer dans la règle sudoers. Il doit commencer par une lettre ou « _ », ne contenir que des lettres, des chiffres, « _ », « - » et « . », ne pas être tout en majuscules et compter 255 caractères au plus."
+        case .invalidHomeFolder: "le chemin du dossier personnel n’est pas un chemin absolu simple (il contient une apostrophe droite, un caractère de contrôle ou « .. »)."
+        case .ruleNotActive: "la règle a été écrite, mais sudo ne l’utilise pas."
+        case .promptFailed(let status): "la demande administrateur a échoué (code \(status))."
+        case .unexpected: "erreur inattendue, voir le journal."
+        }
+        return fr("L’autorisation n’a pas pu être installée : " + reason)
+    }
+
     public let resetSleepHelp = "Ouvre la demande administrateur qui remet SleepDisabled à 0"
     public let permissionNeededAccessibility = "Autorisation requise"
     public let cancelSleepAccessibility = "Annuler la mise en veille"
@@ -206,13 +219,14 @@ public struct French: Localization {
         "veille dans \(secondsLeft) s si le Mac est encore allumé" + (resetFailed ? " (SleepDisabled n’a pas pu être remis à 0)" : "")
     }
 
-    public let consentRequested = fr("autorisation d’automatisation demandée : répondez à la fenêtre")
+    public let consentRequested =
+        fr("Autorisation d’automatisation demandée : répondez à la fenêtre. Sans elle, le Mac se mettra en veille au lieu de s’éteindre.")
     public let consentDenied =
-        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille à la place (extinction forcée si la règle sudoers est installée). Réglages Système > Confidentialité et sécurité > Automatisation")
+        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille au lieu de s’éteindre. Réglages Système > Confidentialité et sécurité > Automatisation")
     public let consentNotYetAskedNote =
-        fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, veille à la place (extinction forcée si la règle sudoers est installée).")
+        fr("Autorisation d’automatisation pas encore accordée : elle sera demandée quand vous armerez l’extinction. Sans elle, le Mac se met en veille au lieu de s’éteindre.")
     public let consentDeniedNote =
-        fr("Autorisation d’automatisation refusée : l’extinction mettra le Mac en veille à la place (extinction forcée si la règle sudoers est installée). Pour l’accorder : Réglages Système > Confidentialité et sécurité > Automatisation.")
+        fr("Autorisation d’automatisation refusée : le Mac se mettra en veille au lieu de s’éteindre. Pour l’accorder : Réglages Système > Confidentialité et sécurité > Automatisation.")
 
     // MARK: Countdown panel
 
@@ -378,7 +392,7 @@ public struct French: Localization {
     public func appleEventStatus(_ permission: AppleEventPermission) -> String {
         switch permission {
         case .granted: "accordé"
-        case .denied: fr("refusé : veille à la place (extinction forcée avec la règle sudoers)")
+        case .denied: fr("refusé : le Mac se met en veille au lieu de s’éteindre")
         case .wouldPrompt: fr("pas encore accordé : demandé quand vous armez l’extinction")
         case .unknown: "inconnu"
         }
@@ -485,7 +499,7 @@ public struct French: Localization {
     }
 
     public var sudoersMissingNote: String {
-        fr("Règle sudoers absente : « \(lidAwakeSwitchTitle) » et l’extinction forcée ne fonctionneront pas. Cliquez sur « \(lidAwakeDetail(.needsPermission)) » dans \(app).")
+        fr("Règle sudoers absente : « \(lidAwakeSwitchTitle) » ne fonctionnera pas. Cliquez sur « \(lidAwakeDetail(.needsPermission)) » dans \(app).")
     }
 
     public let notInstalledCopyNote = "Cette copie ne tourne pas depuis ~/Applications/\(app).app."
@@ -506,8 +520,8 @@ public struct French: Localization {
     // MARK: System
 
     public let installPrompt =
-        "\(app) veut autoriser le mode capot fermé et l’extinction automatique sans redemander votre mot de passe."
-    public let removePrompt = "\(app) veut retirer son autorisation du mode capot fermé et de l’extinction automatique."
+        "\(app) veut autoriser le mode capot fermé sans redemander votre mot de passe."
+    public let removePrompt = "\(app) veut retirer son autorisation du mode capot fermé."
 
     // MARK: End action
 

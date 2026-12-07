@@ -33,6 +33,9 @@ final class AppStore {
     private(set) var automationPermission: AppleEventPermission = .unknown
     private(set) var launchAtLogin: Bool
     private(set) var installingPrivilege = false
+    /// Why the last install of the permission failed; nil after a success, a cancel, or while an
+    /// attempt runs.
+    private(set) var privilegeInstallProblem: PrivilegeInstallProblem?
 
     @ObservationIgnored let dependencies: AppDependencies
     @ObservationIgnored private let defaults: UserDefaults
@@ -781,7 +784,7 @@ final class AppStore {
             // The end action `sleep` needs no Automation consent: nothing to warn about.
             automationPermission: settings.endAction == .sleep ? .unknown : automationPermission,
             privilege: privilege, ownsSleepDisabled: ownsSleepDisabled,
-            controlSocketUnavailable: controlSocketUnavailable)
+            controlSocketUnavailable: controlSocketUnavailable, privilegeInstallProblem: privilegeInstallProblem)
         if hintDismissPending { popover.showsNotificationHint = false }
     }
 
@@ -1061,19 +1064,24 @@ final class AppStore {
     }
 
     /// Runs the single administrator prompt off the main actor; it blocks while the dialog is open.
+    /// A failure other than a cancel is shown under the lid-closed switch until the next attempt.
     func installPrivilege() {
         guard !installingPrivilege else { return }
         installingPrivilege = true
+        privilegeInstallProblem = nil
+        publish(now: dependencies.clock.now())
         let deps = dependencies
         Task {
             let result = await Task.detached { Result { try deps.power.installPrivilegeRule() } }.value
             installingPrivilege = false
             switch result {
             case .success: break
-            case .failure(let error as PowerControlError) where error == .userCancelled: break
-            case .failure(let error): log.log("privilege: install failed: \(error)")
+            case .failure(let error):
+                privilegeInstallProblem = PrivilegeInstallProblem(error)
+                if privilegeInstallProblem != nil { log.log("privilege: install failed: \(error)") }
             }
             await refreshPrivilege()
+            publish(now: dependencies.clock.now())
             kick()
         }
     }

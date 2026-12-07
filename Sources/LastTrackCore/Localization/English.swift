@@ -105,6 +105,19 @@ public struct English: Localization {
     }
 
     public let permissionPromptHelp = "Opens the administrator prompt that grants the permission"
+
+    public func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String {
+        let reason = switch problem {
+        case .invalidUserName(let name):
+            "the account name “\(name)” cannot go into the sudoers rule. It must start with a letter or “_”, use only letters, digits, “_”, “-” and “.”, not be all capitals, and have at most 255 characters."
+        case .invalidHomeFolder: "the home folder path is not a plain absolute path (it holds a quote, a control character or “..”)."
+        case .ruleNotActive: "the rule was written, but sudo does not use it."
+        case .promptFailed(let status): "the administrator prompt failed (exit \(status))."
+        case .unexpected: "unexpected error, see the log."
+        }
+        return "The permission could not be installed: " + reason
+    }
+
     public let resetSleepHelp = "Opens the administrator prompt that resets SleepDisabled to 0"
     public let permissionNeededAccessibility = "Permission needed"
     public let cancelSleepAccessibility = "Cancel sleep"
@@ -184,13 +197,14 @@ public struct English: Localization {
         "sleeping in \(secondsLeft) s if the Mac is still on" + (resetFailed ? " (SleepDisabled could not be reset to 0)" : "")
     }
 
-    public let consentRequested = "Automation permission requested: answer the dialog"
+    public let consentRequested =
+        "Automation permission requested: answer the dialog. Without it, the Mac will sleep instead of shutting down."
     public let consentDenied =
-        "Automation permission denied: the Mac will sleep instead (forced shutdown if the sudoers rule is installed). System Settings > Privacy & Security > Automation"
+        "Automation permission denied: the Mac will sleep instead of shutting down. System Settings > Privacy & Security > Automation"
     public let consentNotYetAskedNote =
-        "Automation permission not granted yet: it is asked for when you arm the shutdown. Without it, the Mac sleeps instead (forced shutdown if the sudoers rule is installed)."
+        "Automation permission not granted yet: it is asked for when you arm the shutdown. Without it, the Mac sleeps instead of shutting down."
     public let consentDeniedNote =
-        "Automation permission denied: the shutdown will put the Mac to sleep instead (forced shutdown if the sudoers rule is installed). To grant it: System Settings > Privacy & Security > Automation."
+        "Automation permission denied: the Mac will sleep instead of shutting down. To grant it: System Settings > Privacy & Security > Automation."
 
     // MARK: Countdown panel
 
@@ -351,7 +365,7 @@ public struct English: Localization {
     public func appleEventStatus(_ permission: AppleEventPermission) -> String {
         switch permission {
         case .granted: "granted"
-        case .denied: "denied: the Mac sleeps instead (forced shutdown with the sudoers rule)"
+        case .denied: "denied: the Mac sleeps instead of shutting down"
         case .wouldPrompt: "not granted yet: asked for when you arm the shutdown"
         case .unknown: "unknown"
         }
@@ -453,7 +467,7 @@ public struct English: Localization {
     }
 
     public var sudoersMissingNote: String {
-        "Sudoers rule missing: “\(lidAwakeSwitchTitle)” and the forced shutdown will not work. Click “\(lidAwakeDetail(.needsPermission))” in \(app)."
+        "Sudoers rule missing: “\(lidAwakeSwitchTitle)” will not work. Click “\(lidAwakeDetail(.needsPermission))” in \(app)."
     }
 
     public let notInstalledCopyNote = "This copy is not running from ~/Applications/\(app).app."
@@ -474,8 +488,8 @@ public struct English: Localization {
     // MARK: System
 
     public let installPrompt =
-        "\(app) wants to allow the lid-closed mode and the automatic shutdown without asking for your password again."
-    public let removePrompt = "\(app) wants to remove its permission for the lid-closed mode and the automatic shutdown."
+        "\(app) wants to allow the lid-closed mode without asking for your password again."
+    public let removePrompt = "\(app) wants to remove its permission for the lid-closed mode."
 
     // MARK: End action
 

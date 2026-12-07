@@ -11,6 +11,8 @@ public struct SystemPowerEnvironment: Sendable {
     public var appPID: Int32
     /// Login name written into the sudoers rule.
     public var userName: String
+    /// The owner's home folder, whose support folder the boot-reset daemon watches.
+    public var homeFolder: String
     /// SleepDisabled is read back up to this many times after a write before a mismatch is reported.
     public var readBackAttempts: Int
     public var pause: @Sendable (TimeInterval) -> Void
@@ -19,7 +21,7 @@ public struct SystemPowerEnvironment: Sendable {
 
     public init(
         runner: any CommandRunning, probe: any PowerProbing, assertions: any IdleAssertionCreating,
-        appPID: Int32, userName: String, readBackAttempts: Int = 10,
+        appPID: Int32, userName: String, homeFolder: String, readBackAttempts: Int = 10,
         pause: @escaping @Sendable (TimeInterval) -> Void = { _ in },
         helpers: any HelperProcessControlling = SystemHelperProcesses()
     ) {
@@ -28,6 +30,7 @@ public struct SystemPowerEnvironment: Sendable {
         self.assertions = assertions
         self.appPID = appPID
         self.userName = userName
+        self.homeFolder = homeFolder
         self.readBackAttempts = max(1, readBackAttempts)
         self.pause = pause
         self.helpers = helpers
@@ -36,7 +39,7 @@ public struct SystemPowerEnvironment: Sendable {
     public static var live: SystemPowerEnvironment {
         SystemPowerEnvironment(
             runner: SystemCommandRunner(), probe: IOKitPowerProbe(), assertions: IOPMIdleAssertion(),
-            appPID: getpid(), userName: NSUserName(), readBackAttempts: 10,
+            appPID: getpid(), userName: NSUserName(), homeFolder: NSHomeDirectory(), readBackAttempts: 10,
             pause: { Thread.sleep(forTimeInterval: $0) }, helpers: SystemHelperProcesses()
         )
     }
@@ -336,14 +339,14 @@ public final class SystemPowerController: PowerControlling {
     // MARK: Privilege rule
 
     public func installPrivilegeRule() throws {
-        let script = try SudoersRule.installScript(for: environment.userName)
+        let script = try SudoersRule.installScript(for: environment.userName, home: environment.homeFolder)
         try runAdministratorPrompt(script, prompt: PrivilegePromptWording.install)
         log.log("sudoers rule installed at \(SudoersRule.path)")
         // Without `#includedir /private/etc/sudoers.d` the file is inert; say so now rather than
         // failing silently at the first lid-closed night.
         guard privilegeStatus() == .installed else {
             log.log("sudoers rule installed but sudo -n -l still refuses")
-            throw PowerControlError.commandFailed(command: PowerCommands.privilegeCheck.commandLine, status: 1)
+            throw PowerControlError.ruleNotActive
         }
     }
 

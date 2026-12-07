@@ -54,7 +54,7 @@ public enum Tunables {
     /// within `shellActivityWindow`; idle for `staleSubagentAge`, it no longer keeps the Mac awake.
     public static let shellActivityCPU: TimeInterval = 2
     public static let shellActivityWindow: TimeInterval = 5 * 60
-    /// Wait after the graceful shutdown request before the forced tier.
+    /// Wait after the graceful shutdown request before the follow-up helper puts the Mac to sleep.
     public static let shutdownFallbackDelay: TimeInterval = 90
     /// A session with more children than this shows `childrenShownWhenTruncated` and a "+ N more" row.
     public static let maxChildrenBeforeTruncation = 6

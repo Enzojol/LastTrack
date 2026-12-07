@@ -90,6 +90,9 @@ public protocol Localization: Sendable {
     /// Tooltip of "permission needed" and "Reinstall permission":
     /// "Opens the administrator prompt that grants the permission"
     var permissionPromptHelp: String { get }
+    /// Under the lid-closed switch when installing the permission failed: "The permission could
+    /// not be installed: ..." and why, in a few words.
+    func privilegeInstallProblem(_ problem: PrivilegeInstallProblem) -> String
     /// Tooltip of "Restore sleep": "Opens the administrator prompt that resets SleepDisabled to 0"
     var resetSleepHelp: String { get }
     /// VoiceOver label of the "permission needed" button: "Permission needed"
@@ -137,9 +140,10 @@ public protocol Localization: Sendable {
     /// After a fired shutdown: "sleeping in 42 s if the Mac is still on", plus
     /// " (SleepDisabled could not be reset to 0)" when that failed.
     func pendingSleepDetail(secondsLeft: Int, resetFailed: Bool) -> String
-    /// Under the switch and in the arm reply while the Automation consent dialog is open.
+    /// Under the switch and in the arm reply while the Automation consent dialog is open; says the
+    /// Mac sleeps instead of shutting down without it.
     var consentRequested: String { get }
-    /// Under the switch and in the arm reply when the consent was refused.
+    /// Under the switch and in the arm reply when the consent was refused: the Mac sleeps instead.
     var consentDenied: String { get }
     /// Doctor, before any arm has asked.
     var consentNotYetAskedNote: String { get }
