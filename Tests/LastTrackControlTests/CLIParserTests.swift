@@ -103,6 +103,11 @@ import Testing
         #expect(throws: CLIUsageError(.config(.expectsNumber(key: .grace, min: 0, max: 3600)))) {
             try CLIParser.parse(["config", "set", "grace", "9999"])
         }
+        #expect(throws: CLIUsageError(.config(.expectsNumber(key: .batteryFloor, min: 5, max: 95)))) {
+            try CLIParser.parse(["config", "set", "batteryFloor", "0"])
+        }
+        #expect(try CLIParser.parse(["config", "set", "batteryFloor", "5"])
+            == .configSet(try ConfigAssignment(.batteryFloor, .number(5)), json: false))
         #expect(throws: CLIUsageError(.config(.unknownKey("lidAwake")))) {
             try CLIParser.parse(["config", "set", "lidAwake", "on"])
         }

@@ -16,7 +16,7 @@ public enum LidAwakeScope: String, Codable, Equatable, Sendable, CaseIterable {
 public struct Settings: Codable, Equatable, Sendable {
     public var lidAwake: Bool
     public var lidAwakeScope: LidAwakeScope
-    /// Percent under which, on battery, lid-awake releases.
+    /// Percent under which, on battery, lid-awake releases. Within `batteryFloorRange`.
     public var batteryFloor: Int
     /// Seconds of continuous no-work before the shutdown countdown starts.
     public var grace: TimeInterval
@@ -92,7 +92,8 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public static let defaults = Settings()
 
-    public static let batteryFloorRange = 0...95
+    /// 5 at the lowest: a floor of 0 would never release the lid-closed hold on battery.
+    public static let batteryFloorRange = 5...95
     public static let graceRange: ClosedRange<TimeInterval> = 0...3600
     public static let waitingPatienceRange: ClosedRange<TimeInterval> = 0...(24 * 3600)
     /// 0 is "no limit".
