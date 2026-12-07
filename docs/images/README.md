@@ -8,8 +8,8 @@ When an image is added, link it from both READMEs (`README.md` and `README.fr.md
 
 | File | What it shows |
 |---|---|
-| `banner.png` | README banner, 1200 x 400 drawn at 2x (2400 x 800): the icon, the wordmark and one sentence. In both READMEs |
-| `social-preview.png` | GitHub social preview, 1280 x 640, to upload in the repository settings (never uploaded from here) |
+| `banner.png` | README banner, 1200 x 400 drawn at 2x (2400 x 800): the icon, the light wordmark, one sentence and one frosted-glass card with sample sessions, on an indigo field. In both READMEs |
+| `social-preview.png` | GitHub social preview, 1280 x 640, the same drawing as the banner, to upload in the repository settings (never uploaded from here) |
 | `popover-dark.png`, `popover-light.png` | The busy panel in Dark and Light mode, English: sessions with their subagents and times, a waiting session, both switches on, the end action armed |
 | `popover-dark-fr.png`, `popover-light-fr.png` | The same in French, for `README.fr.md` |
 | `popover-motion.gif` | Eight frames of the dark panel a quarter of a second apart, looping: the activity bars, a time ticking over |

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Last Track : l'icône de l'app, trois barres qui montent dont la dernière est orange, le logotype, et une phrase sur ce que fait l'app" width="830">
+  <img src="docs/images/banner.png" alt="Last Track : sur un fond indigo, l'icône de l'app, trois barres qui montent dont la dernière est orange, le logotype et une phrase sur ce que fait l'app, à côté d'une carte en verre dépoli qui montre trois agents au travail et un badge Shutdown" width="830">
 </p>
 
 # Last Track
@@ -285,4 +285,4 @@ Last Track est un projet open source indépendant. Il n'est ni affilié à Anthr
 
 ## Licence
 
-[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). L'app n'embarque aucune police. Celle qui sert à redessiner le logotype est sous SIL Open Font License 1.1 ; son texte de licence est dans [Assets/fonts](Assets/fonts).
+[MIT](LICENSE), pour le code comme pour les visuels (icône, logotype, bannière). L'app n'embarque aucune police. Le logotype est tracé d'après Inter, sous SIL Open Font License 1.1 ; son texte de licence est dans [Assets/fonts/Inter](Assets/fonts/Inter).

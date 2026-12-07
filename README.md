@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Last Track: the app icon, three rising bars with the last one orange, the wordmark, and one sentence about what the app does" width="830">
+  <img src="docs/images/banner.png" alt="Last Track: on an indigo background, the app icon, three rising bars with the last one orange, the wordmark and one sentence about what the app does, beside a frosted-glass card showing three agents at work and a Shutdown badge" width="830">
 </p>
 
 # Last Track
@@ -283,4 +283,4 @@ Last Track is an independent open-source project. It is not affiliated with, end
 
 ## Licence
 
-[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The app bundles no fonts. The face used to redraw the wordmark is under the SIL Open Font License 1.1; its licence text is in [Assets/fonts](Assets/fonts).
+[MIT](LICENSE), for the code and the artwork (icon, wordmark, banner). The app bundles no fonts. The wordmark is outlined from Inter, which is under the SIL Open Font License 1.1; its licence text is in [Assets/fonts/Inter](Assets/fonts/Inter).
