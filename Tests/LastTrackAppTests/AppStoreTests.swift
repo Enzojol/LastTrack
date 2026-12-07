@@ -1595,14 +1595,15 @@ func aStuckScanKeepsTheLastAnsweredSessionsForTheHoldsForABoundedTime() async th
         gate.release(2)
         h.cleanUp()
     }
-    h.store.scanDeadline = 0.05
     h.snapshots.set(h.busy(1))
 
+    // The first scan answers under the normal deadline, so a slow machine cannot make it blind.
     let on = try #require(await h.store.respond(to: .setLidAwake(on: true, scope: .agents)).status)
     #expect(on.lidAwake?.state == "holding")
     #expect(!h.store.snapshot.scanFailed)
     #expect(power.acquires.count == 1)
     #expect(h.store.policy.idleAssertionHeld)
+    h.store.scanDeadline = 0.05
 
     // The next scan sticks for far longer than the lid-closed tail: the last answered picture
     // still holds the Mac awake, and the end action stays blocked.
