@@ -81,7 +81,7 @@ If your user name or your home folder path fails the checks listed under "What r
 
 The app listens on `~/Library/Application Support/LastTrack/control.sock`, a Unix domain socket. The folder is created with mode `0700` (or tightened to it if it already exists and is yours) and the socket is `chmod`ed to `0600` before it starts listening, so there is no window with a wider mode. An instance lock (`control.lock`, taken with `flock`) means a second copy exits without touching the socket. A stale socket file is removed only by the lock holder, and only if nothing answers on it; a path occupied by something that is not a socket is left alone.
 
-Protocol: one JSON request line (at most 1 MiB) in, one JSON line out, then the connection closes. Each connection has a short deadline.
+Protocol: one JSON request line (at most 1 MiB) in, one JSON line out, then the connection closes. Each connection has a short deadline. At most 16 connections may wait that long for their request line at once; past that, a connection that has not sent its line within half a second is closed unanswered, so clients that connect and send nothing cannot hold up a request.
 
 There is no authentication beyond the file permissions. Any process running as you can talk to the socket and flip the switches, including arming the shutdown. That gives it nothing the sudoers rule did not already give it, and it is the reason the socket is local and not on a network port. Other users on the Mac cannot reach it; root can, as always.
 
