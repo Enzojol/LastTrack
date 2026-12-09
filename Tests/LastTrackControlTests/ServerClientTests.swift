@@ -268,6 +268,37 @@ import Testing
         #expect(try ControlWire.decodeLine(ControlResponse.self, from: data).error?.code == .badRequest)
     }
 
+    @Test func silentClientsPastTheBoundCannotHoldUpARequest() async throws {
+        let socket = TempSocket()
+        // A long timeout, so no silent client gives up and frees its place during the test.
+        let server = ControlServer(socketPath: socket.path, connectionTimeout: 30) { _, _ in .success(sampleReport()) }
+        try server.start()
+        defer { server.stop() }
+
+        // More than the 64 dispatch workers of the process: unbounded, each would sit in a silent
+        // client's read and the request would wait for the timeout.
+        var opened: [Int32] = []
+        defer { for fd in opened { close(fd) } }
+        for _ in 0..<80 { opened.append(try await connectRawWhenThereIsRoom(socket.path)) }
+        let silent = opened
+
+        let started = ContinuousClock.now
+        #expect(try await ControlClient(socketPath: socket.path).sendAsync(.status, timeout: 10) == .success(sampleReport()))
+        // Far below the 30 s timeout, with room for a loaded machine.
+        #expect(started.duration(to: .now) < .seconds(4))
+
+        // Those past the bound are closed without an answer; the others still wait.
+        let closed = await offThePool { () -> Int in
+            let deadline = ContinuousClock.now + .seconds(10)
+            while true {
+                let count = silent.filter(isClosedWithoutAnAnswer).count
+                if count >= silent.count - ControlServer.maxWaitingConnections || ContinuousClock.now >= deadline { return count }
+                usleep(10_000)
+            }
+        }
+        #expect(closed == silent.count - ControlServer.maxWaitingConnections)
+    }
+
     @Test func aClientThatDisconnectsEarlyDoesNotCrashTheServer() async throws {
         let socket = TempSocket()
         let server = try startServer(on: socket) { _ in
@@ -385,6 +416,31 @@ private func connectRaw(_ url: URL) throws -> Int32 {
     let fd = try #require(SocketSupport.makeSocket())
     #expect(SocketSupport.connect(fd: fd, address: address, length: length) == 0)
     return fd
+}
+
+/// Connects, retrying while the server's accept backlog is full (a non-blocking connect then
+/// answers EAGAIN), as the real client does.
+private func connectRawWhenThereIsRoom(_ url: URL) async throws -> Int32 {
+    let (address, length) = try #require(SocketSupport.makeAddress(path: url.path))
+    let fd = try #require(SocketSupport.makeSocket())
+    let deadline = ContinuousClock.now + .seconds(5)
+    while SocketSupport.connect(fd: fd, address: address, length: length) != 0 {
+        let code = errno
+        guard code == EAGAIN || code == EINTR, ContinuousClock.now < deadline else {
+            close(fd)
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    return fd
+}
+
+/// True once the server has closed `fd` and sent nothing on it.
+private func isClosedWithoutAnAnswer(_ fd: Int32) -> Bool {
+    var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    guard poll(&descriptor, 1, 0) > 0 else { return false }
+    var byte: UInt8 = 0
+    return recv(fd, &byte, 1, MSG_PEEK) == 0
 }
 
 /// Sends raw bytes and returns the first reply line (without waiting for a close).

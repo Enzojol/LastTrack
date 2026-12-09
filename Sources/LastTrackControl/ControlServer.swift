@@ -47,6 +47,18 @@ public final class ControlServer: Sendable {
     /// How long one client may take to send its line, and to receive the answer.
     let connectionTimeout: TimeInterval
 
+    /// How many connections may wait the whole `connectionTimeout` for their request line at once.
+    /// A waiting connection holds a dispatch worker in a blocking read, and the process has 64
+    /// such workers in all: without a bound, a few dozen clients that connect and say nothing
+    /// would take every one and hold up a valid request for the whole timeout. The CLI and the app
+    /// send their line as soon as they connect, so the bound is only reached by such clients or a
+    /// large burst.
+    static let maxWaitingConnections = 16
+    /// How long a connection past that bound has to send its line before it is closed unanswered.
+    /// Short, so silent clients past the bound free their worker almost at once, and long enough
+    /// for a real client, whose line is usually there before it is read.
+    static let crowdedReadTimeout: TimeInterval = 0.5
+
     private struct Listening {
         let source: any DispatchSourceRead
         let device: dev_t
@@ -57,6 +69,8 @@ public final class ControlServer: Sendable {
     /// Descriptor holding the instance lock, -1 when not held. Kept after a failed bind so a
     /// second instance still sees this one.
     private let lockFD = Locked<Int32>(-1)
+    /// Connections currently allowed the whole timeout to send their line.
+    private let waitingCount = Locked(0)
     private let acceptQueue = DispatchQueue(label: "lasttrack.control.accept")
     private let connectionQueue = DispatchQueue(label: "lasttrack.control.connection", attributes: .concurrent)
 
@@ -222,9 +236,18 @@ public final class ControlServer: Sendable {
     }
 
     private func serve(_ fd: Int32) {
-        let deadline = SocketSupport.deadline(after: connectionTimeout)
+        let patient = waitingCount.withLock { count in
+            guard count < Self.maxWaitingConnections else { return false }
+            count += 1
+            return true
+        }
+        let wait = patient ? connectionTimeout : min(connectionTimeout, Self.crowdedReadTimeout)
+        let outcome = SocketSupport.readLine(fd: fd, maxBytes: ControlWire.maxLineBytes, deadline: SocketSupport.deadline(after: wait))
+        // Given back whatever the outcome, before any path below.
+        if patient { waitingCount.withLock { $0 -= 1 } }
+
         let line: Data
-        switch SocketSupport.readLine(fd: fd, maxBytes: ControlWire.maxLineBytes, deadline: deadline) {
+        switch outcome {
         case .line(let data):
             line = data
         case .endOfStream(let data):
@@ -235,6 +258,8 @@ public final class ControlServer: Sendable {
         case .tooLong:
             return reply(.failure(.badRequest, English().requestTooLong), on: fd)
         case .timeout:
+            // Past the bound, a client that has said nothing in time is refused by closing it.
+            guard patient else { return drop(fd) }
             return reply(.failure(.badRequest, English().requestIncomplete), on: fd)
         case .failed:
             return drop(fd)
