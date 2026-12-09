@@ -8,7 +8,7 @@
 
 **A macOS menu-bar app that shows which coding agents are working right now (Claude Code, Codex and other agent tools), keeps the Mac awake while they do, and can shut it down or put it to sleep once the last one is done.**
 
-This is version 0.1.0: early, with one maintainer and no downloadable release yet, so you build it from source. It is developed and tested on macOS 26 on Apple silicon only.
+This is version 0.1.0: early, with one maintainer. Each release carries a prebuilt app for Apple silicon; it is ad hoc signed and not notarized, so macOS blocks its first launch (see "Why does macOS say the app cannot be opened?" below). Installing from source avoids that, and also sets up the login item, the `lasttrack` command and the skill. It is developed and tested on macOS 26 on Apple silicon only.
 
 It can end the day for your Mac. Once armed, it shuts the Mac down or puts it to sleep after the last agent finishes, behind a countdown. To stop it, click Cancel in the countdown panel, or run `lasttrack shutdown disarm`.
 
@@ -230,7 +230,7 @@ A small detached watchdog notices that the app's process is gone and resets the 
 Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold works on battery too, and lets go under the floor, 15 % by default (it takes hold again 5 points higher or on AC), or when the Mac gets hot. A closed MacBook in a bag gets warm and drains its battery; use the lid-closed switch on purpose. The floor, from 5 to 95 %, can be changed in Settings or with `lasttrack config set batteryFloor <percent>`.
 
 **Why does macOS say the app cannot be opened?**
-Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. A prebuilt copy downloaded in a browser would be quarantined and is only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
+Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. The prebuilt copy from a release, downloaded in a browser, is quarantined and only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
 
 **Which agents are supported?**
 Claude Code (sessions, subagents, workflow agents and background commands, in `~/.claude` and in other folders set with `CLAUDE_CONFIG_DIR`) and Codex sessions (in `~/.codex` and in `CODEX_HOME` folders), read from their files, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Aider, Amp, Crush, Cursor Agent, Gemini CLI, GitHub Copilot CLI, Goose, opencode, Qwen Code and the names you add in Settings are seen by their process only: the app knows they run and use CPU, not what they are doing. Codex's own subagents are not listed yet.
