@@ -6,7 +6,7 @@ This document is written for a skeptical reader. It says what the app can do wit
 
 Use GitHub's private vulnerability reporting. Open <https://github.com/Enzojol/LastTrack/security/advisories/new>, or the repository's **Security** tab and then **Report a vulnerability**. That opens a private advisory visible only to you and the maintainers. Please do not open a public issue for a vulnerability, and do not post exploit details in discussions or pull requests.
 
-Include the version (`lasttrack --version`), the output of `lasttrack doctor`, what you did, what you expected and what happened. No version has been released yet, so the `main` branch is what is supported. Once a first version is released, the latest released version will be the supported one, and this paragraph will say so. Reports are handled on a best-effort basis by volunteers; expect an acknowledgement within about a week.
+Include the version (`lasttrack --version`), the output of `lasttrack doctor`, what you did, what you expected and what happened. The latest released version is the supported one; fixes land on `main` first. Reports are handled on a best-effort basis by volunteers; expect an acknowledgement within about a week.
 
 ## What runs with root
 
