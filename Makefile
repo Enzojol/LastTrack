@@ -11,7 +11,7 @@ help:
 	@echo "make preview        render the popover from sample data to build/preview.png"
 	@echo "make screenshots    capture the README screenshots on screen into docs/images (needs make app, python3 with Pillow, a screen and Screen Recording permission for the terminal)"
 	@echo "make check-version  fail when the source, the bundle and the CLI disagree on the version"
-	@echo "make test-scripts   test the bundle icon check in scripts/ (no build, no Xcode)"
+	@echo "make test-scripts   test the scripts in scripts/ and check the skill and manifests (no build, no Xcode)"
 	@echo "make release-zip    dist/<name>-<version>.zip and dist/SHA256SUMS (never tags or uploads)"
 	@echo "make clean          remove build/, dist/ and .build/"
 
@@ -41,6 +41,15 @@ check-version:
 
 test-scripts:
 	scripts/test-check-icon.sh
+	scripts/check-skill.sh
+	scripts/check-manifests.sh
+	scripts/test-check-skill.sh
+	scripts/test-release-scripts.sh
+	scripts/check-safety-doc.sh
+	scripts/check-readme-parity.sh
+	scripts/test-check-docs.sh
+	scripts/test-evals.sh
+	scripts/test-guard-arm.sh
 
 release-zip:
 	scripts/release.sh

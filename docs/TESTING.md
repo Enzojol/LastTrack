@@ -4,10 +4,12 @@
 
 ```sh
 swift test        # or: make test
-make test-scripts # the bundle icon check in scripts/, needs no build and no Xcode
+make test-scripts # the bundle icon check, the skill and manifest checks, the agent guard hook and their tests in scripts/; needs no build and no Xcode
 ```
 
-Running the tests needs the full Xcode 26: the test framework is not part of the Command Line Tools, so with only those `swift test` does not compile. Building the app bundle does not need the full Xcode (see [CONTRIBUTING.md](../CONTRIBUTING.md#build-and-test)).
+The skill's behaviour (when Claude Code arms the end action, and when it leaves the Mac alone) is measured separately, with model calls and a stub CLI: see [EVALS.md](EVALS.md).
+
+Running the tests needs the full Xcode 26 or 27 (both built and tested in CI): the test framework is not part of the Command Line Tools, so with only those `swift test` does not compile. Building the app bundle does not need the full Xcode (see [CONTRIBUTING.md](../CONTRIBUTING.md#build-and-test)).
 
 The suite (swift-testing, one target per library) runs with fakes for everything that touches the system: the process table, the environment of processes, the clock, power readings, the command runner, the Apple events, the scan and the shutdown steps. It never writes a power setting and never sends a shutdown, restart, logout or sleep event. It holds several hundred tests. CI runs it on every pull request.
 

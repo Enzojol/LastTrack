@@ -57,7 +57,7 @@ No hook is needed. The app reads the files Claude Code already writes under `~/.
 
 - macOS 14 (Sonoma) or later to run it. It is developed and tested on macOS 26; it has not yet been run on macOS 14 or 15, so reports from those systems are welcome.
 - Apple silicon. Intel is untested; a source build targets the architecture of the Mac that builds it.
-- To build it: Xcode 26 (macOS 26 SDK, developed with Swift 6.3). The Command Line Tools for Xcode 26 are enough for the app alone: it then gets the classic icon instead of the layered Liquid Glass one, and the tests cannot be run, because they need the full Xcode. Xcode 26 does not install on macOS 14, so a Mac on macOS 14 can run a build made elsewhere but cannot make one.
+- To build it: Xcode 26 or 27 (both built and tested in CI; macOS 26 SDK or newer, developed with Swift 6.3). The Command Line Tools for Xcode 26 or 27 are enough for the app alone: it then gets the classic icon instead of the layered Liquid Glass one, and the tests cannot be run, because they need the full Xcode. Xcode 26 does not install on macOS 14, so a Mac on macOS 14 can run a build made elsewhere but cannot make one.
 - Claude Code, Codex or another agent tool. The formats of Claude Code's and Codex's files are not documented by their makers, so the tested versions are pinned in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Install from source
@@ -194,7 +194,7 @@ lasttrack doctor                      # what is installed and what is missing
 
 Exit codes: `0` ok, `1` app unreachable (or `wait` timed out), `2` usage, `3` refused (for example `awake on` without the sudoers rule), `4` a switch command timed out and may have been applied. On failure stdout stays empty and the reason goes to stderr.
 
-With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md). `status --json` also carries `manualHold`, `lidAwake` (with its time limit) and `shutdown.endAction` and `shutdown.willSleep` (true when the Mac will really go to sleep, for example a shutdown without the Automation permission); `tool` is `claudeCode`, `codex` or `other`. For example, `agents --json` looks like this (with a subagent, `children` holds an entry for it):
+With `--json` the output is one stable line (`"schema": 1`). The shapes of `status`, `agents` and `doctor` are documented in [skill/lasttrack/references/status-json.md](skill/lasttrack/references/status-json.md). `status --json` also carries `manualHold`, `lidAwake` (with its time limit) and `shutdown.endAction` and `shutdown.willSleep` (true when the Mac will really go to sleep, for example a shutdown without the Automation permission); `tool` is `claudeCode`, `codex` or `other`. For example, `agents --json` looks like this (with a subagent, `children` holds an entry for it):
 
 ```json
 {"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
@@ -216,7 +216,32 @@ Never test switching against the installed app. The app and the client both take
 
 `scripts/install.sh` links the skill into `~/.claude/skills/lasttrack`. Once it is there, you can ask Claude Code things like "what is running right now?", "keep the Mac awake lid closed while this runs", or "shut the Mac down when everything is finished", and it will use the client. The skill sets two rules for the agent: arm the shutdown only when you explicitly asked for it, and never change a switch you did not mention. The full text is in [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md).
 
-The repository is also a Claude Code plugin marketplace (`.claude-plugin/`), so the skill can be installed without cloning it: `/plugin marketplace add Enzojol/LastTrack`, then `/plugin install lasttrack@lasttrack`. The plugin carries the skill only; the app and the `lasttrack` client still come from `scripts/install.sh`.
+Claude.ai and the web app are not supported: the skill drives a local Mac app. Other agents can use the plain `lasttrack` CLI.
+
+**Agent guard.** The plugin and the skill carry a Claude Code hook, `skill/lasttrack/scripts/guard-arm.sh`, that reads every Bash command before it runs. When a command would arm the end action (`lasttrack shutdown arm` with any flags, by any path, behind `sudo`, `env`, `time`, `stdbuf`, `script`, `unbuffer`, `watch`, `find -exec`, `nohup sh -c '…'`, `bash -eo pipefail -c '…'`, `$(…)` and the like) or change it (`lasttrack config set endAction …`), Claude Code stops and asks you to confirm, with the reason. Three kinds of command pass without a question: the other `lasttrack` commands, text that only mentions one (in `grep` or a commit message), and a command with `--dry-run` or with `LASTTRACK_DRY_RUN=1` in its environment. The last assignment of `LASTTRACK_DRY_RUN` before the command is the one that counts, and `env -u LASTTRACK_DRY_RUN`, `env -i`, `exec -c`, `sudo` and `doas` undo it, so `LASTTRACK_DRY_RUN=1 sudo lasttrack shutdown arm` is still asked. The cases are in `scripts/test-guard-arm.sh`, and they are what the guard is held to; nothing else is promised.
+
+Limits. It reads the text of one Bash command, nothing more. A script written to a file and then run is not read; neither is another interpreter (`python -c`, `perl -e`, `osascript` with `do shell script`), a shell function or alias defined in the same command, a name that never spells `lasttrack` (`${l}track`, a copy or symlink under another name), a wrapper not listed above, or a request sent straight to the app's control socket. A shell that reads its commands from a pipe gets the question whenever the command mentions lasttrack. Only Claude Code runs hooks, and only for its Bash tool: other agents, other tools and the CLI typed by hand are not guarded.
+
+When it starts. The plugin runs the hook from the start of each session (`hooks/hooks.json`). A skill linked by `scripts/install.sh` runs it from its own header, which Claude Code reads only when the skill is first used in a session: until then the hook is not there. To guard from the first command with a linked skill, add a user-level hook that points at the script, in `~/.claude/settings.json` (this is a snippet to merge by hand; nothing installs it):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"$HOME/.claude/skills/lasttrack/scripts/guard-arm.sh\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+With that hook, and with the skill used or the plugin installed, a command is read by the guard more than once; each reading gives the same answer.
+
+The repository is also a Claude Code plugin marketplace (`.claude-plugin/`), so the skill can be installed without cloning it: `/plugin marketplace add Enzojol/LastTrack`, then `/plugin install lasttrack@lasttrack`. The plugin carries the skill and its guard hook (`hooks/hooks.json`, active from the start of each session); the app and the `lasttrack` client still come from `scripts/install.sh`.
 
 ## FAQ
 
@@ -231,6 +256,16 @@ Yes. Idle-sleep prevention works on battery above the floor. The lid-closed hold
 
 **Why does macOS say the app cannot be opened?**
 Because it is not notarized. A copy you build yourself with `scripts/install.sh` is not quarantined, so macOS lets it run. The prebuilt copy from a release, downloaded in a browser, is quarantined and only ad hoc signed: the first launch is blocked, and you must open System Settings > Privacy & Security, scroll to the Security section, choose "Open Anyway" (it is offered for about an hour after the blocked attempt) and enter your password. Control-click > Open no longer works for this since macOS 15. Notarized releases are on the roadmap.
+
+**How do I check a downloaded release?**
+Each release carries `SHA256SUMS` and a signed build provenance attestation for the zip. In the folder with both files:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh attestation verify LastTrack-<version>.zip --repo Enzojol/LastTrack
+```
+
+The first line compares the zip with the checksum, the second checks that this repository's release workflow built it.
 
 **Which agents are supported?**
 Claude Code (sessions, subagents, workflow agents and background commands, in `~/.claude` and in other folders set with `CLAUDE_CONFIG_DIR`) and Codex sessions (in `~/.codex` and in `CODEX_HOME` folders), read from their files, on the versions listed in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Aider, Amp, Crush, Cursor Agent, Gemini CLI, GitHub Copilot CLI, Goose, opencode, Qwen Code and the names you add in Settings are seen by their process only: the app knows they run and use CPU, not what they are doing. Codex's own subagents are not listed yet.
@@ -292,6 +327,8 @@ In the order the comparison above suggests users will care. These are directions
 ## Documentation
 
 - [SECURITY.md](SECURITY.md): threat model and how to report a vulnerability.
+- [docs/SAFETY.md](docs/SAFETY.md): each safety property, the test that holds it and the CI job that runs it.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): measured scan time, idle CPU and memory, with the machine and the date.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, the tick, the policy, the safety chain.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): which Claude Code and Codex files and fields are read, and the process names watched.
 - [docs/TESTING.md](docs/TESTING.md): the manual checks that need your password, your lid or a real shutdown.

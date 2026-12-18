@@ -57,7 +57,7 @@ Aucun hook n’est nécessaire. L’app lit les fichiers que Claude Code écrit 
 
 - macOS 14 (Sonoma) ou plus récent pour l’utiliser. L’app est développée et testée sous macOS 26 ; elle n’a pas encore tourné sous macOS 14 ou 15, et les retours depuis ces systèmes sont bienvenus.
 - Apple silicon. Intel n’est pas testé ; une compilation depuis les sources cible l’architecture du Mac qui compile.
-- Pour la compiler : Xcode 26 (SDK de macOS 26, développé avec Swift 6.3). Les Command Line Tools pour Xcode 26 suffisent pour l’app seule : elle reçoit alors l’icône classique au lieu de l’icône en couches Liquid Glass, et les tests ne peuvent pas être lancés, car ils demandent le Xcode complet. Xcode 26 ne s’installe pas sous macOS 14 : un Mac sous macOS 14 peut faire tourner une version compilée ailleurs, mais pas la compiler.
+- Pour la compiler : Xcode 26 ou 27 (les deux compilés et testés en CI ; SDK de macOS 26 ou plus récent, développé avec Swift 6.3). Les Command Line Tools pour Xcode 26 ou 27 suffisent pour l’app seule : elle reçoit alors l’icône classique au lieu de l’icône en couches Liquid Glass, et les tests ne peuvent pas être lancés, car ils demandent le Xcode complet. Xcode 26 ne s’installe pas sous macOS 14 : un Mac sous macOS 14 peut faire tourner une version compilée ailleurs, mais pas la compiler.
 - Claude Code, Codex ou un autre outil d’agent. Les formats des fichiers de Claude Code et de Codex ne sont pas documentés par leurs éditeurs ; les versions testées sont indiquées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) (en anglais).
 
 ## Installer depuis les sources
@@ -194,7 +194,7 @@ lasttrack doctor                      # ce qui est installé et ce qui manque
 
 Codes de sortie : `0` ok, `1` app injoignable (ou `wait` a dépassé son délai), `2` usage, `3` refusé (par exemple `awake on` sans la règle sudoers), `4` une commande d’interrupteur a dépassé son délai et a peut-être été appliquée. En cas d’échec, la sortie standard reste vide et la raison va sur l’erreur standard.
 
-Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats de `status`, `agents` et `doctor` sont documentés dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md) (en anglais). `status --json` porte aussi `manualHold`, `lidAwake` (avec sa durée maximale) et `shutdown.endAction` et `shutdown.willSleep` (vrai quand le Mac va réellement se mettre en veille, par exemple un arrêt sans la permission Automatisation) ; `tool` vaut `claudeCode`, `codex` ou `other`. Par exemple, `agents --json` ressemble à ceci (avec un sous-agent, `children` contient une entrée pour lui) :
+Avec `--json`, la sortie est une seule ligne stable (`"schema": 1`). Les formats de `status`, `agents` et `doctor` sont documentés dans [skill/lasttrack/references/status-json.md](skill/lasttrack/references/status-json.md) (en anglais). `status --json` porte aussi `manualHold`, `lidAwake` (avec sa durée maximale) et `shutdown.endAction` et `shutdown.willSleep` (vrai quand le Mac va réellement se mettre en veille, par exemple un arrêt sans la permission Automatisation) ; `tool` vaut `claudeCode`, `codex` ou `other`. Par exemple, `agents --json` ressemble à ceci (avec un sous-agent, `children` contient une entrée pour lui) :
 
 ```json
 {"agentCount": 1, "app": "running", "generatedAt": "2026-12-06T10:00:00Z", "schema": 1,
@@ -216,7 +216,32 @@ Ne testez jamais les interrupteurs contre l’app installée. L’app et le clie
 
 `scripts/install.sh` lie la skill dans `~/.claude/skills/lasttrack`. Une fois en place, vous pouvez demander à Claude Code « qu’est-ce qui tourne en ce moment ? », « garde le Mac éveillé capot fermé pendant que ça tourne » ou « éteins le Mac quand tout est fini », et il utilisera le client. La skill fixe deux règles à l’agent : n’armer l’extinction que si vous l’avez demandé explicitement, et ne jamais changer un interrupteur que vous n’avez pas mentionné. Le texte complet est dans [skill/lasttrack/SKILL.md](skill/lasttrack/SKILL.md).
 
-Le dépôt est aussi une place de marché de plugins Claude Code (`.claude-plugin/`) : la skill s’installe sans cloner le dépôt, avec `/plugin marketplace add Enzojol/LastTrack` puis `/plugin install lasttrack@lasttrack`. Le plugin ne contient que la skill ; l’app et le client `lasttrack` viennent toujours de `scripts/install.sh`.
+Claude.ai et l’application web ne sont pas pris en charge : la skill pilote une application Mac locale. D’autres agents peuvent utiliser directement le client `lasttrack`.
+
+**Garde de l’agent.** Le plugin et la skill apportent un hook Claude Code, `skill/lasttrack/scripts/guard-arm.sh`, qui lit chaque commande Bash avant qu’elle s’exécute. Quand une commande armerait l’action de fin (`lasttrack shutdown arm` avec n’importe quelles options, par n’importe quel chemin, derrière `sudo`, `env`, `time`, `stdbuf`, `script`, `unbuffer`, `watch`, `find -exec`, `nohup sh -c '…'`, `bash -eo pipefail -c '…'`, `$(…)` et autres) ou la changerait (`lasttrack config set endAction …`), Claude Code s’arrête et vous demande de confirmer, avec la raison. Trois sortes de commandes passent sans question : les autres commandes `lasttrack`, le texte qui ne fait que citer une commande (dans `grep` ou un message de commit), et une commande avec `--dry-run` ou avec `LASTTRACK_DRY_RUN=1` dans son environnement. C’est la dernière affectation de `LASTTRACK_DRY_RUN` avant la commande qui compte, et `env -u LASTTRACK_DRY_RUN`, `env -i`, `exec -c`, `sudo` et `doas` l’annulent : `LASTTRACK_DRY_RUN=1 sudo lasttrack shutdown arm` déclenche donc la question. Les cas sont dans `scripts/test-guard-arm.sh` ; c’est ce que la garde doit tenir, et rien de plus n’est promis.
+
+Limites. Elle lit le texte d’une seule commande Bash, rien d’autre. Un script écrit dans un fichier puis lancé n’est pas lu, pas plus qu’un autre interpréteur (`python -c`, `perl -e`, `osascript` avec `do shell script`), une fonction ou un alias shell défini dans la même commande, un nom qui n’écrit jamais `lasttrack` (`${l}track`, une copie ou un lien sous un autre nom), un enveloppeur absent de la liste ci-dessus, ou une requête envoyée directement au socket de contrôle de l’app. Un shell qui lit ses commandes depuis un tube déclenche la question dès que la commande cite lasttrack. Seul Claude Code exécute les hooks, et seulement pour son outil Bash : les autres agents, les autres outils et le client tapé à la main ne sont pas gardés.
+
+Quand elle démarre. Le plugin lance le hook dès le début de chaque session (`hooks/hooks.json`). Une skill liée par `scripts/install.sh` le lance depuis son propre en-tête, que Claude Code ne lit qu’au premier usage de la skill dans une session : d’ici là le hook n’est pas là. Pour garder dès la première commande avec une skill liée, ajoutez un hook au niveau utilisateur qui pointe vers le script, dans `~/.claude/settings.json` (c’est un extrait à fusionner à la main ; rien ne l’installe) :
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"$HOME/.claude/skills/lasttrack/scripts/guard-arm.sh\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Avec ce hook, et une skill déjà utilisée ou le plugin installé, la garde lit une commande plus d’une fois ; chaque lecture donne la même réponse.
+
+Le dépôt est aussi une place de marché de plugins Claude Code (`.claude-plugin/`) : la skill s’installe sans cloner le dépôt, avec `/plugin marketplace add Enzojol/LastTrack` puis `/plugin install lasttrack@lasttrack`. Le plugin contient la skill et son hook de garde (`hooks/hooks.json`) ; l’app et le client `lasttrack` viennent toujours de `scripts/install.sh`.
 
 ## FAQ
 
@@ -231,6 +256,16 @@ Oui. L’empêchement de la veille automatique fonctionne sur batterie au-dessus
 
 **Pourquoi macOS dit que l’app ne peut pas être ouverte ?**
 Parce qu’elle n’est pas notarisée. Une copie que vous compilez vous-même avec `scripts/install.sh` n’est pas mise en quarantaine, donc macOS la laisse s’exécuter. La copie précompilée d’une version publiée, téléchargée dans un navigateur, est en quarantaine et seulement signée ad hoc : le premier lancement est bloqué, et il faut ouvrir Réglages Système > Confidentialité et sécurité, descendre jusqu’à la section Sécurité, choisir « Ouvrir quand même » (proposé pendant environ une heure après la tentative bloquée) et saisir votre mot de passe. Le Ctrl-clic > Ouvrir ne marche plus pour cela depuis macOS 15. Des versions notarisées sont prévues dans la feuille de route.
+
+**Comment vérifier une version téléchargée ?**
+Chaque version contient `SHA256SUMS` et une attestation de provenance signée pour le zip. Dans le dossier qui contient les deux fichiers :
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh attestation verify LastTrack-<version>.zip --repo Enzojol/LastTrack
+```
+
+La première ligne compare le zip à la somme de contrôle, la seconde vérifie que le workflow de publication de ce dépôt l’a produit.
 
 **Quels agents sont pris en charge ?**
 Claude Code (sessions, sous-agents, agents de workflow et commandes d’arrière-plan, dans `~/.claude` et dans d’autres dossiers désignés par `CLAUDE_CONFIG_DIR`) et les sessions Codex (dans `~/.codex` et dans les dossiers `CODEX_HOME`), lus dans leurs fichiers, dans les versions listées dans [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Aider, Amp, Crush, Cursor Agent, Gemini CLI, GitHub Copilot CLI, Goose, opencode, Qwen Code et les noms ajoutés dans les Réglages ne sont vus que par leur processus : l’app sait qu’ils tournent et utilisent le CPU, pas ce qu’ils font. Les sous-agents de Codex ne sont pas encore listés.
@@ -294,6 +329,8 @@ Dans l’ordre où la comparaison ci-dessus laisse penser que les utilisateurs y
 La documentation détaillée est en anglais.
 
 - [SECURITY.md](SECURITY.md) : modèle de menace et façon de signaler une vulnérabilité.
+- [docs/SAFETY.md](docs/SAFETY.md) : chaque propriété de sûreté, le test qui la tient et le job de CI qui le lance.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) : temps de scan, CPU au repos et mémoire mesurés, avec la machine et la date.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : modules, le tick, la politique, la chaîne de sécurité.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) : quels fichiers et champs de Claude Code et de Codex sont lus, et les noms de processus surveillés.
 - [docs/TESTING.md](docs/TESTING.md) : les vérifications manuelles qui demandent votre mot de passe, votre capot ou une vraie extinction.

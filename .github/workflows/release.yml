@@ -11,7 +11,9 @@ name: Release
 #
 # Two jobs: `build` tests and packs with read-only permissions and hands the files over as a
 # workflow artifact; `release` holds the write and OIDC permissions, runs no project code, and
-# only attests the zip and creates the draft.
+# only attests the zip and creates the draft. The draft's body is the CHANGELOG.md section of the
+# version plus the verify commands (scripts/release-notes.sh); the tag check fails when the
+# changelog has no heading for the version.
 #
 # Without secrets the app is ad hoc signed. To ship a notarized build later, add the repository
 # secrets listed in the "Signing" step below; the same workflow then signs and notarizes.
@@ -97,6 +99,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
 
+      - name: Release notes from the changelog
+        # The CHANGELOG.md section of this version, then how to verify the download. A release
+        # without a changelog heading for its version stops earlier, at the tag check.
+        run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > dist/RELEASE_NOTES.md
+
       - name: Remove the temporary keychain
         if: always() && env.KEYCHAIN_TO_DELETE != ''
         run: security delete-keychain "$KEYCHAIN_TO_DELETE" || true
@@ -108,6 +115,7 @@ jobs:
           path: |
             dist/*.zip
             dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
           if-no-files-found: error
           retention-days: 7
 
@@ -139,7 +147,7 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           draft: true
-          generate_release_notes: true
+          body_path: dist/RELEASE_NOTES.md
           fail_on_unmatched_files: true
           files: |
             dist/*.zip

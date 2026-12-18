@@ -1,0 +1,17 @@
+{
+  "description": "Asks for confirmation before a Bash command arms Last Track's end action or changes it",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/skill/lasttrack/scripts/guard-arm.sh",
+            "args": []
+          }
+        ]
+      }
+    ]
+  }
+}

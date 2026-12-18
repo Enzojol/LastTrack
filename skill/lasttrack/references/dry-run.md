@@ -1,0 +1,5 @@
+Read when the user asks to try a switch without any real effect. Nothing here is needed for normal use, and never start a dry-run instance on your own.
+
+# Dry run (testing without touching the real Mac)
+
+To try a switch without any real effect, use a dry-run instance, never the installed app. Start one with `LastTrackApp --dry-run` (it gets its own socket and runs next to the installed app), then add `--dry-run` to every command: `lasttrack --dry-run shutdown arm --grace 10`, `lasttrack --dry-run status --json` (shows `"dryRun": true`). What it would have done is written to `~/Library/Logs/LastTrack/lasttrack-dry-run.log` (in the `LASTTRACK_SUPPORT_DIR` folder when that is set), never to the installed app's `lasttrack.log`. If that instance was started with `LASTTRACK_SUPPORT_DIR=<folder>`, pass the same variable to `lasttrack`. A dry-run command never reaches or starts the installed app: with no dry-run instance running it exits 1 and says that no dry-run instance is running. If a plain `lasttrack` command prints a warning that a simulation answered, nothing changed for real; tell the user.

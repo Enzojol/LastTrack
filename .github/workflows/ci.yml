@@ -51,14 +51,25 @@ jobs:
           make test-scripts
           scripts/check-icon.sh --require-layered "build/Last Track.app"
 
+  plugin-manifests:
+    # The Claude Code manifests and the skill they point to, checked with jq on a cheap runner.
+    # `claude plugin validate` is the fuller check and runs locally, not here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the manifests
+        run: scripts/check-manifests.sh
+
   build-test-xcode-27:
-    # The same steps on the newer toolchain, to learn early what Xcode 27 changes for the macOS 26
-    # APIs the views call behind #available checks. The label `xcode-27` selects the hosted arm64
+    # Same steps on Xcode 27; a failure blocks. The label `xcode-27` selects the hosted arm64
     # image with Xcode 27 and the macOS 27 SDK; the image's default Xcode is already a 27 one, so no
-    # xcode-select step is needed (the Toolchain step prints what is in use). It does not fail the
-    # run while the result on the newer SDK is unknown: remove `continue-on-error` once it is green.
+    # xcode-select step is needed (the Toolchain step prints what is in use).
     runs-on: xcode-27
-    continue-on-error: true
     timeout-minutes: 30
     steps:
       - name: Check out

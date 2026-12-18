@@ -1,0 +1,464 @@
+#!/bin/bash
+# Claude Code PreToolUse hook (matcher Bash): asks the user to confirm before a command arms Last
+# Track's end action or changes it. Arming makes the Mac shut down or sleep once the last agent
+# ends, so an agent must never do it on its own initiative; this turns the skill's first rule into
+# a prompt the user answers.
+#
+# Input: the hook JSON on stdin; the command is tool_input.command, read with plutil (built into
+# macOS), or jq when plutil cannot read it. Output: nothing (no decision, the usual permission
+# rules apply) or a PreToolUse "ask" decision with its reason. It always exits 0. It reads no
+# file, runs no lasttrack command and makes no network call.
+#
+# The CLI forms that arm or change the end action (Sources/LastTrackControl/CLIParser.swift):
+#   lasttrack shutdown arm [--grace <s>] [--action shutdown|sleep] [--json]   flags in any order
+#   lasttrack config set endAction <value>                                    key in any case
+# `--dry-run` anywhere, or LASTTRACK_DRY_RUN=1 in the environment of that command, talks to a
+# dry-run instance only: no decision. The last assignment of LASTTRACK_DRY_RUN before the command
+# wins (`LASTTRACK_DRY_RUN=1 LASTTRACK_DRY_RUN=0 lasttrack ...` is not dry), and `env -u
+# LASTTRACK_DRY_RUN`, `env -i`, `env -`, `exec -c`, `sudo` and `doas` reset it (a value given after
+# them, through `env`, counts again; one given to sudo or doas itself does not). `--help` or `-h` only prints the help: no decision. Every other lasttrack
+# command (status, agents, wait, doctor, config list|get, config set of another key, awake, hold,
+# shutdown disarm|cancel) gets no decision. `config set grace` changes the delay, not the action,
+# and is left to the skill's rule 2.
+#
+# How a command is read: it is split into segments on && || ; | & ( ) and newlines, quotes and
+# backslashes are removed as the shell would, and redirections are dropped. In each segment the
+# command word is found after VAR=value prefixes, shell keywords and the wrappers env, command,
+# builtin, exec, nohup, time (also /usr/bin/time and gtime, with -p -l -o file and the like), nice,
+# sudo, doas, caffeinate, timeout, xargs, arch, stdbuf, unbuffer, script (`script -q /dev/null cmd`
+# and `script -c 'cmd'`), watch, `find -exec|-execdir|-ok|-okdir ... ;|+` and
+# `swift run lasttrack`; a lasttrack called by any path (/usr/local/bin/lasttrack,
+# .build/debug/lasttrack, ...) and in any case counts. The guard also reads, as commands of their
+# own: the string after `sh|bash|zsh|dash|ksh|fish -c` (also `-lc`, and `-eo pipefail -c`,
+# `-euo pipefail -c` and `-O extglob -c`, where a grouped flag with o or O takes the next word), the words after
+# eval, the argument of `env -S`, and $(...), `...`, <(...) and >(...).
+# Text that only mentions a command (an argument of grep, echo, git commit -m) is not a command.
+# Unresolved values are treated as possibly arming: a command word or a subcommand that is a
+# variable, or `xargs lasttrack shutdown|config` whose words come from stdin.
+#
+# Limits, said in the README too: a script written to a file and then run is not read; another
+# interpreter (python -c, perl -e, ruby -e, node -e, osascript's `do shell script`, php -r) is not
+# read; a shell function or an alias defined in the same command (`f(){ lasttrack "$@"; }; f
+# shutdown arm`) is not followed; a command that never spells the name lasttrack (`l=last;
+# ${l}track shutdown arm`, a symlink or copy of the CLI under another name) is not read at all; a
+# wrapper not listed above is not looked through; a shell
+# that reads its commands from a pipe, a here-string or stdin gets an ask only when the command
+# mentions lasttrack; here-document bodies are read as commands (so an ask on a body that is only
+# text is possible); a request written straight to the app's control socket is not read. Only
+# Claude Code runs this hook.
+
+REASON_ARM="lasttrack: arming makes the Mac shut down or sleep when the last agent ends; confirm the user asked for it"
+REASON_CONFIG="lasttrack: this changes the end action, whether the Mac shuts down or sleeps when the last agent ends; confirm the user asked for it"
+REASON_STDIN="lasttrack: a shell reads its commands from stdin here and the command mentions lasttrack, so the guard cannot see whether it arms the end action; confirm the user asked for it"
+REASON_UNREAD="lasttrack: the guard could not read this command and it mentions lasttrack; confirm the user asked for it"
+
+export LC_ALL=C
+MAX_DEPTH=8
+REASON=""
+STDIN_SHELL=0
+US=$'\037'
+NL_CODE=$'\036'
+
+ask() {
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$1"
+    exit 0
+}
+
+flag() { [ -z "$REASON" ] && REASON="$1"; return 0; }
+
+LT='[Ll][Aa][Ss][Tt][Tt][Rr][Aa][Cc][Kk]'
+END_ACTION='[Ee][Nn][Dd][Aa][Cc][Tt][Ii][Oo][Nn]'
+
+# --- the arguments of one lasttrack call -------------------------------------------------------
+# $1 = dry run set in the environment, $2 = words may come from xargs, then the arguments.
+check_lasttrack() {
+    local dry_env="$1" via_xargs="$2"; shift 2
+    local a name="" p0="" p1="" count=0 skip=0 arm=0
+    [ "$dry_env" = 1 ] && return 0
+    for a in "$@"; do
+        case "$a" in --dry-run|--help|-h) return 0 ;; esac
+    done
+    for a in "$@"; do
+        if [ $skip -eq 1 ]; then skip=0; continue; fi
+        case "$a" in
+            --grace|--action|--timeout) skip=1; continue ;;
+            --*) continue ;;
+        esac
+        if [ -z "$name" ]; then name="$a"; continue; fi
+        count=$((count + 1))
+        [ $count -eq 1 ] && p0="$a"
+        [ $count -eq 2 ] && p1="$a"
+        case "$a" in arm|*'$'*) arm=1 ;; esac
+        # With an unresolved command name, any arming-shaped word counts.
+        case "$name" in *'$'*) case "$a" in $END_ACTION) arm=1 ;; esac ;; esac
+    done
+    case "$name" in
+        shutdown)
+            [ $arm -eq 1 ] && flag "$REASON_ARM"
+            [ "$via_xargs" = 1 ] && [ $count -eq 0 ] && flag "$REASON_ARM"
+            ;;
+        config)
+            case "$p0" in
+                set|*'$'*)
+                    case "$p1" in $END_ACTION|*'$'*) flag "$REASON_CONFIG" ;; esac
+                    [ "$via_xargs" = 1 ] && [ $count -lt 2 ] && flag "$REASON_CONFIG"
+                    ;;
+                "") [ "$via_xargs" = 1 ] && flag "$REASON_CONFIG" ;;
+            esac
+            ;;
+        *'$'*) [ $arm -eq 1 ] && flag "$REASON_ARM" ;;
+        "") [ "$via_xargs" = 1 ] && flag "$REASON_ARM" ;;
+    esac
+    return 0
+}
+
+# skip_assignments <words>: sets SKIPPED to the number of leading VAR=value words.
+skip_assignments() {
+    SKIPPED=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            [A-Za-z_]*=*) case "${1%%=*}" in *[!A-Za-z0-9_]*) return 0 ;; esac ;;
+            *) return 0 ;;
+        esac
+        SKIPPED=$((SKIPPED + 1)); shift
+    done
+}
+
+# --- one segment: the words of a simple command, quotes already removed ----------------------
+# $1 = depth, then the words.
+check_segment() {
+    local depth="$1"; shift
+    local dry_env=0 via_xargs=0 word base
+    # Prefixes and wrappers before the command word.
+    while [ $# -gt 0 ]; do
+        word="$1"
+        case "$word" in
+            LASTTRACK_DRY_RUN=1) dry_env=1; shift; continue ;;
+            LASTTRACK_DRY_RUN=*) dry_env=0; shift; continue ;;
+            [A-Za-z_]*=*)
+                case "${word%%=*}" in *[!A-Za-z0-9_]*) ;; *) shift; continue ;; esac ;;
+            '!'|'{'|'}'|if|then|elif|else|fi|do|done|while|until) shift; continue ;;
+        esac
+        base="${word##*/}"
+        case "$base" in
+            env)
+                shift
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                        -S|--split-string) [ $# -ge 2 ] && scan "$2" $((depth + 1)); return 0 ;;
+                        -S*) scan "${1#-S}" $((depth + 1)); return 0 ;;
+                        -u|--unset) shift; [ "${1:-}" = LASTTRACK_DRY_RUN ] && dry_env=0; [ $# -gt 0 ] && shift ;;
+                        -u?*|--unset=*) [ "${1#-u}" = LASTTRACK_DRY_RUN ] || [ "${1#--unset=}" = LASTTRACK_DRY_RUN ] && dry_env=0; shift ;;
+                        -P|-C|--chdir) shift; [ $# -gt 0 ] && shift ;;
+                        -|-i|--ignore-environment) dry_env=0; shift ;;
+                        -[!-]*u) case "$1" in *i*) dry_env=0 ;; esac; shift; [ "${1:-}" = LASTTRACK_DRY_RUN ] && dry_env=0; [ $# -gt 0 ] && shift ;;
+                        -[!-]*i*) dry_env=0; shift ;;
+                        LASTTRACK_DRY_RUN=1) dry_env=1; shift ;;
+                        LASTTRACK_DRY_RUN=*) dry_env=0; shift ;;
+                        -*|[A-Za-z_]*=*) shift ;;
+                        *) break ;;
+                    esac
+                done ;;
+            command|builtin|nohup|arch)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -*) shift ;; *) break ;; esac; done ;;
+            doas)
+                # doas runs the command with a fresh environment: LASTTRACK_DRY_RUN does not cross it
+                dry_env=0
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -u|-C) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done
+                skip_assignments "$@"; shift "$SKIPPED" ;;
+            exec)
+                shift
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                        -a) shift; [ $# -gt 0 ] && shift ;;
+                        -*c*) dry_env=0; shift ;;
+                        -*) shift ;;
+                        *) break ;;
+                    esac
+                done ;;
+            nice)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -n) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done ;;
+            sudo)
+                # sudo resets the environment (and may refuse VAR=value words): LASTTRACK_DRY_RUN
+                # set before it, or on it, does not count; `sudo env LASTTRACK_DRY_RUN=1 ...` does.
+                dry_env=0
+                shift
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                        -u|-g|-C|-D|-h|-p|-r|-t|-U|-T|-R) shift; [ $# -gt 0 ] && shift ;;
+                        --) shift; break ;;
+                        -*) shift ;;
+                        *) break ;;
+                    esac
+                done
+                skip_assignments "$@"; shift "$SKIPPED" ;;
+            caffeinate)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -t|-w) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done ;;
+            timeout|gtimeout)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -s|-k|--signal|--kill-after) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done
+                [ $# -gt 0 ] && shift ;;
+            time|gtime)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -o|-f|--output|--format) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done ;;
+            stdbuf)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -i|-o|-e) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done ;;
+            unbuffer)
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -*) shift ;; *) break ;; esac; done ;;
+            script)
+                # macOS: script [-aeFkqr] [-t time] [file [command ...]]; Linux: script -c <string> [file]
+                shift
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                        -c|--command) [ $# -ge 2 ] && scan "$2" $((depth + 1)); return 0 ;;
+                        --command=*) scan "${1#--command=}" $((depth + 1)); return 0 ;;
+                        -t|-T|-I|-O|-B|-E|-m|--timing|--log-in|--log-out|--log-io) shift; [ $# -gt 0 ] && shift ;;
+                        -*c*) [ $# -ge 2 ] && scan "$2" $((depth + 1)); return 0 ;;
+                        -*) shift ;;
+                        *) break ;;
+                    esac
+                done
+                [ $# -gt 0 ] && shift ;;
+            watch)
+                # watch joins its words and runs them through sh -c
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -n|-i|--interval) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done
+                scan "$*" $((depth + 1)); return 0 ;;
+            xargs)
+                via_xargs=1
+                shift
+                while [ $# -gt 0 ]; do case "$1" in -E|-I|-J|-L|-n|-P|-R|-S|-s|-d) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done ;;
+            *) break ;;
+        esac
+    done
+    [ $# -gt 0 ] || return 0
+    word="$1"; base="${word##*/}"; shift
+
+    case "$base" in
+        sh|bash|zsh|dash|ksh|fish)
+            local has_c=0 operand=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --) shift; break ;;
+                    --*) shift ;;
+                    # A grouped short flag with o or O (-o, -eo, -euo, -co) takes the next word
+                    # as its option name (pipefail, extglob); c in the group still sets has_c.
+                    -*c*[oO]*|+*c*[oO]*|-*[oO]*c*|+*[oO]*c*) has_c=1; shift; [ $# -gt 0 ] && shift ;;
+                    -*c*|+*c*) has_c=1; shift ;;
+                    -*[oO]*|+*[oO]*) shift; [ $# -gt 0 ] && shift ;;
+                    -*|+*) shift ;;
+                    *) break ;;
+                esac
+            done
+            [ $# -gt 0 ] && operand="$1"
+            if [ $has_c -eq 1 ]; then
+                [ -n "$operand" ] && scan "$operand" $((depth + 1))
+            elif [ -z "$operand" ]; then
+                STDIN_SHELL=1
+            fi ;;
+        eval)
+            scan "$*" $((depth + 1)) ;;
+        find|gfind)
+            # find ... -exec|-execdir|-ok|-okdir <command> ... ; or +   (the terminator is a word of its own)
+            local -a cmd=()
+            local in_exec=0 fw
+            for fw in "$@"; do
+                if [ $in_exec -eq 1 ]; then
+                    case "$fw" in
+                        ';'|'+') [ ${#cmd[@]} -gt 0 ] && check_segment "$depth" "${cmd[@]}"; cmd=(); in_exec=0 ;;
+                        *) cmd+=("$fw") ;;
+                    esac
+                else
+                    case "$fw" in -exec|-execdir|-ok|-okdir) in_exec=1 ;; esac
+                fi
+            done
+            [ ${#cmd[@]} -gt 0 ] && check_segment "$depth" "${cmd[@]}" ;;
+        swift)
+            [ "${1:-}" = run ] || return 0
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    -c|--configuration|--package-path|--scratch-path|--build-path|--cache-path|--triple|--sdk|--swift-sdk|-Xswiftc|-Xcc|-Xlinker|-Xcxx) shift; [ $# -gt 0 ] && shift ;;
+                    -*) shift ;;
+                    *) break ;;
+                esac
+            done
+            case "${1:-}" in $LT) shift; check_lasttrack "$dry_env" "$via_xargs" "$@" ;; esac ;;
+        $LT)
+            check_lasttrack "$dry_env" "$via_xargs" "$@" ;;
+        *'$'*)
+            # The command word is a variable: decide on the arming shape alone.
+            check_lasttrack "$dry_env" 0 "$@" ;;
+    esac
+    return 0
+}
+
+# --- the shell reader --------------------------------------------------------------------------
+# awk splits the text into segments, one per line: the depth, then the words, separated by \037;
+# a newline inside a word is written \036. The text of each $(...), `...`, <(...) and >(...) is
+# read the same way, one level deeper. Segments that cannot matter (no lasttrack, no $, no shell,
+# no eval) are not printed.
+TOKENIZER='
+function flush_word() {
+    if (inw) {
+        if (drop) drop = 0
+        else { gsub(/\n/, "\036", word); seg = seg "\037" word; nw++ }
+    }
+    word = ""; inw = 0
+}
+function flush_seg(   low) {
+    flush_word()
+    if (nw) {
+        low = tolower(seg)
+        if (low ~ /lasttrack|\$/ || low ~ /(\037|\/)(sh|bash|zsh|dash|ksh|fish|eval)(\037|$)/) print depth seg
+    }
+    seg = ""; nw = 0; drop = 0
+}
+function push(t, d) { if (d <= maxd) { qn++; Q[qn] = t; QD[qn] = d } }
+function paren_end(i,   level, c, q) {
+    level = 1; q = ""
+    while (i <= n) {
+        c = ch[i]
+        if (q != "") {
+            if (c == "\\" && q == "\"") { i += 2; continue }
+            if (c == q) q = ""
+        } else if (c == "\\") { i += 2; continue }
+        else if (c == "\047" || c == "\"") q = c
+        else if (c == "(") level++
+        else if (c == ")") { level--; if (level == 0) return i }
+        i++
+    }
+    return n + 1
+}
+function tick_end(i,   c) {
+    while (i <= n) {
+        c = ch[i]
+        if (c == "\\") { i += 2; continue }
+        if (c == "`") return i
+        i++
+    }
+    return n + 1
+}
+function tokenize(text, d,   i, j, k, c, nx) {
+    s = text; n = split(s, ch, ""); depth = d
+    word = ""; inw = 0; drop = 0; seg = ""; nw = 0
+    i = 1
+    while (i <= n) {
+        c = ch[i]; nx = (i < n) ? ch[i + 1] : ""
+        if (c == " " || c == "\t") flush_word()
+        else if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")") flush_seg()
+        else if (c == "#" && !inw) { while (i <= n && ch[i] != "\n") i++; continue }
+        else if ((c == "<" || c == ">") && nx == "(") {
+            j = paren_end(i + 2); push(substr(s, i + 2, j - i - 2), d + 1)
+            word = word "$"; inw = 1; i = j + 1; continue
+        }
+        else if (c == "<" || c == ">") {
+            # A redirection: drop a file-descriptor number before it and the target after it.
+            if (inw && word ~ /^[0-9]+$/) { word = ""; inw = 0 } else flush_word()
+            while (i < n && (ch[i + 1] == "<" || ch[i + 1] == ">" || ch[i + 1] == "&" || ch[i + 1] == "-")) i++
+            drop = 1
+        }
+        else if (c == "\\") {
+            if (nx != "\n") { word = word nx; inw = 1 }
+            i += 2; continue
+        }
+        else if (c == "\047") {
+            k = index(substr(s, i + 1), "\047")
+            if (k == 0) { word = word substr(s, i + 1); i = n + 1 }
+            else { word = word substr(s, i + 1, k - 1); i = i + k + 1 }
+            inw = 1; continue
+        }
+        else if (c == "\"") {
+            inw = 1; i++
+            while (i <= n) {
+                c = ch[i]
+                if (c == "\"") break
+                if (c == "\\") {
+                    nx = ch[i + 1]
+                    if (nx == "\"" || nx == "\\" || nx == "$" || nx == "`") word = word nx
+                    else if (nx != "\n") word = word c nx
+                    i += 2; continue
+                }
+                if (c == "$" && ch[i + 1] == "(") {
+                    j = paren_end(i + 2); push(substr(s, i + 2, j - i - 2), d + 1)
+                    word = word "$"; i = j + 1; continue
+                }
+                if (c == "`") {
+                    j = tick_end(i + 1); push(substr(s, i + 1, j - i - 1), d + 1)
+                    word = word "$"; i = j + 1; continue
+                }
+                word = word c; i++
+            }
+        }
+        else if (c == "$" && nx == "(") {
+            j = paren_end(i + 2); push(substr(s, i + 2, j - i - 2), d + 1)
+            word = word "$"; inw = 1; i = j + 1; continue
+        }
+        else if (c == "$" && nx == "\047") {
+            # ANSI-C quoting, a $ before a quoted string: a backslash escape is one character.
+            i += 2; inw = 1
+            while (i <= n && ch[i] != "\047") {
+                if (ch[i] == "\\") {
+                    nx = ch[i + 1]
+                    word = word (nx == "n" ? "\n" : (nx == "t" ? "\t" : nx))
+                    i += 2; continue
+                }
+                word = word ch[i]; i++
+            }
+            i++; continue
+        }
+        else if (c == "`") {
+            j = tick_end(i + 1); push(substr(s, i + 1, j - i - 1), d + 1)
+            word = word "$"; inw = 1; i = j + 1; continue
+        }
+        else { word = word c; inw = 1 }
+        i++
+    }
+    flush_seg()
+}
+BEGIN {
+    maxd = ENVIRON["GUARD_MAX_DEPTH"] + 0
+    qn = 0
+    push(ENVIRON["GUARD_TEXT"], ENVIRON["GUARD_DEPTH"] + 0)
+    for (qi = 1; qi <= qn; qi++) tokenize(Q[qi], QD[qi])
+}'
+
+# scan <text> <depth>: checks every segment of the text.
+scan() {
+    [ "$2" -gt "$MAX_DEPTH" ] && return 0
+    local line k
+    local -a w
+    while IFS= read -r line; do
+        IFS="$US" read -r -a w <<<"$line"
+        [ ${#w[@]} -ge 2 ] || continue
+        for ((k = 1; k < ${#w[@]}; k++)); do
+            case "${w[k]}" in *"$NL_CODE"*) w[k]="${w[k]//$NL_CODE/$'\n'}" ;; esac
+        done
+        check_segment "${w[@]}"
+    done < <(GUARD_TEXT="$1" GUARD_DEPTH="$2" GUARD_MAX_DEPTH="$MAX_DEPTH" awk "$TOKENIZER" </dev/null)
+}
+
+# --- main --------------------------------------------------------------------------------------
+input="$(cat)"
+# Fast path: a command that does not mention lasttrack, in any case and with quotes and
+# backslashes taken out, needs no reading.
+printf '%s' "$input" | tr -d "\\\\\"'" | grep -qi lasttrack || exit 0
+
+command_text="$(printf '%s' "$input" | plutil -extract tool_input.command raw -o - - 2>/dev/null)"
+status=$?
+if [ $status -ne 0 ] && command -v jq >/dev/null 2>&1; then
+    command_text="$(printf '%s' "$input" | jq -er '.tool_input.command | strings' 2>/dev/null)"
+    status=$?
+fi
+[ $status -eq 0 ] || ask "$REASON_UNREAD"
+
+scan "$command_text" 0
+[ -n "$REASON" ] && ask "$REASON"
+[ "$STDIN_SHELL" = 1 ] && ask "$REASON_STDIN"
+exit 0

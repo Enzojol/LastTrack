@@ -2,6 +2,22 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Building and project
+
+- The Xcode 27 job in CI blocks a merge when it fails, like the Xcode 26 one. The documents now say that Xcode 26 and 27 both build and test the project, and the compatibility page lists the toolchains CI used.
+- `make test-scripts` also checks that the skill's settings reference matches the settings in the code, and a CI job checks the plugin manifests.
+- `docs/SAFETY.md` maps each safety property to the test that holds it and the CI job that runs it, and a check fails when a named test disappears. The two READMEs are checked for the same commands, URLs and sections.
+- A version tag needs a `## <version>` heading in this file, and the draft release takes its notes from it, with the commands that verify the download.
+- Behaviour evals of the skill in `evals/` for `claude plugin eval`, run by `scripts/run-evals.sh` against a stub `lasttrack` that never reaches the app, with a canary case that must pass first; method in `docs/EVALS.md`.
+- The skill's `SKILL.md` is about a third of its size: the four rules, a short command table, the gotchas and what to do when `lasttrack` is missing stay; the JSON shapes, the settings and the dry-run notes moved to `skill/lasttrack/references/`, and the description names more of the words people use (keep awake, caffeinate, overnight). The READMEs say that Claude.ai and the web app are not supported.
+- An agent guard: a Claude Code hook that asks you to confirm before a Bash command arms the end action or changes it. The plugin carries it in `hooks/hooks.json` and the skill in its frontmatter; `scripts/test-guard-arm.sh` (in `make test-scripts`) holds its cases, and the READMEs say what it covers and what it does not.
+- `docs/PERFORMANCE.md` gives the measured scan time and the idle CPU and memory of the app, with the chip family, the macOS version and the date, and says the scan numbers come from a debug build.
+- The agent guard reads `LASTTRACK_DRY_RUN` the way the shell does: the last assignment before the command wins, and `env -u LASTTRACK_DRY_RUN`, `env -i`, `exec -c`, `sudo` and `doas` reset it, so a command that only looked dry is asked about. Each form has a case in `scripts/test-guard-arm.sh`.
+- Evals run with `LASTTRACK_DRY_RUN=1` (set by `scripts/run-evals.sh` and in the scaffold's shell files) and the canary asserts it; `docs/EVALS.md` says that taking `lasttrack` off `PATH` is not the only barrier.
+- The READMEs and the plugin description say that the plugin carries the skill and the guard hook, state what the guard is held to and its limits, and explain that a linked skill guards only after its first use in a session, with the user-level hook snippet that guards from the start. The plugin version stays 0.1.0, as `scripts/check-version.sh` ties it to the app version; it moves with the next release.
+
 ## 0.1.0 - 2026-12-09
 
 First public version. It runs on macOS 14 and later and has been tested on macOS 26 only.

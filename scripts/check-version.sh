@@ -4,7 +4,8 @@
 #
 #   scripts/check-version.sh                  source, plus build/Last Track.app when it exists
 #   scripts/check-version.sh --bundle <path>  check that bundle (it must exist)
-#   scripts/check-version.sh --tag v0.1.0     the tag must be v<version>
+#   scripts/check-version.sh --tag v0.1.0     the tag must be v<version>, and CHANGELOG.md must have
+#                                             a `## <version>` heading (CHANGELOG_FILE overrides the path)
 #
 # Also checks the version in .claude-plugin/plugin.json. Checks the bundle's Info.plist (short version, build number, minimum macOS) and the version the
 # bundled CLI prints. Runs `lasttrack --version` only, which prints and exits.
@@ -29,6 +30,16 @@ VERSION="$(app_version)"
 
 if [[ -n "$TAG" && "$TAG" != "v$VERSION" ]]; then
     fail "tag $TAG does not match the source version v$VERSION"
+fi
+
+# A release has notes: the changelog needs a heading for the version, `## 0.1.0` or `## 0.1.0 - date`.
+if [[ -n "$TAG" ]]; then
+    changelog="${CHANGELOG_FILE:-$ROOT/CHANGELOG.md}"
+    if [[ ! -f "$changelog" ]]; then
+        fail "no changelog at $changelog"
+    elif ! grep -Eq "^## ${VERSION//./\\.}( |\$)" "$changelog"; then
+        fail "$(basename "$changelog") has no '## $VERSION' heading"
+    fi
 fi
 
 # The Claude Code plugin pins its users to the version it declares.

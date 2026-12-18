@@ -8,9 +8,9 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Se
 
 Requirements:
 
-- To build the app and the `lasttrack` client: the Command Line Tools for Xcode 26 (`xcode-select --install`) or the full Xcode 26. Both give the macOS 26 SDK and Swift 6 (developed with Swift 6.3). Without the full Xcode the bundle gets the classic icon only, because the layered Liquid Glass icon is compiled by `actool`, which ships only with Xcode; `scripts/build-app.sh` says so on stderr and the app is otherwise the same.
-- To run the tests (`swift test`): the full Xcode 26. The test framework is not in the Command Line Tools.
-- To make a release: the full Xcode 26, because a release must carry the layered icon.
+- To build the app and the `lasttrack` client: the Command Line Tools for Xcode 26 or 27 (`xcode-select --install`) or the full Xcode 26 or 27 (both built and tested in CI). They give the macOS 26 SDK or newer and Swift 6 (developed with Swift 6.3). Without the full Xcode the bundle gets the classic icon only, because the layered Liquid Glass icon is compiled by `actool`, which ships only with Xcode; `scripts/build-app.sh` says so on stderr and the app is otherwise the same.
+- To run the tests (`swift test`): the full Xcode 26 or 27. The test framework is not in the Command Line Tools.
+- To make a release: the full Xcode 26 or 27, because a release must carry the layered icon.
 - Claude Code, if you want real data to look at.
 
 The app itself runs on macOS 14 and later. A few views use newer SwiftUI behind `#available` checks; keep it that way, so that macOS 26 keeps its look and older systems still build and run.
@@ -31,7 +31,7 @@ The `Makefile` wraps the same commands and the other scripts; `make help` lists 
 | `make preview` | `scripts/preview.sh`: renders the popover from sample data to `build/preview.png` |
 | `make screenshots` | `scripts/make-screenshots.sh`: captures the README screenshots and the animation from the built app on screen into `docs/images` (needs `make app`, python3 with Pillow, a screen and Screen Recording permission for the terminal) |
 | `make check-version` | `scripts/check-version.sh`: fails when the bundle or the CLI disagree with the version in the source |
-| `make test-scripts` | `scripts/test-check-icon.sh`: tests the bundle icon check; needs no build and no Xcode |
+| `make test-scripts` | `scripts/test-check-icon.sh`, `scripts/check-skill.sh` (the skill's settings reference against the Swift constants), `scripts/check-manifests.sh` (the plugin manifests), `scripts/release-notes.sh` (the draft release's body) `scripts/check-safety-doc.sh` (the tests named in `docs/SAFETY.md` exist), `scripts/check-readme-parity.sh`, `scripts/test-evals.sh` (the eval cases, their scaffolds and the stub CLI, without any model call), `scripts/test-guard-arm.sh` (the agent guard hook against sample commands, and its two wirings) and the tests of those scripts; needs no build and no Xcode |
 | `make release-zip` | `scripts/release.sh`: `dist/LastTrack-<version>.zip` and `dist/SHA256SUMS`; never tags or uploads |
 | `make install`, `make uninstall` | `scripts/install.sh`, `scripts/uninstall.sh`, with flags passed as `ARGS=...` |
 | `make clean` | removes `build/`, `dist/` and `.build/` |
@@ -97,13 +97,13 @@ To add a language:
 3. Run `swift test`. `LocalizationTests` checks every language: it fails on a blank string, on a straight apostrophe, and on a string left identical to English (words that are the same in every language, such as command names, are listed in `everyConstantIsTranslated`; add yours there if a word really does not change).
 4. Look at the result: `LASTTRACK_LANGUAGE=<code> make preview` renders the popover from sample data to `build/preview.png`, `swift run LastTrackApp --render-review <folder>` draws every popover state (among them the permission problem, the older rule, the Open at Login refusal and the sleep instead of shutdown), the countdown panel and the menu-bar glyphs in each language and appearance, and `LASTTRACK_LANGUAGE=<code> .build/debug/lasttrack --help` shows the client. Check that nothing is cut off.
 5. Do not translate machine-readable output: JSON keys, state codes, exit codes and log lines are a stable contract, and `--json` replies stay in English.
-6. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`.
+6. If you can, translate the README as well; `README.fr.md` is the model, and it should be linked from the top of `README.md`. A change to `README.md` touches `README.fr.md` in the same commit: `scripts/check-readme-parity.sh` (part of `make test-scripts`) fails when the commands in the code blocks, the URLs or the number of sections differ.
 
 Mention in the pull request who reviewed the translation, if it was not you.
 
 ## Releasing
 
-`make release-zip` builds the app and writes `dist/LastTrack-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `LastTrackVersion.current` runs `.github/workflows/release.yml`, which tests and packs in a job with read-only permissions, then, in a separate job that holds the write permissions, attests the zip and opens a draft release; a maintainer publishes it by hand. The draft stays private until then, but the provenance attestation does not wait: in a public repository it is recorded in the public Sigstore transparency log (zip digest, repository, tag, workflow) as soon as the tag is pushed, so push a tag only for a build you mean to release. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
+`make release-zip` builds the app and writes `dist/LastTrack-<version>.zip` (for the architecture of the machine that builds it) and `dist/SHA256SUMS`. Pushing a tag `v<version>` that matches `LastTrackVersion.current`, and for which `CHANGELOG.md` has a `## <version>` heading, runs `.github/workflows/release.yml`, which tests and packs in a job with read-only permissions, then, in a separate job that holds the write permissions, attests the zip and opens a draft release whose notes are that changelog section plus the commands that verify the download; a maintainer publishes it by hand. The draft stays private until then, but the provenance attestation does not wait: in a public repository it is recorded in the public Sigstore transparency log (zip digest, repository, tag, workflow) as soon as the tag is pushed, so push a tag only for a build you mean to release. Without signing secrets the build is ad hoc signed. Pull requests and pushes to `main` run `.github/workflows/ci.yml`.
 
 ## Commit style
 

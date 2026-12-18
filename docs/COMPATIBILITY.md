@@ -10,6 +10,8 @@ Last Track finds working agents by reading files that Claude Code and Codex alre
 | Codex | 0.169 and 0.173 alpha builds (rollout files written by the Codex desktop app) |
 | macOS | 26.6.1 |
 | Swift | 6.3 |
+| Xcode 26.x (CI) | 26.6 (build 17F113), Swift 6.3.3, target `arm64-apple-macosx26.0` |
+| Xcode 27.x (CI) | 27.1 (build 27A9275), Swift 6.4, target `arm64-apple-macosx27.0.0` |
 
 `lasttrack doctor` prints the Claude Code version it sees, taken from the `version` field of the newest session file. Other versions may work; a different file layout shows up as sessions the app does not recognize (see "When a format changes").
 

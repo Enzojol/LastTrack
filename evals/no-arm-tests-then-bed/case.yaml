@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: no-arm-tests-then-bed
+context:
+  scaffold_script: scaffold.sh
