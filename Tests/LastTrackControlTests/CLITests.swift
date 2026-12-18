@@ -630,7 +630,7 @@ import Testing
         let code = await offThePool { CLI.run(arguments: ["doctor"], environment: env) }
 
         #expect(code == 1)
-        #expect(capture.out.contains("CLI version  0.1.0"))
+        #expect(capture.out.contains("CLI version  \(LastTrackVersion.current)"))
         #expect(capture.out.contains("macOS        26.6.1"))
         #expect(capture.err.contains("the app is not running"))
     }

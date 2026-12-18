@@ -8,7 +8,7 @@
 
 **Une app de barre de menus pour macOS qui montre quels agents de code travaillent en ce moment (Claude Code, Codex et d’autres outils d’agent), garde le Mac éveillé pendant qu’ils travaillent, et peut l’éteindre ou le mettre en veille quand le dernier a fini.**
 
-Version 0.1.0 : un projet jeune, avec un seul mainteneur. Chaque version publiée contient une app précompilée pour Apple silicon ; elle est signée ad hoc et non notarisée, donc macOS bloque son premier lancement (voir « Pourquoi macOS dit que l’app ne peut pas être ouverte ? » plus bas). L’installation depuis les sources évite ce blocage, et met aussi en place l’élément de démarrage, la commande `lasttrack` et le skill. Il est développé et testé uniquement sous macOS 26, sur Apple silicon.
+Version 0.2.0 : un projet jeune, avec un seul mainteneur. Chaque version publiée contient une app précompilée pour Apple silicon ; elle est signée ad hoc et non notarisée, donc macOS bloque son premier lancement (voir « Pourquoi macOS dit que l’app ne peut pas être ouverte ? » plus bas). L’installation depuis les sources évite ce blocage, et met aussi en place l’élément de démarrage, la commande `lasttrack` et le skill. Il est développé et testé uniquement sous macOS 26, sur Apple silicon.
 
 Il peut éteindre votre Mac à votre place. Une fois armé, il éteint le Mac ou le met en veille après la fin du dernier agent, derrière un compte à rebours. Pour interrompre l’extinction, cliquez sur Annuler dans le panneau du compte à rebours, ou lancez `lasttrack shutdown disarm`.
 

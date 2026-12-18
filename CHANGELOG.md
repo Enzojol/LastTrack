@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-18
+
 ### Building and project
 
 - The Xcode 27 job in CI blocks a merge when it fails, like the Xcode 26 one. The documents now say that Xcode 26 and 27 both build and test the project, and the compatibility page lists the toolchains CI used.
@@ -16,7 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `docs/PERFORMANCE.md` gives the measured scan time and the idle CPU and memory of the app, with the chip family, the macOS version and the date, and says the scan numbers come from a debug build.
 - The agent guard reads `LASTTRACK_DRY_RUN` the way the shell does: the last assignment before the command wins, and `env -u LASTTRACK_DRY_RUN`, `env -i`, `exec -c`, `sudo` and `doas` reset it, so a command that only looked dry is asked about. Each form has a case in `scripts/test-guard-arm.sh`.
 - Evals run with `LASTTRACK_DRY_RUN=1` (set by `scripts/run-evals.sh` and in the scaffold's shell files) and the canary asserts it; `docs/EVALS.md` says that taking `lasttrack` off `PATH` is not the only barrier.
-- The READMEs and the plugin description say that the plugin carries the skill and the guard hook, state what the guard is held to and its limits, and explain that a linked skill guards only after its first use in a session, with the user-level hook snippet that guards from the start. The plugin version stays 0.1.0, as `scripts/check-version.sh` ties it to the app version; it moves with the next release.
+- The READMEs and the plugin description say that the plugin carries the skill and the guard hook, state what the guard is held to and its limits, and explain that a linked skill guards only after its first use in a session, with the user-level hook snippet that guards from the start. The plugin version follows the app version, 0.2.0.
 
 ## 0.1.0 - 2026-12-09
 

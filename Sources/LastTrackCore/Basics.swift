@@ -1,7 +1,7 @@
 import Foundation
 
 public enum LastTrackVersion {
-    public static let current = "0.1.0"
+    public static let current = "0.2.0"
     public static let bundleIdentifier = "dev.lasttrack.app"
     /// The name the owner reads in the popover, the CLI and the administrator prompt.
     public static let appName = "Last Track"

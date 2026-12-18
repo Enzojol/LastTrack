@@ -8,7 +8,7 @@
 
 **A macOS menu-bar app that shows which coding agents are working right now (Claude Code, Codex and other agent tools), keeps the Mac awake while they do, and can shut it down or put it to sleep once the last one is done.**
 
-This is version 0.1.0: early, with one maintainer. Each release carries a prebuilt app for Apple silicon; it is ad hoc signed and not notarized, so macOS blocks its first launch (see "Why does macOS say the app cannot be opened?" below). Installing from source avoids that, and also sets up the login item, the `lasttrack` command and the skill. It is developed and tested on macOS 26 on Apple silicon only.
+This is version 0.2.0: early, with one maintainer. Each release carries a prebuilt app for Apple silicon; it is ad hoc signed and not notarized, so macOS blocks its first launch (see "Why does macOS say the app cannot be opened?" below). Installing from source avoids that, and also sets up the login item, the `lasttrack` command and the skill. It is developed and tested on macOS 26 on Apple silicon only.
 
 It can end the day for your Mac. Once armed, it shuts the Mac down or puts it to sleep after the last agent finishes, behind a countdown. To stop it, click Cancel in the countdown panel, or run `lasttrack shutdown disarm`.
 
