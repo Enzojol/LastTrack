@@ -43,8 +43,8 @@
 # ${l}track shutdown arm`, a symlink or copy of the CLI under another name) is not read at all; a
 # wrapper not listed above is not looked through; a shell
 # that reads its commands from a pipe, a here-string or stdin gets an ask only when the command
-# mentions lasttrack; here-document bodies are read as commands (so an ask on a body that is only
-# text is possible); a request written straight to the app's control socket is not read. Only
+# mentions lasttrack; here-document bodies are read as commands, each on its own (so an ask on a body
+# that is only text is possible); a request written straight to the app's control socket is not read. Only
 # Claude Code runs this hook.
 
 REASON_ARM="lasttrack: arming makes the Mac shut down or sleep when the last agent ends; confirm the user asked for it"
@@ -56,6 +56,7 @@ export LC_ALL=C
 MAX_DEPTH=8
 REASON=""
 STDIN_SHELL=0
+SAYS_ARM=0
 US=$'\037'
 NL_CODE=$'\036'
 
@@ -106,7 +107,8 @@ check_lasttrack() {
                 "") [ "$via_xargs" = 1 ] && flag "$REASON_CONFIG" ;;
             esac
             ;;
-        *'$'*) [ $arm -eq 1 ] && flag "$REASON_ARM" ;;
+        # A subcommand in a variable may hold its arguments too: "${args[@]}".
+        *'$'*) { [ $arm -eq 1 ] || [ $count -eq 0 ]; } && flag "$REASON_ARM" ;;
         "") [ "$via_xargs" = 1 ] && flag "$REASON_ARM" ;;
     esac
     return 0
@@ -233,7 +235,22 @@ check_segment() {
             xargs)
                 via_xargs=1
                 shift
-                while [ $# -gt 0 ]; do case "$1" in -E|-I|-J|-L|-n|-P|-R|-S|-s|-d) shift; [ $# -gt 0 ] && shift ;; -*) shift ;; *) break ;; esac; done ;;
+                local mark="" sign=\$ xword
+                local -a xwords=()
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                        -I|-J) mark="${2:-}"; shift; [ $# -gt 0 ] && shift ;;
+                        -I?*|-J?*) mark="${1#-?}"; shift ;;
+                        -E|-L|-n|-P|-R|-S|-s|-d) shift; [ $# -gt 0 ] && shift ;;
+                        -*) shift ;;
+                        *) break ;;
+                    esac
+                done
+                # With -I, what comes from stdin replaces the mark: a value the guard cannot know.
+                if [ -n "$mark" ] && [ $# -gt 0 ]; then
+                    for xword in "$@"; do xwords+=("${xword//"$mark"/$sign}"); done
+                    set -- "${xwords[@]}"
+                fi ;;
             *) break ;;
         esac
     done
@@ -293,7 +310,9 @@ check_segment() {
         $LT)
             check_lasttrack "$dry_env" "$via_xargs" "$@" ;;
         *'$'*)
-            # The command word is a variable: decide on the arming shape alone.
+            # The command word is a variable: decide on the arming shape alone. Without any argument,
+            # the variable may hold them: decide on what the whole command says.
+            [ $# -eq 0 ] && [ "$SAYS_ARM" = 1 ] && flag "$REASON_ARM"
             check_lasttrack "$dry_env" 0 "$@" ;;
     esac
     return 0
@@ -321,10 +340,51 @@ function flush_seg(   low) {
     seg = ""; nw = 0; drop = 0
 }
 function push(t, d) { if (d <= maxd) { qn++; Q[qn] = t; QD[qn] = d } }
-function paren_end(i,   level, c, q) {
-    level = 1; q = ""
+# Reads the word after the << at position i into HW, and HT for <<-. Returns the place after it.
+function heredoc_word(i,   c, q) {
+    HW = ""; HT = 0; q = ""; i += 2
+    if (ch[i] == "-") { HT = 1; i++ }
+    while (i <= n && (ch[i] == " " || ch[i] == "\t")) i++
     while (i <= n) {
         c = ch[i]
+        if (q != "") { if (c == q) q = ""; else HW = HW c }
+        else if (c == "\047" || c == "\"") q = c
+        else if (c == "\\") { i++; HW = HW ch[i] }
+        else if (c ~ /[ \t\n;&|<>()]/) break
+        else HW = HW c
+        i++
+    }
+    return i
+}
+# The here-document body that starts at position i and ends before the line w: HE is the place after
+# the body. Returns the place after that line, or 0 without one. Inside a substitution, a ) may follow w.
+function heredoc_end(i, w, tabs, inside,   j, line, lead) {
+    while (i <= n) {
+        j = i
+        while (j <= n && ch[j] != "\n") j++
+        line = substr(s, i, j - i); lead = 0
+        if (tabs) { lead = length(line); sub(/^\t+/, "", line); lead -= length(line) }
+        if (line == w) { HE = i; return j }
+        if (inside && substr(line, 1, length(w) + 1) == w ")") { HE = i; return i + lead + length(w) }
+        i = j + 1
+    }
+    return 0
+}
+function paren_end(i,   level, c, q, k, e, pn, pw, pt) {
+    level = 1; q = ""; pn = 0
+    while (i <= n) {
+        c = ch[i]
+        # The text of a here-document is not code: its quotes and brackets do not count.
+        if (q == "" && c == "<" && ch[i + 1] == "<") {
+            if (ch[i + 2] == "<") { i += 3; continue }
+            i = heredoc_word(i); pn++; pw[pn] = HW; pt[pn] = HT; continue
+        }
+        if (q == "" && c == "\n" && pn) {
+            for (k = 1; k <= pn; k++) { e = heredoc_end(i + 1, pw[k], pt[k], 1); if (e) i = e }
+            pn = 0
+            if (ch[i] == "\n") i++
+            continue
+        }
         if (q != "") {
             if (c == "\\" && q == "\"") { i += 2; continue }
             if (c == q) q = ""
@@ -345,18 +405,35 @@ function tick_end(i,   c) {
     }
     return n + 1
 }
-function tokenize(text, d,   i, j, k, c, nx) {
+function tokenize(text, d,   i, j, k, c, nx, e, hn, hw, ht) {
+    hn = 0
     s = text; n = split(s, ch, ""); depth = d
     word = ""; inw = 0; drop = 0; seg = ""; nw = 0
     i = 1
     while (i <= n) {
         c = ch[i]; nx = (i < n) ? ch[i + 1] : ""
+        if (c == "\n" && hn) {
+            # The here-documents that start on this line: each body is read on its own, so a lone quote
+            # in it ends with it.
+            flush_seg()
+            for (k = 1; k <= hn; k++) {
+                e = heredoc_end(i + 1, hw[k], ht[k], 0)
+                if (e) { push(substr(s, i + 1, HE - i - 1), d); i = e }
+            }
+            hn = 0
+            if (ch[i] == "\n") i++
+            continue
+        }
         if (c == " " || c == "\t") flush_word()
         else if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")") flush_seg()
         else if (c == "#" && !inw) { while (i <= n && ch[i] != "\n") i++; continue }
         else if ((c == "<" || c == ">") && nx == "(") {
             j = paren_end(i + 2); push(substr(s, i + 2, j - i - 2), d + 1)
             word = word "$"; inw = 1; i = j + 1; continue
+        }
+        else if (c == "<" && nx == "<" && ch[i + 2] != "<") {
+            if (inw && word ~ /^[0-9]+$/) { word = ""; inw = 0 } else flush_word()
+            i = heredoc_word(i); hn++; hw[hn] = HW; ht[hn] = HT; continue
         }
         else if (c == "<" || c == ">") {
             # A redirection: drop a file-descriptor number before it and the target after it.
@@ -458,6 +535,7 @@ if [ $status -ne 0 ] && command -v jq >/dev/null 2>&1; then
 fi
 [ $status -eq 0 ] || ask "$REASON_UNREAD"
 
+printf '%s' "$command_text" | grep -qiE 'lasttrack[^;&|]*(shutdown[[:space:]]+arm|endAction)' && SAYS_ARM=1
 scan "$command_text" 0
 [ -n "$REASON" ] && ask "$REASON"
 [ "$STDIN_SHELL" = 1 ] && ask "$REASON_STDIN"

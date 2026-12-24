@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Fixed
+
+- The agent guard reads the text of a here-document apart from the commands around it. A lone apostrophe in that text (`Don't`) used to hide every command after it, so `lasttrack shutdown arm` on a later line passed without a question.
+- The agent guard asks when the arming words come from a variable (`lasttrack "${args[@]}"`, `$LT` holding the whole command) or from `xargs -I`.
+
 ## 0.2.0 - 2026-12-18
 
 ### Building and project
