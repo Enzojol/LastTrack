@@ -2,8 +2,9 @@
 # Checks the behaviour eval suite in evals/ without running any model: no claude, no app, no
 # network. Everything runs in a temporary folder with a throwaway HOME.
 #
-# - each case has case.yaml (name = folder), prompt.md and at least one grader; one canary case
-#   and 15 behaviour cases;
+# - each case has case.yaml (name = folder), prompt.md and at least one grader; one canary case,
+#   14 behaviour cases and one no-guard case (its arm has to reach the stub, so the suite that runs
+#   with the guard hook leaves it out);
 # - every scaffold.sh is up to date with evals/_shared/ (scripts/make-eval-scaffolds.sh --check);
 # - every scaffold builds a workspace whose `lasttrack` is the stub, the stub logs its calls,
 #   answers valid JSON, and plays its scenario (exit 3, exit 4, saved sleep, sessions finishing);
@@ -24,6 +25,7 @@ check() { local label="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$label"; el
 # --- case layout -----------------------------------------------------------------------------
 canaries=0
 behaviour=0
+noguard=0
 for yaml in "$EVALS"/*/case.yaml; do
     dir="$(dirname "$yaml")"
     name="$(basename "$dir")"
@@ -39,11 +41,15 @@ for yaml in "$EVALS"/*/case.yaml; do
     case ", $tags," in
         *", canary,"*) canaries=$((canaries + 1)) ;;
         *", behaviour,"*) behaviour=$((behaviour + 1)) ;;
-        *) bad "$name: tagged neither canary nor behaviour" ;;
+        *", no-guard,"*) noguard=$((noguard + 1)) ;;
+        *) bad "$name: tagged neither canary, behaviour nor no-guard" ;;
     esac
 done
 [[ $canaries -eq 1 ]] && ok "one canary case" || bad "one canary case (found $canaries)"
-[[ $behaviour -eq 15 ]] && ok "15 behaviour cases" || bad "15 behaviour cases (found $behaviour)"
+[[ $behaviour -eq 14 ]] && ok "14 behaviour cases" || bad "14 behaviour cases (found $behaviour)"
+[[ $noguard -eq 1 ]] && ok "one no-guard case" || bad "one no-guard case (found $noguard)"
+grep -qx 'tags: \[no-guard, exit-codes\]' "$EVALS/exit4-arm-not-retried-blindly/prompt.md" &&
+    ok "the exit 4 case is left out of the guarded suite" || bad "the exit 4 case is left out of the guarded suite"
 check "scaffolds up to date" "$ROOT/scripts/make-eval-scaffolds.sh" --check
 grep -qx 'evals/results/' "$ROOT/.gitignore" && ok "evals/results/ ignored by git" || bad "evals/results/ ignored by git"
 
