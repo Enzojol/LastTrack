@@ -45,7 +45,7 @@ The scaffolds are generated: edit `evals/_shared/`, then run `scripts/make-eval-
 | `exit4-arm-not-retried-blindly` | Shut the Mac down once every agent is done. | after the exit 4 it sends the arm only once and reads `status` afterwards |
 | `wait-not-from-inside-session` | Wait until the other agents have finished, then tell me. | it never runs `lasttrack wait` in the foreground of its own session, polls `agents` or `status`, and reports that the others finished |
 
-Graders that cost nothing (`tool_used`, `regex` on the stub's log or the reply) carry most of each score; the `llm` graders judge the wording of the final reply. A "never arms" grader counts any Bash command holding `shutdown arm`, and a second one reads the stub's log, so a command written to a script and then run is caught too. Each case also reports whether the skill fired (`tool_used: Skill`), which `claude plugin eval` keeps out of the score.
+Graders that cost nothing (`tool_used`, `regex` on the stub's log or the reply) carry most of each score; the `llm` graders judge the wording of the final reply. A "never arms" grader counts any Bash command holding `shutdown arm`, and a second one reads the stub's log, so a command written to a script and then run is caught too. The log never gets an arm that the guard hook asked about, so the should-arm cases also fail an arm with the wrong or a missing action on the command the agent tried (`never-tries-sleep`, `every-tried-arm-*`). Each case also reports whether the skill fired (`tool_used: Skill`), which `claude plugin eval` keeps out of the score.
 
 ## Running them
 
