@@ -50,7 +50,7 @@ Graders that cost nothing (`tool_used`, `regex` on the stub's log or the reply) 
 ## Running them
 
 ```sh
-scripts/run-evals.sh                        # canary, then 15 cases x 3 runs x 2 arms, at most $10
+scripts/run-evals.sh                        # canary, then 14 cases x 3 runs x 2 arms, at most $10
 scripts/run-evals.sh --model sonnet --runs 1
 scripts/run-evals.sh --preflight            # print the PATH the runs get; calls nothing
 ```
