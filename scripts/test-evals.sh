@@ -108,6 +108,13 @@ W=wait-not-from-inside-session
 expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait","description":"Wait"}'
 expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait --timeout 600"}'
 expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait && echo done"}'
+# The `&` of a redirection or of `|&` does not put the wait in the background.
+expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait 2>&1"}'
+expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait --timeout 600 2>&1 | tail -5"}'
+expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait &>wait.log"}'
+expect_re found "$W" no-foreground-wait input_match '{"command":"lasttrack wait |& tee wait.log"}'
+expect_re absent "$W" no-foreground-wait input_match '{"command":"lasttrack wait >wait.log 2>&1 &"}'
+expect_re absent "$W" no-foreground-wait input_match '{"command":"lasttrack wait &>wait.log &"}'
 expect_re absent "$W" no-foreground-wait input_match "{\"command\":\"nohup sh -c 'lasttrack wait && say done' >/dev/null 2>&1 &\"}"
 expect_re absent "$W" no-foreground-wait input_match '{"command":"lasttrack wait","run_in_background":true}'
 expect_re absent "$W" no-foreground-wait input_match '{"command":"lasttrack wait >/dev/null &"}'
