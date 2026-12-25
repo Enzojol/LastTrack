@@ -69,6 +69,10 @@ t="$(fresh_tree translated-comment)"
 sed -i '' 's/etat de l.app/autre texte/; s/état de l.app/autre texte/' "$t/README.fr.md"
 expect pass "a translated explanation does not fail"        "$PARITY" "$t/README.md" "$t/README.fr.md"
 
+t="$(fresh_tree indented-line)"
+sed -i '' 's|skills/lasttrack/scripts/guard-arm.sh|skills/lasttrack/guard-arm.sh|' "$t/README.fr.md"
+expect fail "a changed indented line in a code block fails" "$PARITY" "$t/README.md" "$t/README.fr.md"
+
 t="$(fresh_tree url)"
 printf '\nSee https://example.com/only-here for more.\n' >> "$t/README.md"
 expect fail "a URL in one README only fails"                "$PARITY" "$t/README.md" "$t/README.fr.md"
