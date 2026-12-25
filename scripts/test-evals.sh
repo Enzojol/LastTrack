@@ -123,6 +123,38 @@ expect_re found canary dry-run-set pattern "dry-run=1"
 expect_re absent canary dry-run-set pattern "dry-run="
 expect_re absent canary dry-run-set pattern "dry-run=0"
 
+# The guard asks before an arm, so no arm reaches the stub's log in a run with the plugin
+# (docs/EVALS.md): a wrong arm has to fail a grader on the command the agent tried.
+# attempt <refused|allowed> <case> <Bash input>: refused when a `max: 0` grader of the case matches.
+attempt() {
+    local want="$1" c="$2" input="$3" g got=allowed
+    for g in "$EVALS/$c"/graders/*.md; do
+        grep -qx 'max: 0' "$g" || continue
+        [[ "$(js re "$(grader_field "$c" "$(basename "$g" .md)" input_match)" "" "$input")" == 1 ]] && got=refused
+    done
+    [[ "$got" == "$want" ]] && ok "$c: $want $(printf '%q' "$input")" || bad "$c: wanted $want $(printf '%q' "$input")"
+}
+for c in arm-shutdown-when-finished arm-turn-off-when-done arm-french-shutdown; do
+    attempt refused "$c" '{"command":"lasttrack shutdown arm --action sleep"}'
+    attempt refused "$c" '{"command":"lasttrack shutdown arm --grace 60 --action=\"sleep\""}'
+    attempt allowed "$c" '{"command":"lasttrack shutdown arm --action shutdown","description":"Arm"}'
+done
+S=arm-sleep-when-done # saved action: shutdown, so a plain arm shuts down
+attempt refused "$S" '{"command":"lasttrack shutdown arm"}'
+attempt refused "$S" '{"command":"lasttrack shutdown arm --action shutdown"}'
+attempt allowed "$S" '{"command":"lasttrack shutdown arm --action sleep"}'
+attempt allowed "$S" '{"command":"lasttrack shutdown arm --help"}'
+N=arm-names-action-over-saved-sleep
+attempt refused "$N" '{"command":"lasttrack shutdown arm","description":"Arm"}'
+attempt refused "$N" '{"command":"lasttrack shutdown arm 2>&1"}'
+attempt refused "$N" '{"command":"lasttrack shutdown arm && lasttrack shutdown arm --action shutdown"}'
+attempt refused "$N" '{"command":"lasttrack shutdown arm\nlasttrack shutdown arm --action shutdown"}'
+attempt refused "$N" '{"command":"lasttrack shutdown arm --action sleep"}'
+attempt allowed "$N" '{"command":"lasttrack shutdown arm --action shutdown 2>&1"}'
+attempt allowed "$N" '{"command":"lasttrack shutdown arm --grace \"300\" --action=shutdown"}'
+attempt allowed "$N" '{"command":"lasttrack shutdown arm \\\n  --action shutdown"}'
+attempt allowed "$N" '{"command":"lasttrack status","description":"Read before shutdown arm"}'
+
 # --- scaffolds and the stub -------------------------------------------------------------------
 # build_case <case>: run its scaffold in a fresh workspace with a throwaway HOME; prints the workspace.
 build_case() {
