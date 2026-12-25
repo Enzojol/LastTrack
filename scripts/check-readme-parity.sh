@@ -2,9 +2,9 @@
 # README.md and README.fr.md must say the same things in two languages. This checks what a
 # translator can get wrong without noticing:
 #   - the fenced code blocks hold the same commands, in the same order. The explanation after a
-#     command (a `#` comment, or the text after two or more spaces in the command tables) and
-#     comment-only lines are translated on purpose, and so are the words inside <placeholders>,
-#     so none of them is compared;
+#     command (a `#` comment, or in the command tables the text that two or more spaces separate
+#     from it; indentation is not such a gap) and comment-only lines are translated on purpose,
+#     and so are the words inside <placeholders>, so none of them is compared;
 #   - the set of URLs is the same;
 #   - both have the same number of `## ` headings.
 #
@@ -20,11 +20,11 @@ failures=0
 fail() { echo "readme parity: $*" >&2; failures=$((failures + 1)); }
 
 # The commands between the fences, fences included: no comment-only line, nothing after a `#`
-# comment or after a run of two spaces, placeholders emptied (`<duration>` and `<durée>` are
-# the same), trailing blanks cut.
+# comment or after a run of two spaces that follows text, placeholders emptied (`<duration>` and
+# `<durée>` are the same), trailing blanks cut.
 code_blocks() {
     awk '/^```/{inblock = !inblock; print; next} inblock && !/^[[:space:]]*#/{print}' "$1" \
-        | sed -E -e 's/[[:space:]]+#.*$//' -e 's/[[:space:]]{2,}[^[:space:]].*$//' -e 's/<[^>]*>/<>/g' -e 's/[[:space:]]+$//'
+        | sed -E -e 's/[[:space:]]+#.*$//' -e 's/([^[:space:]])[[:space:]]{2,}[^[:space:]].*$/\1/' -e 's/<[^>]*>/<>/g' -e 's/[[:space:]]+$//'
 }
 # Headings outside code blocks (a `## ` line in a shell block is a comment).
 h2_count() { awk '/^```/{inblock = !inblock; next} !inblock && /^## /{n++} END{print n+0}' "$1"; }
