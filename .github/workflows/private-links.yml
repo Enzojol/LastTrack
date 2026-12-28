@@ -1,0 +1,58 @@
+# Refuses a private link in a commit message or in the text of a pull request.
+# What counts as one is the repository variable FORBIDDEN_TEXT, an extended regular expression
+# (Settings, Secrets and variables, Actions, Variables).
+name: Private links
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  texts:
+    if: ${{ !github.event.deleted && github.actor != 'dependabot[bot]' && !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Commit messages and pull request text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORBIDDEN: ${{ vars.FORBIDDEN_TEXT }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          MAIN: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FORBIDDEN" ]; then
+            echo "::error::The repository variable FORBIDDEN_TEXT is missing."
+            exit 1
+          fi
+          commits=$(mktemp)
+          bad=0
+          if [ -n "$NUMBER" ]; then
+            gh api --paginate "repos/$REPO/pulls/$NUMBER/commits" --jq '.[] | {sha, message: .commit.message}' > "$commits"
+            if gh api "repos/$REPO/pulls/$NUMBER" --jq '.title, .body // ""' | grep -qiE -- "$FORBIDDEN"; then
+              echo "::error::The title or the description of the pull request holds a private link."
+              bad=1
+            fi
+          else
+            from=$MAIN
+            if [ "$BRANCH" = "$MAIN" ] && [ -n "${BEFORE//0/}" ]; then from=$BEFORE; fi
+            gh api --paginate "repos/$REPO/compare/$from...$HEAD" --jq '.commits[] | {sha, message: .commit.message}' > "$commits"
+          fi
+          while IFS= read -r commit; do
+            if jq -r .message <<< "$commit" | grep -qiE -- "$FORBIDDEN"; then
+              echo "::error::The message of commit $(jq -r '.sha[0:8]' <<< "$commit") holds a private link."
+              bad=1
+            fi
+          done < "$commits"
+          echo "$(wc -l < "$commits") commit message(s) read."
+          exit "$bad"
