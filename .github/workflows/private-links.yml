@@ -36,10 +36,25 @@ jobs:
             exit 1
           fi
           commits=$(mktemp)
+          text=$(mktemp)
           bad=0
+          # Whether $text holds a private link. grep answers 1 for "nothing found" and 2 for an expression
+          # it cannot read: only the first may pass. It reads a file, never a pipe: it stops at the first
+          # match, and the program still writing would then make the whole line count as a failure.
+          holds() {
+            local code=0
+            grep -qiE -- "$FORBIDDEN" "$text" || code=$?
+            if [ "$code" -gt 1 ]; then
+              echo "::error::FORBIDDEN_TEXT is not a valid extended regular expression."
+              exit 1
+            fi
+            return "$code"
+          }
           if [ -n "$NUMBER" ]; then
             gh api --paginate "repos/$REPO/pulls/$NUMBER/commits" --jq '.[] | {sha, message: .commit.message}' > "$commits"
-            if gh api "repos/$REPO/pulls/$NUMBER" --jq '.title, .body // ""' | grep -qiE -- "$FORBIDDEN"; then
+            # On its own line, so that a failed call stops the check instead of passing for a clean text.
+            gh api "repos/$REPO/pulls/$NUMBER" --jq '.title, .body // ""' > "$text"
+            if holds; then
               echo "::error::The title or the description of the pull request holds a private link."
               bad=1
             fi
@@ -49,7 +64,8 @@ jobs:
             gh api --paginate "repos/$REPO/compare/$from...$HEAD" --jq '.commits[] | {sha, message: .commit.message}' > "$commits"
           fi
           while IFS= read -r commit; do
-            if jq -r .message <<< "$commit" | grep -qiE -- "$FORBIDDEN"; then
+            jq -r .message <<< "$commit" > "$text"
+            if holds; then
               echo "::error::The message of commit $(jq -r '.sha[0:8]' <<< "$commit") holds a private link."
               bad=1
             fi
