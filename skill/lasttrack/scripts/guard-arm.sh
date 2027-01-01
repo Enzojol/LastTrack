@@ -33,8 +33,9 @@
 # `-euo pipefail -c` and `-O extglob -c`, where a grouped flag with o or O takes the next word), the words after
 # eval, the argument of `env -S`, and $(...), `...`, <(...) and >(...).
 # Text that only mentions a command (an argument of grep, echo, git commit -m) is not a command.
-# Unresolved values are treated as possibly arming: a command word or a subcommand that is a
-# variable, or `xargs lasttrack shutdown|config` whose words come from stdin.
+# Unresolved values are treated as possibly arming: a subcommand that is a variable, a command word
+# that is one when the whole command spells the arming words or the word after it is `arm`, or
+# `xargs lasttrack shutdown|config` whose words come from stdin.
 #
 # Limits, said in the README too: a script written to a file and then run is not read; another
 # interpreter (python -c, perl -e, ruby -e, node -e, osascript's `do shell script`, php -r) is not
@@ -71,9 +72,10 @@ LT='[Ll][Aa][Ss][Tt][Tt][Rr][Aa][Cc][Kk]'
 END_ACTION='[Ee][Nn][Dd][Aa][Cc][Tt][Ii][Oo][Nn]'
 
 # --- the arguments of one lasttrack call -------------------------------------------------------
-# $1 = dry run set in the environment, $2 = words may come from xargs, then the arguments.
+# $1 = dry run set in the environment, $2 = words may come from xargs, $3 = the command word is a
+# variable, so this may not be lasttrack at all; then the arguments.
 check_lasttrack() {
-    local dry_env="$1" via_xargs="$2"; shift 2
+    local dry_env="$1" via_xargs="$2" unsure="$3"; shift 3
     local a name="" p0="" p1="" count=0 skip=0 arm=0
     [ "$dry_env" = 1 ] && return 0
     for a in "$@"; do
@@ -107,8 +109,11 @@ check_lasttrack() {
                 "") [ "$via_xargs" = 1 ] && flag "$REASON_CONFIG" ;;
             esac
             ;;
-        # A subcommand in a variable may hold its arguments too: "${args[@]}".
-        *'$'*) { [ $arm -eq 1 ] || [ $count -eq 0 ]; } && flag "$REASON_ARM" ;;
+        # A subcommand in a variable may hold its arguments too: "${args[@]}". Not after a command word
+        # that is a variable itself: `$EDITOR "$file"` is an everyday command.
+        *'$'*) { [ $arm -eq 1 ] || { [ $count -eq 0 ] && [ "$unsure" = 0 ]; }; } && flag "$REASON_ARM" ;;
+        # The variable before it may hold `lasttrack shutdown`.
+        arm) [ "$unsure" = 1 ] && flag "$REASON_ARM" ;;
         "") [ "$via_xargs" = 1 ] && flag "$REASON_ARM" ;;
     esac
     return 0
@@ -306,14 +311,14 @@ check_segment() {
                     *) break ;;
                 esac
             done
-            case "${1:-}" in $LT) shift; check_lasttrack "$dry_env" "$via_xargs" "$@" ;; esac ;;
+            case "${1:-}" in $LT) shift; check_lasttrack "$dry_env" "$via_xargs" 0 "$@" ;; esac ;;
         $LT)
-            check_lasttrack "$dry_env" "$via_xargs" "$@" ;;
+            check_lasttrack "$dry_env" "$via_xargs" 0 "$@" ;;
         *'$'*)
-            # The command word is a variable: decide on the arming shape alone. Without any argument,
-            # the variable may hold them: decide on what the whole command says.
-            [ $# -eq 0 ] && [ "$SAYS_ARM" = 1 ] && flag "$REASON_ARM"
-            check_lasttrack "$dry_env" 0 "$@" ;;
+            # The command word is a variable: decide on the arming shape, and on what the whole command
+            # says, since the variable may hold the arming words, with or without arguments after it.
+            [ "$SAYS_ARM" = 1 ] && check_lasttrack "$dry_env" 0 1 arm "$@"
+            check_lasttrack "$dry_env" 0 1 "$@" ;;
     esac
     return 0
 }
@@ -340,16 +345,17 @@ function flush_seg(   low) {
     seg = ""; nw = 0; drop = 0
 }
 function push(t, d) { if (d <= maxd) { qn++; Q[qn] = t; QD[qn] = d } }
-# Reads the word after the << at position i into HW, and HT for <<-. Returns the place after it.
+# Reads the word after the << at position i into HW, HT for <<-, and HQ when a part of it is quoted:
+# the shell then runs nothing in the body. Returns the place after it.
 function heredoc_word(i,   c, q) {
-    HW = ""; HT = 0; q = ""; i += 2
+    HW = ""; HT = 0; HQ = 0; q = ""; i += 2
     if (ch[i] == "-") { HT = 1; i++ }
     while (i <= n && (ch[i] == " " || ch[i] == "\t")) i++
     while (i <= n) {
         c = ch[i]
         if (q != "") { if (c == q) q = ""; else HW = HW c }
-        else if (c == "\047" || c == "\"") q = c
-        else if (c == "\\") { i++; HW = HW ch[i] }
+        else if (c == "\047" || c == "\"") { q = c; HQ = 1 }
+        else if (c == "\\") { i++; HW = HW ch[i]; HQ = 1 }
         else if (c ~ /[ \t\n;&|<>()]/) break
         else HW = HW c
         i++
@@ -405,7 +411,17 @@ function tick_end(i,   c) {
     }
     return n + 1
 }
-function tokenize(text, d,   i, j, k, c, nx, e, hn, hw, ht) {
+# The $(...) and `...` between two positions of a here-document body that the shell expands. Quotes mean
+# nothing there: the one of a lone apostrophe would hide what follows it.
+function push_expanded(i, last, d,   j) {
+    while (i <= last) {
+        if (ch[i] == "\\") { i += 2; continue }
+        if (ch[i] == "$" && ch[i + 1] == "(") { j = paren_end(i + 2); push(substr(s, i + 2, j - i - 2), d); i = j + 1; continue }
+        if (ch[i] == "`") { j = tick_end(i + 1); push(substr(s, i + 1, j - i - 1), d); i = j + 1; continue }
+        i++
+    }
+}
+function tokenize(text, d,   i, j, k, c, nx, e, hn, hw, ht, hq) {
     hn = 0
     s = text; n = split(s, ch, ""); depth = d
     word = ""; inw = 0; drop = 0; seg = ""; nw = 0
@@ -418,7 +434,11 @@ function tokenize(text, d,   i, j, k, c, nx, e, hn, hw, ht) {
             flush_seg()
             for (k = 1; k <= hn; k++) {
                 e = heredoc_end(i + 1, hw[k], ht[k], 0)
-                if (e) { push(substr(s, i + 1, HE - i - 1), d); i = e }
+                if (e) {
+                    push(substr(s, i + 1, HE - i - 1), d)
+                    if (!hq[k]) push_expanded(i + 1, HE - 1, d + 1)
+                    i = e
+                }
             }
             hn = 0
             if (ch[i] == "\n") i++
@@ -433,7 +453,7 @@ function tokenize(text, d,   i, j, k, c, nx, e, hn, hw, ht) {
         }
         else if (c == "<" && nx == "<" && ch[i + 2] != "<") {
             if (inw && word ~ /^[0-9]+$/) { word = ""; inw = 0 } else flush_word()
-            i = heredoc_word(i); hn++; hw[hn] = HW; ht[hn] = HT; continue
+            i = heredoc_word(i); hn++; hw[hn] = HW; ht[hn] = HT; hq[hn] = HQ; continue
         }
         else if (c == "<" || c == ">") {
             # A redirection: drop a file-descriptor number before it and the target after it.
@@ -535,7 +555,11 @@ if [ $status -ne 0 ] && command -v jq >/dev/null 2>&1; then
 fi
 [ $status -eq 0 ] || ask "$REASON_UNREAD"
 
-printf '%s' "$command_text" | grep -qiE 'lasttrack[^;&|]*(shutdown[[:space:]]+arm|endAction)' && SAYS_ARM=1
+# The arming words in one command, the flags in any place. A --dry-run counts only in the same quotes: one
+# that comes after them may belong to something else.
+[ -n "$(printf '%s' "$command_text" | grep -oiE 'lasttrack[^;&|]*' \
+    | grep -iE '(shutdown[[:space:]]([^;&|]*[[:space:]])?arm([^[:alnum:]_-]|$)|endAction)' \
+    | grep -viE "^lasttrack[^\"']*[[:space:]]--dry-run")" ] && SAYS_ARM=1
 scan "$command_text" 0
 [ -n "$REASON" ] && ask "$REASON"
 [ "$STDIN_SHELL" = 1 ] && ask "$REASON_STDIN"

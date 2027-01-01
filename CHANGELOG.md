@@ -7,7 +7,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - The agent guard reads the text of a here-document apart from the commands around it. A lone apostrophe in that text (`Don't`) used to hide every command after it, so `lasttrack shutdown arm` on a later line passed without a question.
-- The agent guard asks when the arming words come from a variable (`lasttrack "${args[@]}"`, `$LT` holding the whole command) or from `xargs -I`.
+- The agent guard asks when the arming words come from a variable (`lasttrack "${args[@]}"`, `$LT` holding the whole command, with or without flags after it) or from `xargs -I`, and no longer for a command such as `$EDITOR "$file"` that only stands next to the word `lasttrack`, nor for a dry run held in a variable.
+- The agent guard reads the `$(…)` and the backquotes of a here-document that the shell expands, also after a lone apostrophe.
 
 ## 0.2.0 - 2026-12-18
 
