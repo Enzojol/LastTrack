@@ -33,9 +33,10 @@
 # `-euo pipefail -c` and `-O extglob -c`, where a grouped flag with o or O takes the next word), the words after
 # eval, the argument of `env -S`, and $(...), `...`, <(...) and >(...).
 # Text that only mentions a command (an argument of grep, echo, git commit -m) is not a command.
-# Unresolved values are treated as possibly arming: a subcommand that is a variable, a command word
-# that is one when the whole command spells the arming words or the word after it is `arm`, or
-# `xargs lasttrack shutdown|config` whose words come from stdin.
+# A command word that is a variable is read as the value that the same command gives it: a string, an
+# array, or what `+=` adds. Unresolved values are treated as possibly arming: a subcommand that is a
+# variable; a command word that is an unknown one, when what follows has the arming shape, or may have it
+# and the command says `arm` or `endAction`; `xargs lasttrack shutdown|config` whose words come from stdin.
 #
 # Limits, said in the README too: a script written to a file and then run is not read; another
 # interpreter (python -c, perl -e, ruby -e, node -e, osascript's `do shell script`, php -r) is not
@@ -58,6 +59,10 @@ MAX_DEPTH=8
 REASON=""
 STDIN_SHELL=0
 SAYS_ARM=0
+SAYS_WORD=0
+VAR_NAMES=()
+VAR_VALUES=()
+RESOLVING=0
 US=$'\037'
 NL_CODE=$'\036'
 
@@ -109,14 +114,100 @@ check_lasttrack() {
                 "") [ "$via_xargs" = 1 ] && flag "$REASON_CONFIG" ;;
             esac
             ;;
-        # A subcommand in a variable may hold its arguments too: "${args[@]}". Not after a command word
-        # that is a variable itself: `$EDITOR "$file"` is an everyday command.
-        *'$'*) { [ $arm -eq 1 ] || { [ $count -eq 0 ] && [ "$unsure" = 0 ]; }; } && flag "$REASON_ARM" ;;
-        # The variable before it may hold `lasttrack shutdown`.
-        arm) [ "$unsure" = 1 ] && flag "$REASON_ARM" ;;
+        # A subcommand in a variable may hold its arguments too: "${args[@]}". After a command word that is
+        # an unknown variable itself, only if the arming word is somewhere: `$EDITOR "$file"` is an
+        # everyday command.
+        *'$'*) { [ $arm -eq 1 ] || { [ $count -eq 0 ] && { [ "$unsure" = 0 ] || [ "$SAYS_WORD" = 1 ]; }; }; } && flag "$REASON_ARM" ;;
         "") [ "$via_xargs" = 1 ] && flag "$REASON_ARM" ;;
     esac
     return 0
+}
+
+# remember <word>: keeps the value of a VAR=value or VAR+=value word. VAR="$VAR more" holds the last one.
+remember() {
+    local name="${1%%=*}" value="${1#*=}" k more=0 plain braced
+    case "$name" in *+) more=1; name="${name%+}" ;; esac
+    case "$name" in ""|[0-9]*|*[!A-Za-z0-9_]*) return 0 ;; esac
+    plain="\$$name"; braced="\${$name}"
+    for ((k = ${#VAR_NAMES[@]} - 1; k >= 0; k--)); do
+        [ "${VAR_NAMES[k]}" = "$name" ] || continue
+        [ $more -eq 1 ] && { VAR_VALUES[k]="${VAR_VALUES[k]}$value"; return 0; }
+        value="${value//"$braced"/${VAR_VALUES[k]}}"; value="${value//"$plain"/${VAR_VALUES[k]}}"
+        break
+    done
+    VAR_NAMES+=("$name"); VAR_VALUES+=("$value")
+}
+
+# variable_name <word>: sets NAME when the whole word is one variable, $VAR, ${VAR} or ${VAR[@]}.
+variable_name() {
+    NAME=""
+    case "$1" in '$'*) ;; *) return 0 ;; esac
+    NAME="${1#\$}"
+    case "$NAME" in "{"*"}") NAME="${NAME#\{}"; NAME="${NAME%\}}"; NAME="${NAME%\[[@*0-9]\]}" ;; esac
+    case "$NAME" in *[!A-Za-z0-9_]*) NAME="" ;; esac
+}
+
+# check_call <dry run> <xargs> <unsure> <arguments>: one call of lasttrack, as written, then with the last value
+# of the variables in it: what stands after `"${args[@]}"` changes nothing to what it holds.
+check_call() {
+    local word k found=0
+    local -a args=() more
+    check_lasttrack "$@"
+    for word in "${@:4}"; do
+        variable_name "$word"
+        for ((k = ${#VAR_NAMES[@]} - 1; k >= 0; k--)); do
+            [ -n "$NAME" ] && [ "${VAR_NAMES[k]}" = "$NAME" ] && break
+        done
+        if [ $k -lt 0 ]; then args+=("$word"); continue; fi
+        found=1
+        read -r -d '' -a more <<<"${VAR_VALUES[k]}"
+        args+=(${more[@]+"${more[@]}"})
+    done
+    [ $found -eq 1 ] && check_lasttrack "$1" "$2" "$3" ${args[@]+"${args[@]}"}
+    return 0
+}
+
+# check_variable <depth> <dry run> <command word> <arguments>: a command whose first word is a variable.
+# Every value that the command gives it is read with the arguments after it, as eval would.
+check_variable() {
+    local depth="$1" dry_env="$2" word="$3"; shift 3
+    local name k known=0 rest=""
+    local -a first
+    variable_name "$word"; name="$NAME"
+    case "$name" in
+        "") ;;
+        *)
+            [ $# -gt 0 ] && rest="$(printf ' %q' "$@")"
+            [ "$dry_env" = 1 ] && dry_env="LASTTRACK_DRY_RUN=1 "
+            for ((k = 0; k < ${#VAR_NAMES[@]}; k++)); do
+                [ "${VAR_NAMES[k]}" = "$name" ] || continue
+                case "${VAR_VALUES[k]}" in
+                    # What a command printed, or a value that holds itself: not known.
+                    '$'|*'$'"$name"|*'$'"$name"[!A-Za-z0-9_]*|*'${'"$name"[!A-Za-z0-9_]*) continue ;;
+                esac
+                known=1
+                case "${VAR_VALUES[k]}" in *$LT*|*'$'*) ;; *) continue ;; esac
+                [ "$RESOLVING" -lt 4 ] || { known=0; break; }
+                RESOLVING=$((RESOLVING + 1))
+                scan "${dry_env#0}${VAR_VALUES[k]}$rest" $((depth + 1))
+                # An array without its [@] gives its first word only.
+                case "${word##*\]\}}:${VAR_VALUES[k]}" in
+                    ?*': '*) read -r -a first <<<"${VAR_VALUES[k]}"; scan "${dry_env#0}${first[0]:-}$rest" $((depth + 1)) ;;
+                esac
+                RESOLVING=$((RESOLVING - 1))
+            done
+            case "$dry_env" in LASTTRACK*) dry_env=1 ;; esac ;;
+    esac
+    [ $known -eq 1 ] && return 0
+    # Unknown: the variable may hold the arming words, if the command says them. The arguments of a
+    # function are often a whole command.
+    if [ "$SAYS_ARM" = 1 ]; then
+        case "$word" in
+            '$@'|'$*'|'$'[0-9]|'${@'*|'${*'*|'${'[0-9]*) check_lasttrack "$dry_env" 0 1 shutdown arm "$@" ;;
+            *) [ $# -eq 0 ] && [ "$dry_env" = 0 ] && flag "$REASON_ARM" ;;
+        esac
+    fi
+    check_call "$dry_env" 0 1 "$@"
 }
 
 # skip_assignments <words>: sets SKIPPED to the number of leading VAR=value words.
@@ -311,14 +402,11 @@ check_segment() {
                     *) break ;;
                 esac
             done
-            case "${1:-}" in $LT) shift; check_lasttrack "$dry_env" "$via_xargs" 0 "$@" ;; esac ;;
+            case "${1:-}" in $LT) shift; check_call "$dry_env" "$via_xargs" 0 "$@" ;; esac ;;
         $LT)
-            check_lasttrack "$dry_env" "$via_xargs" 0 "$@" ;;
+            check_call "$dry_env" "$via_xargs" 0 "$@" ;;
         *'$'*)
-            # The command word is a variable: decide on the arming shape, and on what the whole command
-            # says, since the variable may hold the arming words, with or without arguments after it.
-            [ "$SAYS_ARM" = 1 ] && check_lasttrack "$dry_env" 0 1 arm "$@"
-            check_lasttrack "$dry_env" 0 1 "$@" ;;
+            check_variable "$depth" "$dry_env" "$word" "$@" ;;
     esac
     return 0
 }
@@ -327,7 +415,7 @@ check_segment() {
 # awk splits the text into segments, one per line: the depth, then the words, separated by \037;
 # a newline inside a word is written \036. The text of each $(...), `...`, <(...) and >(...) is
 # read the same way, one level deeper. Segments that cannot matter (no lasttrack, no $, no shell,
-# no eval) are not printed.
+# no eval, no assignment) are not printed.
 TOKENIZER='
 function flush_word() {
     if (inw) {
@@ -340,7 +428,7 @@ function flush_seg(   low) {
     flush_word()
     if (nw) {
         low = tolower(seg)
-        if (low ~ /lasttrack|\$/ || low ~ /(\037|\/)(sh|bash|zsh|dash|ksh|fish|eval)(\037|$)/) print depth seg
+        if (low ~ /^(\037(export|local|declare|typeset|readonly|-[a-z]+))*\037[a-z_][a-z0-9_]*\+?=/ || low ~ /lasttrack|\$/ || low ~ /(\037|\/)(sh|bash|zsh|dash|ksh|fish|eval)(\037|$)/) print depth seg
     }
     seg = ""; nw = 0; drop = 0
 }
@@ -445,6 +533,12 @@ function tokenize(text, d,   i, j, k, c, nx, e, hn, hw, ht, hq) {
             continue
         }
         if (c == " " || c == "\t") flush_word()
+        else if (c == "(" && inw && word ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=$/) {
+            # An array is a value, not a command: its words, without their quotes, in one word.
+            j = paren_end(i + 1); push_expanded(i + 1, j - 1, d + 1)
+            k = substr(s, i + 1, j - i - 1); gsub(/\\\n/, " ", k); gsub(/["\047\\]/, "", k); gsub(/\n/, " ", k)
+            word = word " " k; i = j + 1; continue
+        }
         else if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")") flush_seg()
         else if (c == "#" && !inw) { while (i <= n && ch[i] != "\n") i++; continue }
         else if ((c == "<" || c == ">") && nx == "(") {
@@ -529,16 +623,28 @@ BEGIN {
 # scan <text> <depth>: checks every segment of the text.
 scan() {
     [ "$2" -gt "$MAX_DEPTH" ] && return 0
-    local line k
-    local -a w
-    while IFS= read -r line; do
-        IFS="$US" read -r -a w <<<"$line"
-        [ ${#w[@]} -ge 2 ] || continue
-        for ((k = 1; k < ${#w[@]}; k++)); do
-            case "${w[k]}" in *"$NL_CODE"*) w[k]="${w[k]//$NL_CODE/$'\n'}" ;; esac
+    local line k pass word
+    local -a w lines=()
+    while IFS= read -r line; do lines+=("$line"); done < <(GUARD_TEXT="$1" GUARD_DEPTH="$2" GUARD_MAX_DEPTH="$MAX_DEPTH" awk "$TOKENIZER" </dev/null)
+    # The values first: a function may use one that is given after it.
+    for pass in values commands; do
+        for line in ${lines[@]+"${lines[@]}"}; do
+            case "$pass$line" in values*=*|values*"${US}for$US"*|commands*) ;; *) continue ;; esac
+            IFS="$US" read -r -a w <<<"$line"
+            [ ${#w[@]} -ge 2 ] || continue
+            for ((k = 1; k < ${#w[@]}; k++)); do
+                case "${w[k]}" in *"$NL_CODE"*) w[k]="${w[k]//$NL_CODE/$'\n'}" ;; esac
+                [ $pass = values ] && case "${w[k]}" in [A-Za-z_]*=*) [ "$RESOLVING" = 0 ] && remember "${w[k]}" ;; esac
+            done
+            if [ $pass = commands ]; then check_segment "${w[@]}"; continue; fi
+            # A loop gives its variable one value after the other.
+            for ((k = 1; k + 3 < ${#w[@]}; k++)); do
+                [ "${w[k]}" = for ] && [ "${w[k + 2]}" = in ] || continue
+                for word in "${w[@]:k + 3}"; do VAR_NAMES+=("${w[k + 1]}"); VAR_VALUES+=("$word"); done
+                break
+            done
         done
-        check_segment "${w[@]}"
-    done < <(GUARD_TEXT="$1" GUARD_DEPTH="$2" GUARD_MAX_DEPTH="$MAX_DEPTH" awk "$TOKENIZER" </dev/null)
+    done
 }
 
 # --- main --------------------------------------------------------------------------------------
@@ -560,6 +666,8 @@ fi
 [ -n "$(printf '%s' "$command_text" | grep -oiE 'lasttrack[^;&|]*' \
     | grep -iE '(shutdown[[:space:]]([^;&|]*[[:space:]])?arm([^[:alnum:]_-]|$)|endAction)' \
     | grep -viE "^lasttrack[^\"']*[[:space:]]--dry-run")" ] && SAYS_ARM=1
+# The word that arms, standing alone, wherever it is: a file named EndAction.swift does not count.
+printf '%s' "$command_text" | grep -qiE "(^|[[:space:]\"'(=])(arm|endAction)(\$|[[:space:]\"');&|])" && SAYS_WORD=1
 scan "$command_text" 0
 [ -n "$REASON" ] && ask "$REASON"
 [ "$STDIN_SHELL" = 1 ] && ask "$REASON_STDIN"
